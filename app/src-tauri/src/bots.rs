@@ -69,9 +69,12 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
 /// create = true for New bot (refuses an existing name). Returns the slug.
 #[tauri::command]
 pub fn bot_save(bot: Bot, memory: Option<String>, create: bool) -> Result<String, String> {
-    if !std::path::Path::new(bot.repo.trim()).join(".git").exists() {
-        return Err(format!("Repo: {} is not a git repository.", bot.repo));
+    let mut bot = bot;
+    let repo = rinne_core::workspace::clean_path(&bot.repo);
+    if !repo.join(".git").exists() {
+        return Err(format!("Repo: {} is not a git repository. Pick the folder that has your project's .git in it.", repo.display()));
     }
+    bot.repo = repo.to_string_lossy().into_owned();
     bots::save(&home(), &bot, memory.as_deref(), create).map_err(e)
 }
 

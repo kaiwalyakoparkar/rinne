@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { Labels, Overview, Version } from "../api";
 import { invoke } from "@tauri-apps/api/core";
+import { ChooseButton } from "../pick";
 import { api, Batch, err, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
@@ -112,7 +113,7 @@ export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
       <section className="card card--pad">
         <h2>Labels</h2>
         <label className="field">Cases file
-          <input className="input mono" value={f.casesPath} onChange={up("casesPath")} placeholder="/path/to/cases.jsonl" />
+          <div className="row" style={{ gap: 8 }}><input className="input mono" style={{ flex: 1 }} value={f.casesPath} onChange={up("casesPath")} placeholder="/path/to/cases.jsonl" /><ChooseButton kind="file" title="Choose the cases file (JSON Lines)" onPick={(p) => setF({ ...f, casesPath: p })} /></div>
           <span className="small" style={{ fontWeight: 400 }}>JSON Lines, one case per line: {`{"id": "452", "created": "2026-11-02", "input": "…", "label": …}`}</span>
         </label>
         <label className="field" style={{ maxWidth: 240 }}>Holdout: newest cases sealed until the final check
@@ -459,7 +460,7 @@ function AddCases({ name, onError, onDone }: { name: string; onError: (m: string
         <div className="actions"><button className="btn btn--primary" disabled={busy || !f.casesPath.trim()} onClick={save}>Seal cases</button></div>
       </header>
       <section className="card card--pad">
-        <label className="field">Cases file<input className="input mono" value={f.casesPath} onChange={(e) => setF({ ...f, casesPath: e.target.value })} placeholder="/path/to/cases.jsonl" />
+        <label className="field">Cases file<div className="row" style={{ gap: 8 }}><input className="input mono" style={{ flex: 1 }} value={f.casesPath} onChange={(e) => setF({ ...f, casesPath: e.target.value })} placeholder="/path/to/cases.jsonl" /><ChooseButton kind="file" title="Choose the cases file (JSON Lines)" onPick={(p) => setF({ ...f, casesPath: p })} /></div>
           <span className="small" style={{ fontWeight: 400 }}>JSON Lines, one case per line: {`{"id", "created", "input", "label"}`}</span></label>
         <label className="field" style={{ maxWidth: 240 }}>Holdout: newest cases sealed until the final check<input className="input" type="number" min={1} value={f.holdout} onChange={(e) => setF({ ...f, holdout: Number(e.target.value) })} /></label>
       </section>

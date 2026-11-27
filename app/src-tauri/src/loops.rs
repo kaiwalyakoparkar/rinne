@@ -99,7 +99,8 @@ pub fn workflow_create(name: String, instructions: String, score_py: String, cas
 }
 
 fn read_rows(cases_path: &str) -> Result<Vec<CaseRow>, String> {
-    let text = fs::read_to_string(cases_path).map_err(|e| format!("Cannot read {cases_path}: {e}"))?;
+    let p = rinne_core::workspace::clean_path(cases_path);
+    let text = fs::read_to_string(&p).map_err(|e| format!("Cannot read {}: {e}", p.display()))?;
     text.lines()
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty())

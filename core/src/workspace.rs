@@ -58,6 +58,50 @@ fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
 }
 
+/// A path as people type or paste it: trims spaces and newlines, drops surrounding quotes, expands `~`, undoes
+/// shell escapes (`a\ b`) and accepts `file://` URLs from Finder.
+pub fn clean_path(input: &str) -> PathBuf {
+    let mut s = input.trim().to_owned();
+    for q in ['\'', '"'] {
+        if s.len() >= 2 && s.starts_with(q) && s.ends_with(q) {
+            s = s[1..s.len() - 1].to_owned();
+        }
+    }
+    if let Some(rest) = s.strip_prefix("file://") {
+        let mut out = Vec::new();
+        let b = rest.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                if let Ok(v) = u8::from_str_radix(&rest[i + 1..i + 3], 16) { out.push(v); i += 3; continue; }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        s = String::from_utf8_lossy(&out).into_owned();
+    }
+    s = s.replace("\\ ", " ");
+    if s == "~" || s.starts_with("~/") {
+        if let Some(h) = std::env::var_os("HOME") {
+            s = format!("{}{}", h.to_string_lossy(), &s[1..]);
+        }
+    }
+    PathBuf::from(s)
+}
+
+/// Turn a plain folder into a git repo with one first commit of what is there, on branch main. Refuses a folder
+/// that is already inside a repo. Only ever called on the user's click.
+pub fn init_repo(dir: &Path) -> Result<()> {
+    let dir = dir.canonicalize().with_context(|| format!("No folder at {}", dir.display()))?;
+    if git(&dir, &["rev-parse", "--show-toplevel"]).is_ok() {
+        bail!("{} is already in a git repository", dir.display());
+    }
+    git(&dir, &["init", "-q", "-b", "main"])?;
+    git(&dir, &["add", "-A"])?;
+    git(&dir, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "--allow-empty", "-m", "Start (set up by Rinne)"])?;
+    Ok(())
+}
+
 pub fn valid_name(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || name.starts_with('-') {
         bail!("Session names use lowercase letters, digits and dashes, like upload-bug.");
@@ -67,9 +111,15 @@ pub fn valid_name(name: &str) -> Result<()> {
 
 impl Workspace {
     pub fn open_or_create(home: &Path, repo: &Path) -> Result<Workspace> {
-        let repo = repo.canonicalize().with_context(|| format!("{} not found", repo.display()))?;
-        let top = PathBuf::from(git(&repo, &["rev-parse", "--show-toplevel"]).context("not a git repository")?.trim());
-        let base = git(&top, &["symbolic-ref", "--short", "HEAD"]).context("the repo has no current branch")?.trim().to_owned();
+        let repo = repo.canonicalize().with_context(|| format!("No folder at {}", repo.display()))?;
+        let top = PathBuf::from(git(&repo, &["rev-parse", "--show-toplevel"]).map_err(|_| anyhow::anyhow!("{} is not a git repository. Pick the folder that has your project's .git in it.", repo.display()))?.trim());
+        let base = git(&top, &["symbolic-ref", "--short", "HEAD"])
+            .map_err(|_| anyhow::anyhow!("{} has no branch checked out (detached HEAD). Check out a branch, like main, and try again.", top.display()))?
+            .trim()
+            .to_owned();
+        if git(&top, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+            bail!("{} has no commits yet. Make a first commit, then add it.", top.display());
+        }
         let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
         for i in 1.. {
             let slug = if i == 1 { name.clone() } else { format!("{name}-{i}") };
@@ -226,6 +276,25 @@ impl Workspace {
             return Ok(MergeResult::Conflict(files));
         }
         Ok(MergeResult::Merged { commits: self.ahead(name)? })
+    }
+
+    /// Take this repo out of Rinne. The repo, its files and branches stay; only Rinne's records and the own copies of
+    /// finished sessions go. Refuses while any session is active, so no unmerged work is dropped.
+    pub fn detach(&self) -> Result<()> {
+        let active: Vec<String> = self.active()?.into_iter().map(|s| s.name).collect();
+        if !active.is_empty() {
+            bail!("Still active here: {}. Merge or discard them first.", active.join(", "));
+        }
+        for s in self.registry()?.sessions {
+            let copy = self.session(&s.name).copy;
+            if copy.exists() {
+                git(&self.repo, &["worktree", "remove", &copy.to_string_lossy()])
+                    .with_context(|| format!("{}'s own copy has changes that are not committed", s.name))?;
+            }
+        }
+        let _ = git(&self.repo, &["worktree", "prune"]);
+        std::fs::remove_dir_all(&self.dir)?;
+        Ok(())
     }
 
     /// Remove the own copy and its branch. The caller confirms with the user first.

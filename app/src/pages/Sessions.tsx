@@ -5,6 +5,7 @@ import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
 import { SaveWorkflow } from "./SaveWorkflow";
+import { pick } from "../pick";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
@@ -39,7 +40,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const [newTrack, setNewTrack] = useState("");
   const [msg, setMsg] = useState<Record<string, string>>({});
 
-  const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => cur ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
+  const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => { if (open) setTab("open"); }, [open]);
   useEffect(() => {
@@ -58,8 +59,22 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const isWaiting = (s: SessInfo) => waitingOn.has(s.terminal);
   const active = ws?.sessions.filter((s) => s.status === "active") ?? [];
 
-  async function addRepo() {
-    try { const slug = await invoke<string>("workspace_add", { repo: adding }); setAdding(""); setSel(slug); refresh(); } catch (e) { onError(String(e)); }
+  const [notGit, setNotGit] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  async function detach() {
+    try { await invoke("workspace_detach", { slug: ws!.slug }); setRemoving(false); setSel(null); setPanes([]); refresh(); } catch (e) { setRemoving(false); onError(String(e)); }
+  }
+  async function addRepo(path = adding) {
+    setNotGit(null);
+    try { const slug = await invoke<string>("workspace_add", { repo: path }); setAdding(""); setSel(slug); refresh(); }
+    catch (e) { const m = String(e); if (m.includes("not a git repository")) setNotGit(path); else onError(m); }
+  }
+  async function setUpGit() {
+    try { const slug = await invoke<string>("workspace_init", { path: notGit }); setNotGit(null); setAdding(""); setSel(slug); refresh(); } catch (e) { onError(String(e)); }
+  }
+  async function chooseRepo() {
+    const p = await pick("folder", "Choose a git repository").catch(() => null);
+    if (p) addRepo(p);
   }
   async function act(cmd: "session_merge" | "session_update", s: SessInfo) {
     try { setNote(await invoke<string>(cmd, { slug: ws!.slug, name: s.name })); refresh(); } catch (e) { onError(String(e)); }
@@ -88,7 +103,19 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
         <label className="field" style={{ marginTop: 8 }}>Add a repo
           <input className="input mono" placeholder="/path/to/repo" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && adding.trim() && addRepo()} />
         </label>
-        <button className="btn btn--secondary btn--sm" disabled={!adding.trim()} onClick={addRepo}>Add repo</button>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn btn--primary btn--sm" style={{ flex: 1 }} onClick={chooseRepo}>Choose folder…</button>
+          <button className="btn btn--secondary btn--sm" disabled={!adding.trim()} onClick={() => addRepo()}>Add</button>
+        </div>
+        <span className="small">Pick your project’s folder, or type its path. ~ works.</span>
+        {notGit && (
+          <div className="card card--pad card--attn" style={{ padding: 12, gap: 8 }}>
+            <b style={{ fontSize: 13 }}>That folder isn’t a git repository</b>
+            <span className="small" style={{ wordBreak: "break-all" }}>{notGit}</span>
+            <span className="small">Sessions need git to give each agent its own copy. Set it up here? This runs git init and saves what’s in the folder as a first commit. Nothing is uploaded.</span>
+            <div className="row" style={{ gap: 8 }}><button className="btn btn--primary btn--sm" onClick={setUpGit}>Set up git here</button><button className="btn btn--ghost btn--sm" onClick={() => setNotGit(null)}>Cancel</button></div>
+          </div>
+        )}
       </aside>
 
       {!ws ? (
@@ -102,12 +129,20 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
               <span style={{ width: 40, height: 40, borderRadius: 12, background: "var(--blue-2)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--blue)" }}>{initials(ws.slug)}</span>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}><h1 style={{ fontSize: 24 }}>{ws.slug}</h1><span className="mono">{ws.repo} · {ws.base}</span></div>
               <button className={`btn ${tab === "git" ? "btn--secondary" : "btn--primary"}`} style={{ marginLeft: "auto" }} onClick={() => setDialog(true)}>{icons.plus}New session <kbd style={{ border: 0 }}>⌘N</kbd></button>
+              <button className="btn btn--ghost btn--sm" onClick={() => setRemoving(true)}>Remove from Rinne</button>
             </div>
             <div role="tablist" className="row" style={{ gap: 24, borderBottom: "1px solid var(--line)" }}>
               {([["overview", "Overview"], ["open", "Open sessions"], ["files", "Files"], ["git", "Git"]] as const).map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ border: 0, background: "transparent", padding: "8px 0", cursor: "pointer", fontWeight: 600, color: tab === k ? "var(--ink)" : "var(--ink-3)", borderBottom: `2px solid ${tab === k ? "var(--ink)" : "transparent"}`, marginBottom: -1 }}>{l}</button>
               ))}
             </div>
+            {removing && (
+              <div role="alert" className="card card--pad card--attn" style={{ gap: 8 }}>
+                <b>Remove {ws.slug} from Rinne?</b>
+                <span className="small">Your repo at <span className="mono">{ws.repo}</span>, its files and its branches stay exactly as they are. Rinne forgets it and deletes only its own copies of finished sessions. You can add it again any time.</span>
+                <div className="row"><button className="btn btn--secondary btn--sm" onClick={detach}>Remove from Rinne</button><button className="btn btn--ghost btn--sm" onClick={() => setRemoving(false)}>Keep it</button></div>
+              </div>
+            )}
             {note && <div className="card" style={{ padding: "8px 16px", fontSize: 13 }}>{note}</div>}
           </header>
 

@@ -117,3 +117,49 @@ fn tracks_scope_sessions_and_the_user_can_message_them() {
     ws.message("you", "one", "Coordinate with two before editing a.txt").unwrap();
     assert!(ws.take_news("one").unwrap().contains("Message from session you"));
 }
+
+#[test]
+fn typed_paths_with_tilde_quotes_and_spaces_work() {
+    use rinne_core::workspace::clean_path;
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(clean_path("~/code/x"), std::path::PathBuf::from(format!("{home}/code/x")));
+    assert_eq!(clean_path("  '/tmp/my repo'  "), std::path::PathBuf::from("/tmp/my repo"));
+    assert_eq!(clean_path("\"/tmp/a\"\n"), std::path::PathBuf::from("/tmp/a"));
+    assert_eq!(clean_path("/tmp/a\\ b"), std::path::PathBuf::from("/tmp/a b"));
+    assert_eq!(clean_path("file:///tmp/a%20b/"), std::path::PathBuf::from("/tmp/a b/"));
+}
+
+#[test]
+fn a_plain_folder_can_be_set_up_and_repos_are_found() {
+    use rinne_core::workspace::init_repo;
+    let t = tempfile::tempdir().unwrap();
+    let plain = t.path().join("notes");
+    fs::create_dir_all(plain.join("sub")).unwrap();
+    fs::write(plain.join("a.md"), "x").unwrap();
+    let home = t.path().join("Rinne");
+    let err = Workspace::open_or_create(&home, &plain).unwrap_err().to_string();
+    assert!(err.contains("not a git repository"), "{err}");
+    init_repo(&plain).unwrap();
+    let ws = Workspace::open_or_create(&home, &plain).unwrap();
+    assert_eq!(ws.base, "main");
+    assert!(init_repo(&plain).is_err(), "never re-initialises an existing repo");
+}
+
+#[test]
+fn removing_a_repo_from_rinne_keeps_the_repo() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let r = repo(t.path());
+    let ws = Workspace::open_or_create(&home, &r).unwrap();
+    let a = ws.new_session("one", "a").unwrap();
+    assert!(ws.detach().unwrap_err().to_string().contains("one"), "active sessions block it and are named");
+    fs::write(a.copy.join("a.txt"), "done\n").unwrap();
+    ws.merge("one").unwrap();
+    ws.detach().unwrap();
+    assert!(!ws.dir.exists(), "Rinne's records are gone");
+    assert!(!a.copy.exists(), "Rinne's own copy is gone");
+    assert!(r.join("a.txt").exists() && r.join(".git").exists(), "the repo is untouched");
+    assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "done\n", "merged work stays");
+    assert!(Workspace::list(&home).is_empty());
+    assert!(git(&r, &["worktree", "list"]).lines().count() == 1, "no dangling worktree");
+}

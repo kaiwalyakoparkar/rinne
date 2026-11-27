@@ -4,7 +4,8 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 
-type SessionEvent = { type: "Data"; bytes: number[] } | { type: "Closed" };
+type SessionEvent = { type: "Data"; b64: string } | { type: "Closed" };
+const decode = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 
 export default function SessionView({ id, onError }: { id: string; onError: (msg: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -17,7 +18,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     fit.current!.fit();
     const ch = new Channel<SessionEvent>();
     ch.onmessage = (ev) => {
-      if (ev.type === "Data") t.write(new Uint8Array(ev.bytes));
+      if (ev.type === "Data") t.write(decode(ev.b64));
       else setLost(true);
     };
     try {

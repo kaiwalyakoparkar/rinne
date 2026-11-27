@@ -151,7 +151,30 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
 
 #[tauri::command(async)]
 pub fn workspace_add(repo: String) -> Result<String, String> {
-    let p = std::path::PathBuf::from(repo.trim());
+    let p = rinne_core::workspace::clean_path(&repo);
+    Workspace::open_or_create(&home(), &p).map(|w| w.slug).map_err(|e| format!("{e:#}"))
+}
+
+/// Take a repo out of Rinne. The repo itself is untouched (see Workspace::detach).
+#[tauri::command]
+pub async fn workspace_detach(slug: String, st: State<'_, AppState>) -> Result<(), String> {
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    let names: Vec<String> = ws.registry().map_err(|e| format!("{e:#}"))?.sessions.into_iter().map(|s| s.name).collect();
+    let r = tauri::async_runtime::spawn_blocking(move || ws.detach()).await.map_err(|e| e.to_string())?;
+    r.map_err(|e| format!("{e:#}"))?;
+    if let Ok(hc) = st.client().await {
+        for n in names {
+            let _ = hc.call("terminal.rm", json!({"terminal": terminal_name(&slug, &n)})).await;
+        }
+    }
+    Ok(())
+}
+
+/// Make a plain folder a git repo (git init + a first commit of what is there), then add it. Only on the user's click.
+#[tauri::command(async)]
+pub fn workspace_init(path: String) -> Result<String, String> {
+    let p = rinne_core::workspace::clean_path(&path);
+    rinne_core::workspace::init_repo(&p).map_err(|e| format!("{e:#}"))?;
     Workspace::open_or_create(&home(), &p).map(|w| w.slug).map_err(|e| format!("{e:#}"))
 }
 

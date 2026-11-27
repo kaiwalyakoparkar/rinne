@@ -45,7 +45,8 @@ pub(crate) struct AppState {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type")]
 enum SessionEvent {
-    Data { bytes: Vec<u8> },
+    /// Terminal output, base64: about a quarter the size of a JSON number array and far faster to decode.
+    Data { b64: String },
     Closed,
 }
 
@@ -103,7 +104,7 @@ async fn session_attach(
     tauri::async_runtime::spawn(async move {
         while let Some(ev) = rx.recv().await {
             let out = match ev {
-                StreamEvent::Data(bytes) => SessionEvent::Data { bytes },
+                StreamEvent::Data(bytes) => SessionEvent::Data { b64: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) },
                 StreamEvent::Closed => SessionEvent::Closed,
             };
             if on_event.send(out).is_err() {
@@ -165,6 +166,7 @@ fn hc_bin(resource_dir: &Path) -> PathBuf {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().resource_dir()?;
             app.manage(loops::Loops::default());
@@ -192,6 +194,8 @@ pub fn run() {
             session_detach,
             sessions::session_resume,
             sessions::session_message,
+            sessions::workspace_detach,
+            sessions::workspace_init,
             sessions::session_pr,
             session_resize,
             session_kill,

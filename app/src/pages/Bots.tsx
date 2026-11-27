@@ -4,6 +4,7 @@ import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import SessionView from "./SessionView";
 import { describe, Pending, usePending } from "./Inbox";
+import { ChooseButton } from "../pick";
 
 export type Bot = { slug: string; name: string; role: string; colour: string; repo: string; model: string; tools: string[]; job: string; effort: string; pinned: boolean };
 export type BotInfo = Bot & { memory: string; workspace: string | null; terminal: string | null; state: string | null; activity: string | null };
@@ -134,7 +135,7 @@ function BotForm({ b, set, memory, setMemory }: { b: Bot; set: (b: Bot) => void;
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="field"><legend style={{ marginBottom: 8 }}>Colour</legend>
         <div className="row">{Object.entries(COLOURS).map(([k, [bg]]) => <label key={k} title={k} style={{ cursor: "pointer" }}><input type="radio" name="colour" checked={b.colour === k} onChange={() => set({ ...b, colour: k })} style={{ position: "absolute", opacity: 0 }} /><span style={{ display: "block", width: 28, height: 28, borderRadius: "50%", background: bg, boxShadow: b.colour === k ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)" }} /></label>)}</div>
       </fieldset>
-      <label className="field">Repo<input className="input mono" value={b.repo} onChange={(e) => set({ ...b, repo: e.target.value })} placeholder="/path/to/repo" /><span className="small" style={{ fontWeight: 400 }}>It works in its own copy of this repo.</span></label>
+      <label className="field">Repo<div className="row" style={{ gap: 8 }}><input className="input mono" style={{ flex: 1 }} value={b.repo} onChange={(e) => set({ ...b, repo: e.target.value })} placeholder="/path/to/repo" /><ChooseButton kind="folder" title="Choose the bot's repository" onPick={(p) => set({ ...b, repo: p })} /></div><span className="small" style={{ fontWeight: 400 }}>It works in its own copy of this repo.</span></label>
       <label className="field">What should it do?<textarea className="textarea" rows={4} value={b.job} onChange={(e) => set({ ...b, job: e.target.value })} placeholder="e.g. When I ask, read new issues and suggest labels and a priority." /><span className="small" style={{ fontWeight: 400 }}>Brief it like a teammate. Saved as bot.md. Changes apply from the next run.</span></label>
       <div className="grid2">
         <label className="field">Agent CLI<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>

@@ -150,7 +150,7 @@ export async function selftest() {
   await step("sessions: add a repo", async () => {
     await click("Sessions");
     await fill("/path/to/repo", repo);
-    await click("Add repo");
+    await click("Add");
     await waitFor("project", () => text().includes("selftest-repo"));
   });
   await step("sessions: real Claude Code session in its own copy shows in the app's terminal", async () => {
