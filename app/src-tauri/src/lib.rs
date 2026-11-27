@@ -31,8 +31,9 @@ enum SessionEvent {
 }
 
 fn argv_for_claude() -> [&'static str; 3] {
-    // Login shell so an app started from Finder still finds `claude` on the user's PATH.
-    ["/bin/zsh", "-lc", "exec claude"]
+    // Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
+    // which a plain login shell (-l) skips.
+    ["/bin/zsh", "-ilc", "exec claude"]
 }
 
 fn validate_cwd(cwd: &str) -> Result<PathBuf, String> {
@@ -191,7 +192,7 @@ mod tests {
 
     #[test]
     fn claude_starts_through_login_shell() {
-        assert_eq!(argv_for_claude(), ["/bin/zsh", "-lc", "exec claude"]);
+        assert_eq!(argv_for_claude(), ["/bin/zsh", "-ilc", "exec claude"]);
     }
 
     #[test]
