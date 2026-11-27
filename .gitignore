@@ -5,3 +5,4 @@ app/src-tauri/bin/
 .superpowers/
 *.sock
 .DS_Store
+spike/t6a/main/
