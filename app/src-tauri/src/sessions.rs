@@ -21,7 +21,8 @@ pub fn claude_argv(settings: &Path, mcp: &Path, extra: &[String], prompt: Option
         line += &format!(" {}", sh_quote(a));
     }
     if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
-        line += &format!(" {}", sh_quote(p));
+        // `--`: --mcp-config and --disallowedTools take several values and would swallow the prompt.
+        line += &format!(" -- {}", sh_quote(p));
     }
     vec!["/bin/zsh".into(), "-ilc".into(), line]
 }
@@ -201,7 +202,7 @@ mod tests {
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
         let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
-        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' 'Fix #451: it'\\''s broken'");
+        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
         assert!(!claude_argv(Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
     }
 
