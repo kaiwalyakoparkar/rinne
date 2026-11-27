@@ -1,5 +1,6 @@
 //! Claude Code PreToolUse hook for Rinne sessions. Reads the hook input on stdin, prints the decision.
-//! Env (set by Rinne when it starts the session): RINNE_SESSION, RINNE_SESSION_DIR (own copy), RINNE_GATE_SOCK.
+//! Env (set by Rinne when it starts the session): RINNE_WORKSPACE, RINNE_SESSION, RINNE_SESSION_DIR (own copy),
+//! RINNE_GATE_SOCK, RINNE_HOME, RINNE_WRITE_ALSO (bots).
 
 use rinne_engine::gate::{classify, hook_output, Reply, Request, Verdict};
 use serde_json::Value;
@@ -22,7 +23,8 @@ fn decide(input: &Value) -> Reply {
     let cwd = input["cwd"].as_str().map(str::to_owned).unwrap_or_else(|| env("RINNE_SESSION_DIR"));
     let copy = PathBuf::from(env("RINNE_SESSION_DIR"));
     let home = PathBuf::from(env("HOME"));
-    match classify(&tool, &tool_input, &copy, &PathBuf::from(&cwd), &home) {
+    let rinne_home = std::env::var_os("RINNE_HOME").map(PathBuf::from).unwrap_or_else(|| home.join("Rinne"));
+    match classify(&tool, &tool_input, &copy, &PathBuf::from(&cwd), &home, &rinne_home) {
         Verdict::Pass => Reply { decision: "allow".into(), reason: "Inside this session's own copy, or read-only.".into() },
         Verdict::Deny(why) => Reply { decision: "deny".into(), reason: why },
         // A bot may keep notes in its own folder (memory.md) without asking.
@@ -30,7 +32,9 @@ fn decide(input: &Value) -> Reply {
             Reply { decision: "allow".into(), reason: "The bot's own notes folder.".into() }
         }
         Verdict::Wait => {
-            let req = Request { session: env("RINNE_SESSION"), tool_name: tool, tool_input, cwd };
+            // Unique across repos: two workspaces may both have a session named fix-bug.
+            let session = match env("RINNE_WORKSPACE") { w if w.is_empty() => env("RINNE_SESSION"), w => format!("{w}--{}", env("RINNE_SESSION")) };
+            let req = Request { session, tool_name: tool, tool_input, cwd };
             ask(&PathBuf::from(env("RINNE_GATE_SOCK")), &req).unwrap_or_else(|_| Reply {
                 decision: "deny".into(),
                 reason: "Rinne is closed, so this call could not be approved. Open Rinne and try again; reads and edits in your own copy still work.".into(),

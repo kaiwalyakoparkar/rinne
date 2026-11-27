@@ -88,7 +88,7 @@ pub fn from_transcript(jsonl: &str, copy: &Path, home: &Path) -> Draft {
             if ["TodoWrite", "ToolSearch", "Skill"].contains(&tool) {
                 continue;
             }
-            let review = classify(tool, &b["input"], copy, copy, home) == Verdict::Wait;
+            let review = classify(tool, &b["input"], copy, copy, home, &home.join("Rinne")) == Verdict::Wait;
             let text = step_text(tool, &b["input"], copy);
             if d.steps.last().is_some_and(|s: &Step| s.text == text) {
                 continue;

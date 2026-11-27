@@ -11,13 +11,25 @@ args = sys.argv[1:]
 def arg(name):
     return args[args.index(name) + 1] if name in args else ""
 
-prompt = arg("-p")
+def values(name):
+    if name not in args: return []
+    out = []
+    for a in args[args.index(name) + 1:]:
+        if a.startswith("--"): break
+        out.append(a)
+    return out
+
+# Like the real CLI: the prompt is whatever follows `--` (an input starting with "-" is still a prompt).
+prompt = args[args.index("--") + 1] if "--" in args else arg("-p")
+if "--" not in args and prompt.startswith("-"):
+    sys.exit("error: unknown option " + prompt.split()[0])
 system = arg("--append-system-prompt")
 def emit(obj): print(json.dumps(obj), flush=True)
 
 emit({"type": "system", "subtype": "init", "cwd": os.getcwd()})
 # Like the real CLI in --permission-mode dontAsk: edits run only when --allowedTools pre-approves them.
-if prompt.startswith("TUNER") and "Edit" not in arg("--allowedTools"):
+allowed = " ".join(values("--allowedTools"))
+if prompt.startswith("TUNER") and "Edit(./worker/**)" not in allowed:
     text = "REASON: wanted a change\nPREDICT: none (edit permission was denied)"
 elif prompt.startswith("TUNER"):
     mode = os.environ.get("FAKE_TUNER", "good")

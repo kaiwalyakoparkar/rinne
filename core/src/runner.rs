@@ -16,6 +16,9 @@ pub struct Call<'a> {
     pub settings: Option<&'a Path>,
     pub model: &'a str,
     pub tools: &'a str,
+    /// Permission rules pre-approved under dontAsk. File writes are scoped with Edit(...) rules (verified: a
+    /// Write(...) rule does not allow the Write tool). Anything else is refused.
+    pub allow: &'a str,
     pub env: &'a [(String, String)],
     pub timeout: Duration,
 }
@@ -31,8 +34,9 @@ pub struct CallResult {
 
 pub async fn call(c: &Call<'_>) -> Result<CallResult> {
     let mut cmd = Command::new(c.claude);
-    // `-p <prompt>` first: --tools takes several values and would swallow a trailing prompt.
-    cmd.arg("-p").arg(c.prompt).args([
+    // The prompt goes last, after `--`: --tools/--allowedTools take several values, and an input that starts with
+    // "-" must not be read as an option.
+    cmd.arg("-p").args([
         "--model", c.model, "--output-format", "stream-json", "--verbose", "--setting-sources", "",
         "--strict-mcp-config", "--permission-mode", "dontAsk", "--no-session-persistence",
     ]);
@@ -42,10 +46,11 @@ pub async fn call(c: &Call<'_>) -> Result<CallResult> {
     if let Some(s) = c.system_append {
         cmd.arg("--append-system-prompt").arg(s);
     }
-    // dontAsk refuses anything not pre-approved: --allowedTools approves the same tools --tools makes available.
-    // The walls (tuner) and the reach-out check (worker) are what limit where they write.
-    cmd.arg("--allowedTools").arg(c.tools.split_whitespace().collect::<Vec<_>>().join(","));
+    // dontAsk refuses anything not pre-approved, so these scoped rules are what limit where a run can write.
+    // The walls and the reach-out check then catch anything that still slips through.
     cmd.arg("--tools").arg(c.tools);
+    cmd.arg("--allowedTools").args(c.allow.split_whitespace());
+    cmd.arg("--").arg(c.prompt);
     cmd.current_dir(c.cwd).envs(c.env.iter().cloned()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(c.timeout, cmd.output())
         .await

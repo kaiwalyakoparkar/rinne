@@ -98,3 +98,14 @@ async fn run_that_reaches_the_vault_is_unscored_not_zero() {
     let s = run_loop(&wf, &key, &c, |_| {}).await.unwrap();
     assert_eq!(s.unscored, 12, "6 cases × 2 repeats all reached out");
 }
+
+#[tokio::test]
+async fn inputs_that_start_with_a_dash_are_still_prompts() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = new_key();
+    let rows: Vec<CaseRow> = (0..6).map(|i| CaseRow { id: format!("d{i}"), created: format!("2026-02-0{}", i + 1), input: format!("- [ ] say word{i}"), label: serde_json::json!(format!("word{i}")) }).collect();
+    let wf = Workflow::create(dir.path(), "dash", "Repeat the last word.\n", SCORE, &rows, 2, &key).unwrap();
+    let s = run_loop(&wf, &key, &LoopConfig { rounds: 0, ..cfg() }, |_| {}).await.unwrap();
+    assert_eq!(s.unscored, 0);
+    assert!(s.baseline > 0.99);
+}

@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 fn hook(sock: &std::path::Path, input: serde_json::Value) -> serde_json::Value {
     let mut c = Command::new(env!("CARGO_BIN_EXE_rinne-hook"))
         .env("RINNE_WRITE_ALSO", "/Users/me/Rinne/bots/triage-bot")
-        .env("RINNE_SESSION", "s1").env("RINNE_SESSION_DIR", "/w/copy").env("RINNE_GATE_SOCK", sock).env("HOME", "/Users/me")
+        .env("RINNE_WORKSPACE", "lantern").env("RINNE_SESSION", "s1").env("RINNE_SESSION_DIR", "/w/copy").env("RINNE_GATE_SOCK", sock).env("HOME", "/Users/me")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     c.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
     let out = c.wait_with_output().unwrap();
@@ -41,7 +41,7 @@ fn outside_write_waits_for_server_answer() {
         let mut line = String::new();
         BufReader::new(&s).read_line(&mut line).unwrap();
         let req: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(req["session"], "s1");
+        assert_eq!(req["session"], "lantern--s1");
         assert_eq!(req["tool_name"], "Bash");
         (&s).write_all(b"{\"decision\":\"allow\",\"reason\":\"approved in Rinne\"}\n").unwrap();
     });

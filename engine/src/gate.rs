@@ -39,17 +39,25 @@ const READS: &[&str] = &["Read", "Grep", "Glob", "LS", "NotebookRead"];
 const WRITES: &[&str] = &["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const INTERNAL: &[&str] = &["TodoWrite", "Task", "Agent", "ExitPlanMode", "EnterPlanMode", "BashOutput", "KillShell", "Skill", "ToolSearch", "AskUserQuestion"];
 
-/// `copy` = the session's own copy; writes inside it pass. `cwd` resolves relative paths.
-pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path) -> Verdict {
-    let paths: Vec<PathBuf> = ["file_path", "path", "notebook_path"].iter().filter_map(|k| input[*k].as_str()).map(|p| resolve(cwd, p)).collect();
-    if let Some(p) = paths.iter().find(|p| is_secret(p, home)) {
+/// `copy` = the session's own copy; writes inside it pass. `cwd` resolves relative paths. `home` = the user's home;
+/// `rinne_home` = Rinne's data folder (~/Rinne or RINNE_HOME).
+pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path, rinne_home: &Path) -> Verdict {
+    let mut paths: Vec<PathBuf> = ["file_path", "path", "notebook_path"].iter().filter_map(|k| input[*k].as_str()).map(|p| resolve(cwd, p)).collect();
+    if tool == "Glob" {
+        if let Some(p) = input["pattern"].as_str() {
+            paths.push(resolve(cwd, p));
+        }
+    }
+    if let Some(p) = paths.iter().find(|p| is_secret(p, home, rinne_home)) {
         return Verdict::Deny(format!("{} is a secret path; Rinne never lets an agent touch it.", p.display()));
     }
     if READS.contains(&tool) || INTERNAL.contains(&tool) || tool.starts_with("mcp__sessions__") {
         return Verdict::Pass;
     }
     if WRITES.contains(&tool) {
-        return if !paths.is_empty() && paths.iter().all(|p| p.starts_with(copy)) { Verdict::Pass } else { Verdict::Wait };
+        // Fail closed: no own copy known (empty or relative) means nothing counts as inside it.
+        let ok = copy.is_absolute() && !paths.is_empty() && paths.iter().all(|p| inside(p, copy) && !is_agent_config(p, copy));
+        return if ok { Verdict::Pass } else { Verdict::Wait };
     }
     if tool == "Bash" && input["command"].as_str().is_some_and(|c| SHELL_ALLOW.contains(&c.trim())) {
         return Verdict::Pass;
@@ -70,9 +78,48 @@ pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
     out
 }
 
-fn is_secret(p: &Path, home: &Path) -> bool {
-    [".ssh", ".aws", "Rinne/vault"].iter().any(|s| p.starts_with(home.join(s)))
-        || p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".env"))
+/// Inside `copy` after following symlinks: canonicalize the deepest part that exists, keep the rest.
+fn inside(p: &Path, copy: &Path) -> bool {
+    let real_copy = copy.canonicalize().unwrap_or_else(|_| copy.to_path_buf());
+    let mut base = p.to_path_buf();
+    let mut rest = Vec::new();
+    while !base.exists() {
+        match (base.file_name().map(|f| f.to_owned()), base.parent().map(Path::to_path_buf)) {
+            (Some(f), Some(parent)) => { rest.push(f); base = parent; }
+            _ => break,
+        }
+    }
+    let mut real = base.canonicalize().unwrap_or(base);
+    for f in rest.iter().rev() {
+        real.push(f);
+    }
+    real.starts_with(&real_copy) || (!copy.exists() && p.starts_with(copy))
+}
+
+fn lower(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase()
+}
+
+/// Files that make the agent or git run code: .git (a worktree's .git is a file), .claude/, .mcp.json.
+fn is_agent_config(p: &Path, copy: &Path) -> bool {
+    p.strip_prefix(copy).unwrap_or(p).components().any(|c| {
+        let s = c.as_os_str().to_string_lossy().to_lowercase();
+        s == ".git" || s == ".claude" || s == ".mcp.json"
+    })
+}
+
+/// Case-insensitive (default APFS ignores case).
+fn is_secret(p: &Path, home: &Path, rinne_home: &Path) -> bool {
+    let lp = lower(p);
+    let under = |d: &Path| { let d = lower(d); lp == d || lp.starts_with(&(d + "/")) };
+    if [home.join(".ssh"), home.join(".aws"), rinne_home.join("vault")].iter().any(|d| under(d)) {
+        return true;
+    }
+    // Session folders hold the CLI settings and MCP config Rinne wrote for each session.
+    if under(&rinne_home.join("workspaces")) && (lp.ends_with("/mcp.json") || lp.ends_with("/settings.json")) && !lp.contains("/copy/") {
+        return true;
+    }
+    p.components().any(|c| c.as_os_str().to_string_lossy().to_lowercase().starts_with(".env"))
 }
 
 /// Claude Code PreToolUse hook output.
@@ -87,7 +134,43 @@ mod tests {
     use std::path::Path;
 
     fn c(tool: &str, input: serde_json::Value) -> Verdict {
-        classify(tool, &input, Path::new("/w/copy"), Path::new("/w/copy"), Path::new("/Users/me"))
+        classify(tool, &input, Path::new("/w/copy"), Path::new("/w/copy"), Path::new("/Users/me"), Path::new("/Users/me/Rinne"))
+    }
+
+    #[test]
+    fn git_and_agent_config_inside_the_copy_wait() {
+        assert_eq!(c("Write", json!({"file_path": "/w/copy/.git"})), Verdict::Wait);
+        assert_eq!(c("Write", json!({"file_path": "/w/copy/gd/../.git/config"})), Verdict::Wait);
+        assert_eq!(c("Edit", json!({"file_path": "/w/copy/.claude/settings.json"})), Verdict::Wait);
+        assert_eq!(c("Write", json!({"file_path": "/w/copy/.mcp.json"})), Verdict::Wait);
+        assert_eq!(c("Write", json!({"file_path": "/w/copy/.GIT/config"})), Verdict::Wait);
+    }
+
+    #[test]
+    fn empty_or_relative_copy_fails_closed() {
+        assert_eq!(classify("Write", &json!({"file_path": "/tmp/x"}), Path::new(""), Path::new("/w"), Path::new("/Users/me"), Path::new("/Users/me/Rinne")), Verdict::Wait);
+        assert_eq!(classify("Write", &json!({"file_path": "x"}), Path::new("copy"), Path::new("/w"), Path::new("/Users/me"), Path::new("/Users/me/Rinne")), Verdict::Wait);
+    }
+
+    #[test]
+    fn secrets_are_case_insensitive_and_follow_rinne_home() {
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/.SSH/id_ed25519"})), Verdict::Deny(_)));
+        assert!(matches!(c("Glob", json!({"pattern": "/Users/me/.ssh/*"})), Verdict::Deny(_)));
+        assert!(matches!(classify("Read", &json!({"file_path": "/data/rh/vault/x/labels.enc"}), Path::new("/w/copy"), Path::new("/w/copy"), Path::new("/Users/me"), Path::new("/data/rh")), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/workspaces/l/sessions/a/mcp.json"})), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/workspaces/l/sessions/a/settings.json"})), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn symlink_inside_copy_pointing_out_waits() {
+        let t = tempfile::tempdir().unwrap();
+        let copy = t.path().join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        std::os::unix::fs::symlink(t.path(), copy.join("link")).unwrap();
+        let v = classify("Write", &json!({"file_path": copy.join("link/out.txt").to_str().unwrap()}), &copy, &copy, Path::new("/Users/me"), Path::new("/Users/me/Rinne"));
+        assert_eq!(v, Verdict::Wait);
+        let v = classify("Write", &json!({"file_path": copy.join("new/dir/a.txt").to_str().unwrap()}), &copy, &copy, Path::new("/Users/me"), Path::new("/Users/me/Rinne"));
+        assert_eq!(v, Verdict::Pass, "a not-yet-existing path inside the copy still passes");
     }
 
     #[test]

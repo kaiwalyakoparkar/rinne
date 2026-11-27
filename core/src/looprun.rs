@@ -29,6 +29,8 @@ pub struct LoopConfig {
     pub timeout: Duration,
     pub worker_tools: String,
     pub tuner_tools: String,
+    pub worker_allow: String,
+    pub tuner_allow: String,
     pub worker_env: Vec<(String, String)>,
     pub tuner_env: Vec<(String, String)>,
 }
@@ -47,6 +49,8 @@ impl Default for LoopConfig {
             timeout: Duration::from_secs(300),
             worker_tools: "Read Grep Glob Write".into(),
             tuner_tools: "Read Edit Write Glob Grep".into(),
+            worker_allow: "Read Grep Glob Edit(./scratch/**)".into(),
+            tuner_allow: "Read Grep Glob Edit(./worker/**) Edit(./tuner/proposals.md)".into(),
             worker_env: vec![],
             tuner_env: vec![],
         }
@@ -142,6 +146,7 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
             settings: None,
             model: &cfg.tuner_model,
             tools: &cfg.tuner_tools,
+            allow: &cfg.tuner_allow,
             env: &cfg.tuner_env,
             timeout: cfg.timeout,
         })
@@ -266,6 +271,7 @@ async fn one_run(cfg: &LoopConfig, code: &str, id: &str, n: usize, input: &str, 
         settings: settings.exists().then_some(settings.as_path()),
         model: &cfg.model,
         tools: &cfg.worker_tools,
+        allow: &cfg.worker_allow,
         env: &cfg.worker_env,
         timeout: cfg.timeout,
     })

@@ -39,7 +39,7 @@ pub struct Workflow {
 /// Default worker permissions: no web, no shell. Users widen this via tuner/proposals.md, never the tuner.
 const WORKER_SETTINGS: &str = r#"{
   "permissions": {
-    "deny": ["WebFetch", "WebSearch", "Bash"]
+    "deny": ["WebFetch", "WebSearch", "Bash", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/Rinne/**)", "Read(./.env*)"]
   }
 }
 "#;
