@@ -44,12 +44,14 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 pub struct WorkflowInfo {
     name: String,
     cases: usize,
+    has_cases: bool,
     running: bool,
     summary: Option<Value>,
 }
 
 #[derive(Serialize)]
 pub struct WorkflowFiles {
+    has_cases: bool,
     workflow: String,
     instructions: String,
     failures: String,
@@ -82,6 +84,7 @@ pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, Strin
         let Ok(wf) = Workflow::open(&home(), &name) else { continue };
         out.push(WorkflowInfo {
             cases: wf.cases().map(|c| c.len()).unwrap_or(0),
+            has_cases: wf.has_cases(),
             running: loops.running.lock().unwrap().contains_key(&name),
             summary: read_json(wf.dir.join("runs/summary.json")),
             name,
@@ -94,16 +97,26 @@ pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, Strin
 /// `cases_path`: JSON Lines, one {"id", "created", "input", "label"} per line.
 #[tauri::command]
 pub fn workflow_create(name: String, instructions: String, score_py: String, cases_path: String, holdout: usize) -> Result<(), String> {
-    let text = fs::read_to_string(&cases_path).map_err(|e| format!("Cannot read {cases_path}: {e}"))?;
-    let rows: Vec<CaseRow> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(i, l)| serde_json::from_str(l).map_err(|e| format!("Line {}: {e}", i + 1)))
-        .collect::<Result<_, _>>()?;
+    let rows = read_rows(&cases_path)?;
     let key = vault_key()?;
     Workflow::create(&home(), name.trim(), &instructions, &score_py, &rows, holdout, &key).map_err(s)?;
     Ok(())
+}
+
+fn read_rows(cases_path: &str) -> Result<Vec<CaseRow>, String> {
+    let text = fs::read_to_string(cases_path).map_err(|e| format!("Cannot read {cases_path}: {e}"))?;
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| serde_json::from_str(l).map_err(|e| format!("Line {}: {e}", i + 1)))
+        .collect()
+}
+
+/// Seal labelled cases for a workflow that has none yet (e.g. one saved from a session).
+#[tauri::command]
+pub fn workflow_add_cases(name: String, score_py: String, cases_path: String, holdout: usize) -> Result<(), String> {
+    let wf = Workflow::open(&home(), &name).map_err(s)?;
+    wf.add_cases(&score_py, &read_rows(&cases_path)?, holdout, &vault_key()?).map_err(s)
 }
 
 #[tauri::command]
@@ -119,6 +132,7 @@ pub fn workflow_read(name: String) -> Result<WorkflowFiles, String> {
         rounds.push(serde_json::json!({"round": n, "scores": v}));
     }
     Ok(WorkflowFiles {
+        has_cases: wf.has_cases(),
         workflow: r("workflow.md"),
         instructions: r("worker/CLAUDE.md"),
         failures: r("failures.md"),
@@ -152,6 +166,9 @@ pub fn workflow_save(name: String, file: String, text: String) -> Result<(), Str
 #[tauri::command]
 pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEvent>, loops: State<'_, Loops>) -> Result<(), String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
+    if !wf.has_cases() {
+        return Err(format!("{name} has no labelled cases yet. Add them in Set up before running the loop."));
+    }
     let key = vault_key()?;
     let mut running = loops.running.lock().unwrap();
     if running.get(&name).is_some_and(|h| !h.inner().is_finished()) {

@@ -11,6 +11,7 @@ mod bots;
 mod gate;
 mod loops;
 mod sessions;
+mod workflows;
 
 const HC_SESSION: &str = "rinne";
 
@@ -160,6 +161,11 @@ pub fn run() {
             loops::workflow_save,
             loops::loop_start,
             loops::loop_stop,
+            loops::workflow_add_cases,
+            workflows::session_draft,
+            workflows::workflow_save_draft,
+            workflows::workflow_inputs,
+            workflows::workflow_run,
             bots::bot_list,
             bots::bot_save,
             bots::bot_start,

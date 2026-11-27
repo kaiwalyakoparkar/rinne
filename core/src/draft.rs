@@ -1,0 +1,182 @@
+//! Save a session as a workflow (M6, canvas W1): read the session's Claude Code transcript, propose a task, steps
+//! and rules; the user names the inputs; render workflow.md; fill it back in for a hand run (W2).
+
+use rinne_engine::gate::{classify, Verdict};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Step {
+    pub text: String,
+    /// Pauses for the user's review: true where the approval gate would hold the call.
+    pub review: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Input {
+    /// The literal value in this session (e.g. "#451").
+    pub was: String,
+    /// What it is called in the workflow (e.g. "Issue number").
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Draft {
+    pub name: String,
+    pub task: String,
+    pub inputs: Vec<Input>,
+    pub steps: Vec<Step>,
+    pub rules: Vec<String>,
+}
+
+/// Where Claude Code keeps transcripts for sessions started in `cwd`.
+pub fn project_dir(home: &Path, cwd: &Path) -> PathBuf {
+    let enc: String = cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    home.join(".claude/projects").join(enc)
+}
+
+/// Newest transcript for `cwd`, if any.
+pub fn latest_transcript(home: &Path, cwd: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(project_dir(home, cwd)).ok()?.flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
+fn human_text(v: &Value) -> Option<String> {
+    if v["type"] != "user" || v["origin"]["kind"] != "human" {
+        return None;
+    }
+    match &v["message"]["content"] {
+        Value::String(s) => Some(s.trim().to_owned()),
+        Value::Array(a) => Some(a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n").trim().to_owned()),
+        _ => None,
+    }
+    .filter(|s| !s.is_empty())
+}
+
+fn step_text(tool: &str, input: &Value, copy: &Path) -> String {
+    let rel = |p: &str| Path::new(p).strip_prefix(copy).map(|r| r.display().to_string()).unwrap_or_else(|_| p.to_owned());
+    if let Some(d) = input["description"].as_str() {
+        return d.to_owned();
+    }
+    match tool {
+        "Read" => format!("Read {}", rel(input["file_path"].as_str().unwrap_or(""))),
+        "Write" => format!("Write {}", rel(input["file_path"].as_str().unwrap_or(""))),
+        "Edit" | "MultiEdit" => format!("Edit {}", rel(input["file_path"].as_str().unwrap_or(""))),
+        "Grep" => format!("Search for “{}”", input["pattern"].as_str().unwrap_or("")),
+        "Glob" => format!("Find files {}", input["pattern"].as_str().unwrap_or("")),
+        "Bash" => format!("Run `{}`", input["command"].as_str().unwrap_or("")),
+        "WebFetch" => format!("Fetch {}", input["url"].as_str().unwrap_or("")),
+        t => t.strip_prefix("mcp__").map(|m| m.replace("__", ": ").replace('_', " ")).unwrap_or_else(|| t.to_owned()),
+    }
+}
+
+pub fn from_transcript(jsonl: &str, copy: &Path, home: &Path) -> Draft {
+    let mut d = Draft::default();
+    for v in jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        if let Some(t) = human_text(&v) {
+            if d.task.is_empty() { d.task = t } else { d.rules.push(t) }
+            continue;
+        }
+        if v["type"] != "assistant" {
+            continue;
+        }
+        for b in v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use") {
+            let tool = b["name"].as_str().unwrap_or("");
+            if ["TodoWrite", "ToolSearch", "Skill"].contains(&tool) {
+                continue;
+            }
+            let review = classify(tool, &b["input"], copy, copy, home) == Verdict::Wait;
+            let text = step_text(tool, &b["input"], copy);
+            if d.steps.last().is_some_and(|s: &Step| s.text == text) {
+                continue;
+            }
+            d.steps.push(Step { text, review });
+        }
+    }
+    d
+}
+
+pub fn render(d: &Draft) -> String {
+    let mut task = d.task.clone();
+    for i in &d.inputs {
+        if !i.was.is_empty() {
+            task = task.replace(&i.was, &format!("{{{{{}}}}}", i.name));
+        }
+    }
+    let mut s = format!("# {}\n\nInputs: {}\n\n## Task\n{}\n\n## Steps\n", d.name, d.inputs.iter().map(|i| format!("{{{{{}}}}}", i.name)).collect::<Vec<_>>().join(", "), task.trim());
+    for (n, st) in d.steps.iter().enumerate() {
+        s += &format!("{}. {}{}\n", n + 1, st.text, if st.review { " (review stop)" } else { "" });
+    }
+    s += "\n## Rules\n";
+    for r in &d.rules {
+        s += &format!("- {r}\n");
+    }
+    s
+}
+
+pub struct Doc {
+    pub inputs: Vec<String>,
+    pub body: String,
+}
+
+pub fn parse(md: &str) -> Doc {
+    let inputs = md.lines().find_map(|l| l.strip_prefix("Inputs:")).map(|l| {
+        l.split(',').filter_map(|x| x.trim().strip_prefix("{{").and_then(|x| x.strip_suffix("}}")).map(str::to_owned)).collect()
+    }).unwrap_or_default();
+    Doc { inputs, body: md.to_owned() }
+}
+
+/// The first prompt of a hand run: the whole workflow with inputs filled in.
+pub fn fill(doc: &Doc, values: &[(String, String)]) -> String {
+    let mut s = doc.body.clone();
+    for (k, v) in values {
+        s = s.replace(&format!("{{{{{k}}}}}"), v);
+    }
+    format!("Run this workflow. Follow the steps in order and the rules always. Steps marked (review stop) need the user's approval in Rinne.\n\n{s}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T: &str = r#"{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"Triage issue #451 in example/lantern"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Reading"},{"type":"tool_use","name":"Read","input":{"file_path":"/c/issues/451.md"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"..."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"gh issue comment 451 --body hi","description":"Post a comment on issue 451"}}]}}
+{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"Crashes are P1, even with a workaround"}}
+"#;
+
+    #[test]
+    fn transcript_becomes_a_draft() {
+        let d = from_transcript(T, Path::new("/c"), Path::new("/Users/me"));
+        assert_eq!(d.task, "Triage issue #451 in example/lantern");
+        assert_eq!(d.steps.len(), 2);
+        assert_eq!(d.steps[0].text, "Read issues/451.md");
+        assert!(!d.steps[0].review);
+        assert_eq!(d.steps[1].text, "Post a comment on issue 451");
+        assert!(d.steps[1].review, "a call the gate would hold is a review stop");
+        assert_eq!(d.rules, ["Crashes are P1, even with a workaround"]);
+    }
+
+    #[test]
+    fn inputs_become_placeholders_and_fill_back() {
+        let mut d = from_transcript(T, Path::new("/c"), Path::new("/Users/me"));
+        d.inputs = vec![Input { was: "#451".into(), name: "Issue number".into() }, Input { was: "example/lantern".into(), name: "Repository".into() }];
+        let md = render(&d);
+        assert!(md.contains("Triage issue {{Issue number}} in {{Repository}}"));
+        assert!(md.contains("(review stop)"));
+        let doc = parse(&md);
+        assert_eq!(doc.inputs, ["Issue number", "Repository"]);
+        let p = fill(&doc, &[("Issue number".into(), "#452".into()), ("Repository".into(), "acme/x".into())]);
+        assert!(p.contains("Triage issue #452 in acme/x"));
+        assert!(p.contains("Crashes are P1"));
+    }
+
+    #[test]
+    fn project_dir_encoding() {
+        assert_eq!(project_dir(Path::new("/h"), Path::new("/Users/me/Rinne/workspaces/lantern/sessions/t-1/copy")), Path::new("/h/.claude/projects/-Users-me-Rinne-workspaces-lantern-sessions-t-1-copy"));
+    }
+}

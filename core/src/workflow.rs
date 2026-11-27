@@ -55,11 +55,18 @@ impl Workflow {
 
     /// Lay out a new workflow. The newest `n_holdout` rows by `created` become the sealed holdout.
     pub fn create(root: &Path, name: &str, instructions: &str, score_py: &str, rows: &[CaseRow], n_holdout: usize, key: &VaultKey) -> Result<Workflow> {
-        if name.is_empty() || name.contains(['/', '.']) {
-            bail!("workflow name must be a plain word: {name:?}");
-        }
         if rows.len() <= n_holdout {
             bail!("need more cases than the holdout ({} cases, holdout {n_holdout})", rows.len());
+        }
+        let wf = Self::scaffold(root, name, instructions, &format!("# {name}\n"))?;
+        wf.add_cases(score_py, rows, n_holdout, key)?;
+        Ok(wf)
+    }
+
+    /// A workflow with no labelled cases yet (e.g. saved from a session). The harness adds cases later.
+    pub fn scaffold(root: &Path, name: &str, instructions: &str, workflow_md: &str) -> Result<Workflow> {
+        if name.is_empty() || name.contains(['/', '.', ' ']) {
+            bail!("workflow name must be a plain word, like issue-triage: {name:?}");
         }
         let wf = Workflow { name: name.into(), dir: root.join("workflows").join(name), vault: root.join("vault").join(name) };
         if wf.dir.exists() {
@@ -68,34 +75,47 @@ impl Workflow {
         for d in ["worker/.claude", "worker/cache", "worker/scratch", "cases", "runs", "tuner"] {
             fs::create_dir_all(wf.dir.join(d))?;
         }
-        fs::create_dir_all(&wf.vault)?;
         fs::write(wf.dir.join("worker/CLAUDE.md"), instructions)?;
         fs::write(wf.dir.join("worker/.claude/settings.json"), WORKER_SETTINGS)?;
         fs::write(wf.dir.join("worker/scratch/.keep"), "")?;
         fs::write(wf.dir.join("worker/cache/.keep"), "")?;
-        fs::write(wf.dir.join("workflow.md"), format!("# {name}\n"))?;
+        fs::write(wf.dir.join("cases/.keep"), "")?;
+        fs::write(wf.dir.join("workflow.md"), workflow_md)?;
         fs::write(wf.dir.join("failures.md"), "# Failures\n\nOne line per failure, tagged (F1), (F2)… Worker rules end with the tag they come from.\n")?;
         fs::write(wf.dir.join("tuner/journal.md"), "# Journal\n")?;
         fs::write(wf.dir.join("tuner/proposals.md"), "# Proposals\n")?;
         fs::write(wf.dir.join(".gitignore"), "runs/\nworker/scratch/*\n!worker/scratch/.keep\n")?;
+        git(&wf.dir, &["init", "-q", "-b", "main"])?;
+        commit(&wf.dir, "start")?;
+        Ok(wf)
+    }
 
+    pub fn has_cases(&self) -> bool {
+        self.vault.join("labels.enc").exists()
+    }
+
+    /// Seal labelled cases: training inputs to cases/, labels + holdout + score code to the vault. Once only.
+    pub fn add_cases(&self, score_py: &str, rows: &[CaseRow], n_holdout: usize, key: &VaultKey) -> Result<()> {
+        if self.has_cases() {
+            bail!("{} already has sealed cases; the holdout can be used only once", self.name);
+        }
+        if rows.len() <= n_holdout {
+            bail!("need more cases than the holdout ({} cases, holdout {n_holdout})", rows.len());
+        }
+        fs::create_dir_all(&self.vault)?;
         let mut sorted = rows.to_vec();
         sorted.sort_by(|a, b| a.created.cmp(&b.created));
         let (train, hold) = sorted.split_at(sorted.len() - n_holdout);
         let mut labels = BTreeMap::new();
         for r in train {
             let c = Case { id: r.id.clone(), created: r.created.clone(), input: r.input.clone() };
-            fs::write(wf.dir.join("cases").join(format!("{}.json", safe_id(&r.id)?)), serde_json::to_vec_pretty(&c)?)?;
+            fs::write(self.dir.join("cases").join(format!("{}.json", safe_id(&r.id)?)), serde_json::to_vec_pretty(&c)?)?;
             labels.insert(r.id.clone(), r.label.clone());
         }
-        fs::write(wf.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
-        fs::write(wf.vault.join("holdout.enc"), seal(key, &serde_json::to_vec(hold)?)?)?;
-        fs::write(wf.vault.join("score.py.enc"), seal(key, score_py.as_bytes())?)?;
-
-        git(&wf.dir, &["init", "-q", "-b", "main"])?;
-        git(&wf.dir, &["add", "-A"])?;
-        git(&wf.dir, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", "start"])?;
-        Ok(wf)
+        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
+        fs::write(self.vault.join("holdout.enc"), seal(key, &serde_json::to_vec(hold)?)?)?;
+        fs::write(self.vault.join("score.py.enc"), seal(key, score_py.as_bytes())?)?;
+        commit(&self.dir, "add cases")
     }
 
     pub fn cases(&self) -> Result<Vec<Case>> {

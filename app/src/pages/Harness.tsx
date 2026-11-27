@@ -3,6 +3,7 @@ import { api, Batch, err, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } f
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
 import { startLoop, stopLoop, useLive } from "./loopStore";
+import { listWorkspaces, WsInfo } from "./Sessions";
 
 const verdictChip = (v: string) =>
   v === "kept" ? <span className="chip chip--ok">Kept</span>
@@ -52,10 +53,10 @@ export function HarnessList({ onError }: { onError: (m: string) => void }) {
                 return (
                   <tr key={w.name}>
                     <td><a onClick={() => go({ page: "workflow", name: w.name })} style={{ fontWeight: 600 }}>{w.name}</a></td>
-                    <td className="small">{w.cases} training</td>
+                    <td className="small">{w.has_cases ? `${w.cases} training` : "—"}</td>
                     <td className="num">{fmt(s?.final_score)}{s && <span className="small"> {fmtSigned(s.final_score - s.baseline)} since baseline</span>}</td>
                     <td className="small">{last ? <>R{last.round} {verdictChip(last.verdict)}</> : "—"}</td>
-                    <td>{w.running ? <span className="chip chip--warn">Loop running</span> : s?.holdout ? <span className="chip chip--ok">Holdout checked</span> : s ? <span className="chip chip--ok">Ready</span> : <span className="chip chip--neutral">Not run yet</span>}</td>
+                    <td>{!w.has_cases ? <span className="chip chip--warn">Needs labels</span> : w.running ? <span className="chip chip--warn">Loop running</span> : s?.holdout ? <span className="chip chip--ok">Holdout checked</span> : s ? <span className="chip chip--ok">Ready</span> : <span className="chip chip--neutral">Not run yet</span>}</td>
                   </tr>
                 );
               })}
@@ -124,7 +125,7 @@ export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-const TABS = [["rounds", "Rounds"], ["runs", "Every run"], ["rules", "Failures & rules"], ["walls", "Walls & proposals"], ["final", "Final check"]] as const;
+const TABS = [["run", "Run"], ["rounds", "Rounds"], ["runs", "Every run"], ["rules", "Failures & rules"], ["walls", "Walls & proposals"], ["final", "Final check"]] as const;
 
 /** H2–H7 on one page, tabbed like the canvas "Rounds, rules and labels" board. */
 export function WorkflowPage({ name, tab, onError }: { name: string; tab?: string; onError: (m: string) => void }) {
@@ -152,7 +153,8 @@ export function WorkflowPage({ name, tab, onError }: { name: string; tab?: strin
           </span>
         ))}
       </nav>
-      {t === "rounds" && <Rounds name={name} files={files} running={running} />}
+      {t === "run" && <Run name={name} files={files} onError={onError} />}
+      {t === "rounds" && (files.has_cases ? <Rounds name={name} files={files} running={running} /> : <AddCases name={name} onError={onError} onDone={reload} />)}
       {t === "runs" && <Runs files={files} />}
       {t === "rules" && <Rules name={name} files={files} onError={onError} onSaved={reload} />}
       {t === "walls" && <Walls files={files} />}
@@ -375,6 +377,67 @@ function Final({ summary: s, running }: { summary: WorkflowFiles["summary"]; run
         </div>
         <span className="small">Gain {fmtSigned(h.gain)} · {range(h)} · training {fmt(s.baseline)} → {fmt(s.final_score)}. The holdout is now used up.</span>
       </section>
+    </>
+  );
+}
+
+/** W2 · Run a workflow by hand: an interactive session in one repo, started from workflow.md. */
+function Run({ name, files, onError }: { name: string; files: WorkflowFiles; onError: (m: string) => void }) {
+  const go = useNav();
+  const [inputs, setInputs] = useState<string[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [wss, setWss] = useState<WsInfo[]>([]);
+  const [slug, setSlug] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.workflowInputs(name).then(setInputs).catch((e) => onError(err(e))); listWorkspaces().then((l) => { setWss(l); if (l[0]) setSlug(l[0].slug); }).catch(() => {}); }, [name]);
+  async function run() {
+    setBusy(true);
+    try { const term = await api.workflowRun(name, slug, inputs.map((i) => [i, values[i] ?? ""])); go({ page: "sessions", session: term }); }
+    catch (e) { onError(err(e)); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <header className="header">
+        <div className="titles"><h1>Run {name}</h1><p className="sub">Starts a session in its own copy of the repo. Steps that leave the copy wait for you in the Inbox.</p></div>
+        <div className="actions"><button className="btn btn--primary" disabled={busy || !slug || inputs.some((i) => !values[i]?.trim())} onClick={run}>Run workflow</button></div>
+      </header>
+      <section className="card card--pad">
+        <label className="field">Repo
+          {wss.length ? <select className="input" value={slug} onChange={(e) => setSlug(e.target.value)}>{wss.map((w) => <option key={w.slug} value={w.slug}>{w.slug} · {w.repo}</option>)}</select>
+            : <span className="small" style={{ fontWeight: 400 }}>Add a repo in Sessions first.</span>}
+        </label>
+        {inputs.map((i) => <label key={i} className="field">{i}<input className="input" value={values[i] ?? ""} onChange={(e) => setValues({ ...values, [i]: e.target.value })} /></label>)}
+        {inputs.length === 0 && <span className="small">This workflow has no inputs.</span>}
+      </section>
+      <section className="card card--pad"><div className="row"><h2>The workflow</h2><span className="mono" style={{ marginLeft: "auto" }}>workflow.md</span></div><div className="trace">{files.workflow}</div></section>
+    </>
+  );
+}
+
+/** H1 for a workflow saved from a session: add labelled cases + score code, sealed once. */
+function AddCases({ name, onError, onDone }: { name: string; onError: (m: string) => void; onDone: () => void }) {
+  const [f, setF] = useState({ scorePy: SCORE_TEMPLATE, casesPath: "", holdout: 20 });
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try { await api.workflowAddCases({ name, ...f }); onDone(); } catch (e) { onError(err(e)); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <header className="header">
+        <div className="titles"><h1>Show it what good looks like</h1><p className="sub">Past cases with the right answers. The newest are sealed until the final check.</p></div>
+        <div className="actions"><button className="btn btn--primary" disabled={busy || !f.casesPath.trim()} onClick={save}>Seal cases</button></div>
+      </header>
+      <section className="card card--pad">
+        <label className="field">Cases file<input className="input mono" value={f.casesPath} onChange={(e) => setF({ ...f, casesPath: e.target.value })} placeholder="/path/to/cases.jsonl" />
+          <span className="small" style={{ fontWeight: 400 }}>JSON Lines, one case per line: {`{"id", "created", "input", "label"}`}</span></label>
+        <label className="field" style={{ maxWidth: 240 }}>Holdout: newest cases sealed until the final check<input className="input" type="number" min={1} value={f.holdout} onChange={(e) => setF({ ...f, holdout: Number(e.target.value) })} /></label>
+      </section>
+      <section className="card card--pad">
+        <div className="row"><h2>Score code</h2><span className="chip chip--lock">{icons.lock}Sealed</span></div>
+        <textarea className="textarea mono" rows={9} value={f.scorePy} onChange={(e) => setF({ ...f, scorePy: e.target.value })} spellCheck={false} />
+      </section>
+      <p className="small">Labels, holdout cases and score code stay sealed in ~/Rinne/vault/{name}/. The worker never sees them.</p>
     </>
   );
 }

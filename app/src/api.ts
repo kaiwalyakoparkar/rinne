@@ -10,9 +10,9 @@ export type LoopEvent =
   | ({ type: "Done" } & LoopSummary);
 export type RunScore = { n: number; score: number; failed: string[]; output: string };
 export type Batch = Record<string, RunScore[]>;
-export type WorkflowInfo = { name: string; cases: number; running: boolean; summary: LoopSummary | null };
+export type WorkflowInfo = { name: string; cases: number; has_cases: boolean; running: boolean; summary: LoopSummary | null };
 export type WorkflowFiles = {
-  workflow: string; instructions: string; failures: string; journal: string; proposals: string;
+  has_cases: boolean; workflow: string; instructions: string; failures: string; journal: string; proposals: string;
   summary: LoopSummary | null; baseline: Batch | null; rounds: { round: number; scores: { old: Batch; new: Batch } | null }[];
 };
 export type LoopSettings = { rounds: number; repeats: number; parallel: number; model: string; tuner_model: string };
@@ -28,6 +28,9 @@ export const api = {
     return invoke<void>("loop_start", { name, settings, onEvent: ch });
   },
   loopStop: (name: string) => invoke<void>("loop_stop", { name }),
+  workflowAddCases: (a: { name: string; scorePy: string; casesPath: string; holdout: number }) => invoke<void>("workflow_add_cases", a),
+  workflowInputs: (name: string) => invoke<string[]>("workflow_inputs", { name }),
+  workflowRun: (name: string, slug: string, values: [string, string][]) => invoke<string>("workflow_run", { name, slug, values }),
 };
 
 /** Scores: two decimals. Changes: always signed with a true minus (canvas rule C2). */

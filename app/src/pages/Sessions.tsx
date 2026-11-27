@@ -4,6 +4,7 @@ import SessionView from "./SessionView";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
+import { SaveWorkflow } from "./SaveWorkflow";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
@@ -33,6 +34,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
 
   const refresh = () => listWorkspaces().then((l) => { setList(l); if (!sel && l.length) setSel(open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
@@ -140,6 +142,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                     <div key={term} className="card" style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
                       <div className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)" }}>
                         <b className="mono" style={{ color: "var(--ink)", fontSize: 13 }}>{s?.name ?? term}</b>{s && stateChip(s, isWaiting(s))}
+                        {s && <button className="btn btn--ghost btn--sm" onClick={() => setSaving(s.name)}>Save as workflow</button>}
                         <span className="mono" title={s?.copy} style={{ marginLeft: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 240 }}>Claude Code · {s?.copy}</span>
                       </div>
                       {s && isWaiting(s) && (
@@ -199,7 +202,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                                 ? <><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => discard(s)}>Delete copy and branch</button> <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(null)}>Keep</button></>
                                 : <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(s.name)}>Discard</button>}
                             </>}
-                            {s.status === "merged" && <a className="small" onClick={() => go({ page: "newworkflow" })}>Save as workflow</a>}
+                            {s.status === "merged" && <a className="small" onClick={() => setSaving(s.name)}>Save as workflow</a>}
                           </td>
                         </tr>
                       );
@@ -214,6 +217,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
         </div>
       )}
 
+      {saving && ws && <SaveWorkflow slug={ws.slug} session={saving} onClose={() => setSaving(null)} onError={onError} />}
       {dialog && ws && <NewSession ws={ws} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); openPane(t); }} onError={onError} />}
     </div>
   );

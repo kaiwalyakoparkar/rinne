@@ -35,7 +35,7 @@ async fn setup_seals_labels_and_holdout() {
     let dir = tempfile::tempdir().unwrap();
     let (wf, _) = setup(dir.path());
     // newest 4 by date are holdout: not in cases/, not readable anywhere in the workflow folder
-    let cases: Vec<_> = std::fs::read_dir(wf.dir.join("cases")).unwrap().collect();
+    let cases = wf.cases().unwrap();
     assert_eq!(cases.len(), 6);
     assert!(!wf.dir.join("cases/c09.json").exists());
     for f in ["labels.enc", "holdout.enc", "score.py.enc"] {
