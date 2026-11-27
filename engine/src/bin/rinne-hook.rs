@@ -25,6 +25,10 @@ fn decide(input: &Value) -> Reply {
     match classify(&tool, &tool_input, &copy, &PathBuf::from(&cwd), &home) {
         Verdict::Pass => Reply { decision: "allow".into(), reason: "Inside this session's own copy, or read-only.".into() },
         Verdict::Deny(why) => Reply { decision: "deny".into(), reason: why },
+        // A bot may keep notes in its own folder (memory.md) without asking.
+        Verdict::Wait if is_extra_write(&tool, &tool_input, &cwd, &env("RINNE_WRITE_ALSO")) => {
+            Reply { decision: "allow".into(), reason: "The bot's own notes folder.".into() }
+        }
         Verdict::Wait => {
             let req = Request { session: env("RINNE_SESSION"), tool_name: tool, tool_input, cwd };
             ask(&PathBuf::from(env("RINNE_GATE_SOCK")), &req).unwrap_or_else(|_| Reply {
@@ -33,6 +37,14 @@ fn decide(input: &Value) -> Reply {
             })
         }
     }
+}
+
+fn is_extra_write(tool: &str, input: &Value, cwd: &str, extra: &str) -> bool {
+    if extra.is_empty() || !["Write", "Edit", "MultiEdit"].contains(&tool) {
+        return false;
+    }
+    let p = input["file_path"].as_str().map(|p| rinne_engine::gate::resolve(&PathBuf::from(cwd), p));
+    p.is_some_and(|p| p.starts_with(extra) && p.file_name().is_some_and(|f| f == "memory.md"))
 }
 
 /// Blocks until the user decides in Rinne. No timeout: the hook's own timeout in settings.json bounds it.
