@@ -14,8 +14,14 @@ fn e<E: std::fmt::Display>(x: E) -> String {
     format!("{x:#}")
 }
 
+/// Run a command with the user's login PATH, without starting an interactive shell each time.
 fn shell(cmd: &str) -> Option<String> {
-    let o = std::process::Command::new("/bin/zsh").args(["-ilc", cmd]).output().ok()?;
+    let mut c = std::process::Command::new("/bin/sh");
+    c.args(["-c", cmd]);
+    if let Some(p) = crate::loops::login_path() {
+        c.env("PATH", p);
+    }
+    let o = c.output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
@@ -180,8 +186,11 @@ pub struct GitHub {
 #[tauri::command(async)]
 pub fn github_status() -> GitHub {
     let Some(_) = which("gh") else { return GitHub { installed: false, signed_in: false, detail: String::new() } };
-    let o = std::process::Command::new("/bin/zsh").args(["-ilc", "gh auth status 2>&1"]).output();
-    let text = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    // gh prints its status on stderr and exits 1 when signed out, so read both and ignore the code.
+    let mut c = std::process::Command::new("/bin/sh");
+    c.args(["-c", "gh auth status 2>&1"]);
+    if let Some(p) = crate::loops::login_path() { c.env("PATH", p); }
+    let text = c.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     let detail = text.lines().filter(|l| l.contains("Logged in") || l.contains("account")).map(|l| l.trim().trim_start_matches('✓').trim().to_owned()).collect::<Vec<_>>().join("\n");
     GitHub { installed: true, signed_in: text.contains("Logged in"), detail }
 }

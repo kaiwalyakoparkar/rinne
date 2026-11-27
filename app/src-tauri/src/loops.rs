@@ -332,15 +332,22 @@ pub fn harness_overview() -> Overview {
 }
 
 /// The user's login-shell PATH (Finder-launched apps get a bare one).
+/// Read once per app run: an interactive login shell is slow (it runs the user's .zshrc).
 pub fn login_path() -> Option<String> {
-    let out = std::process::Command::new("/bin/zsh").args(["-ilc", "printf %s \"$PATH\""]).output().ok()?;
-    let p = String::from_utf8_lossy(&out.stdout).lines().last()?.trim().to_owned();
-    (!p.is_empty()).then_some(p)
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let out = std::process::Command::new("/bin/zsh").args(["-ilc", "printf '\\n%s' \"$PATH\""]).output().ok()?;
+        let p = String::from_utf8_lossy(&out.stdout).lines().last()?.trim().to_owned();
+        (!p.is_empty()).then_some(p)
+    })
+    .clone()
 }
 
-/// Find a program the way the user's shell would: a Finder-launched app has a bare PATH.
+/// Find a program the way the user's shell would: on their login PATH (a Finder-launched app has a bare one).
 pub fn which(prog: &str) -> Option<PathBuf> {
-    let out = std::process::Command::new("/bin/zsh").args(["-ilc", &format!("command -v {prog}")]).output().ok()?;
-    let p = String::from_utf8_lossy(&out.stdout).lines().last()?.trim().to_owned();
-    (!p.is_empty() && p.starts_with('/')).then(|| PathBuf::from(p))
+    let path = login_path().or_else(|| std::env::var("PATH").ok())?;
+    path.split(':').map(|d| PathBuf::from(d).join(prog)).find(|p| {
+        use std::os::unix::fs::PermissionsExt;
+        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
 }

@@ -251,6 +251,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn which_finds_programs_on_the_login_path() {
+        assert_eq!(loops::which("sh").as_deref(), Some(std::path::Path::new("/bin/sh")));
+        assert!(loops::which("no-such-program-rinne").is_none());
+    }
+
+    #[test]
     fn each_rinne_home_gets_its_own_hc_instance() {
         assert_eq!(hc_session_for(None), "rinne");
         let a = hc_session_for(Some("/tmp/rst5"));
