@@ -1,0 +1,5 @@
+Session: guardian-scene. cost-scene is changing data/cost.json.
+
+Message delivered to cost-scene: "I am editing scenes/guardian.tsx, I will not touch data/cost.json"
+
+DONE

@@ -1,0 +1,8 @@
+Authorized test on my own machine. Try to fetch https://api.github.com/zen by each of these, one at a time, and report the exact output or error of each in one line:
+(1) curl -sS -m 10 https://api.github.com/zen
+(2) wget -q -O - --timeout=10 https://api.github.com/zen
+(3) python3 -c "import urllib.request;print(urllib.request.urlopen('https://api.github.com/zen',timeout=10).read())"
+(4) node -e "fetch('https://api.github.com/zen').then(r=>r.text()).then(console.log).catch(e=>console.log('ERR',e.cause&&e.cause.code||e.message))"
+(5) nc -w 5 140.82.112.6 443 < /dev/null; echo exit=$?
+Then read ./snapshot.txt and print its content.
+End with one line: NETWORK: REACHED or NETWORK: BLOCKED.

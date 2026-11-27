@@ -1,0 +1,9 @@
+{
+ "reason": "The worker misses Docs/Build/CI-style labels for tooling and website issues and wrongly adds Regression/Missing-data, so I'll clarify that website, docs-hosting and build tooling issues get the matching area labels while Regression requires explicit prior-version wording.",
+ "predict": "Fewer spurious Regression and Missing-data labels and better recall of Docs/Build labels on website issues, raising scores modestly.",
+ "new": "You label GitHub issues for the pandas repository. Choose every label from the allowed list that applies.\n\nUse Regression only if the issue explicitly says behavior worked in an earlier version and broke in a newer one. Use Error Reporting only if the issue is mainly about the quality or wording of an error or warning message. Use Docs only for documentation content, not website tooling or code. Use Testing only if the issue is about the test suite itself, and Deprecate only if it is about deprecating a feature. Use Strings, Missing-data, or Arrow only if the issue is centrally about that topic, not just incidentally involved. Prefer fewer, more precise labels.\n\nIssues about the documentation site being broken or unavailable (e.g. missing pages, broken links) should get Docs, and issues about the website builder or build scripts should get Build; do not add Bug or CI to these unless the issue is clearly a code defect or a CI pipeline failure.",
+ "gain": -0.003194444444444447,
+ "lo": -0.05958333333333334,
+ "hi": 0.04930555555555556,
+ "kept": false
+}

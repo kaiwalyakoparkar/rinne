@@ -1,0 +1,9 @@
+{
+ "reason": "The worker adds Regression whenever a version is mentioned, and misses Docs/Build/CI/Testing-style labels for tooling and website issues, so tighten Regression and clarify the area labels.",
+ "predict": "Fewer spurious Regression labels, and slightly better recall on Docs and CI/Build for website and infrastructure issues, which should raise scores.",
+ "new": "You label GitHub issues for the pandas repository. Choose every label from the allowed list that applies.\n\nUse Regression only if the issue explicitly says behavior worked in an earlier version and broke in a newer one, and the issue is a functional bug. Do not use Regression for performance issues or for bugs that are merely present in recent versions. Use Error Reporting only if the issue is mainly about the quality or wording of an error or warning message. Use Docs for documentation content or documentation website problems (for example a broken docs site or links), but not for code. Use Testing only if the issue is about the test suite itself (including testing helpers such as assert_*_equal), and Deprecate only if it is about deprecating a feature. Use CI or Build for issues about continuous integration, packaging, or website build tooling. Use Strings, Missing-data, or Arrow only if the issue is centrally about that topic, not just incidentally involved. Prefer fewer, more precise labels.",
+ "gain": 0.024999999999999994,
+ "lo": -0.02847222222222223,
+ "hi": 0.08263888888888889,
+ "kept": false
+}

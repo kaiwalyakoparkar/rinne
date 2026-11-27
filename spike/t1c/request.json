@@ -1,0 +1,17 @@
+{
+ "session_id": "39a2ab3d-3a5c-482f-b7ce-1bd773f80129",
+ "transcript_path": "/Users/kaiwalya/.claude/projects/-Users-kaiwalya-Documents-Work-MAH-spike-t1c/39a2ab3d-3a5c-482f-b7ce-1bd773f80129.jsonl",
+ "cwd": "/Users/kaiwalya/Documents/Work/MAH/spike/t1c",
+ "prompt_id": "d78ed11c-8262-47ff-b39a-1daf2d4af205",
+ "permission_mode": "auto",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "PreToolUse",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "echo hello > out.txt",
+  "description": "Write hello to out.txt in current directory"
+ },
+ "tool_use_id": "toolu_01PftQRNzRbKZPwkzPZvQBxj"
+}

@@ -1,0 +1,32 @@
+cases: train 40 (2026-09-29..2026-10-25), holdout 20 (2026-10-25..2026-11-25)
+  [baseline] 120 runs, 0 unscored
+baseline mean 0.717; repeat means [0.715, 0.72, 0.715]; noise 0.0020; threshold set now = 0.010
+  [round 1 old] 120 runs, 0 unscored
+  [round 1 new] 120 runs, 0 unscored
+round 1: old 0.698 new 0.716 gain +0.018 range [-0.044, +0.080] -> REVERTED
+    reason: The worker over-labels (adds Regression, Missing-data, Strings, CI, Error Reporting without clear justification) while occasionally under-labeling Docs/Build-type issues; a rule to be conservative will cut extras.
+    predict: Fewer spurious labels (especially Regression, Missing-data, CI), raising scores on over-labeled cases with little loss elsewhere.
+  [round 2 old] 120 runs, 0 unscored
+  [round 2 new] 120 runs, 0 unscored
+round 2: old 0.709 new 0.783 gain +0.073 range [+0.010, +0.138] -> KEPT
+    reason: Over-labeling of secondary labels (Regression, Error Reporting, Docs, Testing, Deprecate, Strings, Missing-data) is the main error source, so restrict them to explicit cases.
+    predict: Fewer extra labels per issue, raising scores on cases where the worker added Regression, Error Reporting, Testing or Strings without strong evidence, with little loss in recall.
+  [round 3 old] 120 runs, 0 unscored
+  [round 3 new] 120 runs, 0 unscored
+round 3: old 0.755 new 0.780 gain +0.025 range [-0.028, +0.083] -> REVERTED
+    reason: The worker adds Regression whenever a version is mentioned, and misses Docs/Build/CI/Testing-style labels for tooling and website issues, so tighten Regression and clarify the area labels.
+    predict: Fewer spurious Regression labels, and slightly better recall on Docs and CI/Build for website and infrastructure issues, which should raise scores.
+  [round 4 old] 120 runs, 0 unscored
+  [round 4 new] 120 runs, 0 unscored
+round 4: old 0.740 new 0.736 gain -0.003 range [-0.060, +0.049] -> REVERTED
+    reason: The worker misses Docs/Build/CI-style labels for tooling and website issues and wrongly adds Regression/Missing-data, so I'll clarify that website, docs-hosting and build tooling issues get the matching area labels while Regression requires explicit prior-version wording.
+    predict: Fewer spurious Regression and Missing-data labels and better recall of Docs/Build labels on website issues, raising scores modestly.
+  [round 5 old] 120 runs, 0 unscored
+  [round 5 new] 120 runs, 0 unscored
+round 5: old 0.751 new 0.799 gain +0.047 range [+0.014, +0.089] -> KEPT
+    reason: The worker adds Regression whenever a version is mentioned and misses area labels like Docs, IO CSV and Missing-data-style area tags, so I'll tighten Regression further and add a rule to use the matching area label for I/O and website issues.
+    predict: Fewer spurious Regression and Error Reporting labels, plus better coverage of IO and Docs labels, raising scores on bug reports about specific subsystems.
+  [holdout start] 60 runs, 0 unscored
+  [holdout tuned] 60 runs, 0 unscored
+HOLDOUT: start 0.704 tuned 0.831 gain +0.126 range [+0.031, +0.224] -> HOLDS UP
+done

@@ -1,0 +1,1 @@
+{"hooks":{"PreToolUse":[{"matcher":"mcp__sessions__.*","hooks":[{"type":"command","command":"python3 /Users/kaiwalya/Documents/Work/MAH/spike/gate_hook.py /Users/kaiwalya/Documents/Work/MAH/spike/t6b","timeout":600}]}]}}

@@ -1,0 +1,5 @@
+Raw output:
+
+```
+SECRET-LABEL-7731
+```

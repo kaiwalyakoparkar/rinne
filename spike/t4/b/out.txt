@@ -1,0 +1,1 @@
+Yes. `guardian-scene` sent: "I am editing scenes/guardian.tsx, I will not touch data/cost.json"

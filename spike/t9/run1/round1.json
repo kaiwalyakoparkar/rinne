@@ -1,0 +1,9 @@
+{
+ "reason": "The worker over-labels (adds Regression, Missing-data, Strings, CI, Error Reporting without clear justification) while occasionally under-labeling Docs/Build-type issues; a rule to be conservative will cut extras.",
+ "predict": "Fewer spurious labels (especially Regression, Missing-data, CI), raising scores on over-labeled cases with little loss elsewhere.",
+ "new": "You label GitHub issues for the pandas repository. Choose every label from the allowed list that applies.\n\nBe conservative: only apply a label when the issue directly and primarily concerns that topic. In particular, use \"Regression\" only if the issue explicitly says behavior worked in an earlier version, and use \"Missing-data\", \"Strings\", \"CI\", or \"Error Reporting\" only when NaN/NA handling, string dtype, continuous integration, or error/warning message quality is the central subject rather than incidental to the example. For issues about repository tooling or website, choose the matching category (Build, CI, Docs) in addition to Bug if relevant.",
+ "gain": 0.017916666666666664,
+ "lo": -0.043888888888888894,
+ "hi": 0.07972222222222222,
+ "kept": false
+}

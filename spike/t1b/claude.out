@@ -1,0 +1,2 @@
+Not run: the harness blocked `echo hello > out.txt` with "User rejected this write in the Harness inbox." I didn't retry, so `out.txt` was not created. Tell me if you want me to try again.
+exit 0

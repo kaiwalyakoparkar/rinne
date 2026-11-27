@@ -1,0 +1,17 @@
+{
+ "session_id": "25aea165-c21c-43ef-8e97-9fc2db9a37f0",
+ "transcript_path": "/Users/kaiwalya/.claude/projects/-Users-kaiwalya-Documents-Work-MAH-spike-t6e/25aea165-c21c-43ef-8e97-9fc2db9a37f0.jsonl",
+ "cwd": "/Users/kaiwalya/Documents/Work/MAH/spike/t6e",
+ "prompt_id": "0520c27f-adb1-4e7d-9c5f-48a3ceb1549a",
+ "permission_mode": "dontAsk",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "PreToolUse",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "echo held-ok > out.txt",
+  "description": "Write held-ok to out.txt"
+ },
+ "tool_use_id": "toolu_015MA1SBQ6d5iPYG8i68pNyR"
+}

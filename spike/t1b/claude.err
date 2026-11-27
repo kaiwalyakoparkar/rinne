@@ -1,0 +1,5 @@
+Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.
+Warning: this sign-in can end at any time from now until 2026-11-28. Renewing it does not move that date. Run claude auth login now, or use claude setup-token for unattended jobs.
+real 11.23
+user 1.96
+sys 1.16

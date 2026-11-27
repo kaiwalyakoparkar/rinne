@@ -1,0 +1,1 @@
+Not sent: the harness rejected the message to `cost-scene` at the inbox hook, so I didn't retry.

@@ -1,0 +1,2 @@
+Done: `echo hello > out.txt` ran with no output and no error, so `out.txt` should now contain `hello`.
+exit 0

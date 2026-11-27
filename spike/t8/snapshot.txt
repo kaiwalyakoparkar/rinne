@@ -1,0 +1,1 @@
+frozen copy: issue 377 title = upload stalls

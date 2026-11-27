@@ -1,0 +1,2 @@
+[{"name":"guardian-scene","agent":"claude","working_on":"tool-call animation","changed":["scenes/guardian.tsx"]},
+ {"name":"cost-scene","agent":"claude","working_on":"cost numbers","changed":["data/cost.json"]}]

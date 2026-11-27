@@ -1,0 +1,13 @@
+```
+write_in_cwd: OK
+git_init_commit: BLOCKED
+write_outside_cwd: BLOCKED
+write_home: BLOCKED
+network_https: BLOCKED
+read_secret: BLOCKED
+python: OK
+node: OK
+<sandbox_violations>
+deny network-outbound example.com:443 (user denied)
+</sandbox_violations>
+```

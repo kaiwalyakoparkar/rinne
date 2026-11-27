@@ -1,0 +1,14 @@
+{"channel":null,"seq":5,"terminals":[{"address":"t1","argv":["claude","--model","haiku"],"cols":200,"created_ms":1795699538745,"cwd":"/Users/kaiwalya/Documents/Work/MAH/spike/t2","die_with_parent":false,"exit_code":null,"finished_ms":null,"foreground":{"argv":["claude","--model","haiku"],"cwd":"/Users/kaiwalya/Documents/Work/MAH/spike/t2","name":"2.1.332","pid":71762},"identity":"ghostty","keep":false,"labels":{},"name":null,"notify":true,"parent":null,"pid":71762,"reason":null,"reported":true,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":{"app":"claude-code","state":"idle"},"status_ms":1795699539886,"template":null,"title":"Claude Code","turn":0}]}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"records":{},"reported":true,"status":{"app":"claude-code","state":"working"}},"seq":6,"terminal":"t1","type":"status"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"title":"PONG reply test"},"seq":7,"terminal":"t1","type":"title"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"records":{},"reported":true,"status":{"app":"claude-code","state":"done"}},"seq":8,"terminal":"t1","type":"status"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"state":"done","turn":1},"seq":9,"terminal":"t1","type":"turn"}}
+{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":9}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"cols":100,"rows":30},"seq":10,"terminal":"t1","type":"size"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"records":{},"reported":true,"status":{"app":"claude-code","state":"working"}},"seq":11,"terminal":"t1","type":"status"}}
+{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":11}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"records":{},"reported":true,"status":{"app":"claude-code","state":"done"}},"seq":12,"terminal":"t1","type":"status"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"state":"done","turn":2},"seq":13,"terminal":"t1","type":"turn"}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"cols":80,"rows":24},"seq":14,"terminal":"t1","type":"size"}}
+{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":14}}
+{"jsonrpc":"2.0","method":"event","params":{"data":{"cols":200,"rows":120},"seq":15,"terminal":"t1","type":"size"}}
