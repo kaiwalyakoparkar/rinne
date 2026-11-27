@@ -52,7 +52,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   useEffect(() => {
     if (!open || !list) return;
     const hit = list.flatMap((w) => w.sessions.map((s) => [w, s] as const)).find(([, s]) => s.terminal === open || s.name === open);
-    if (hit) { setSel(hit[0].slug); setPanes((p) => (p.includes(hit[1].terminal) ? p : [hit[1].terminal, ...p.filter((x) => x !== open)].slice(0, 3))); }
+    if (hit) { setSel(hit[0].slug); setPanes((p) => (p.includes(hit[1].terminal) ? p : [hit[1].terminal, ...p.filter((x) => x !== open)].slice(0, 6))); }
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
   const waitingOn = new Set(pending.map((p) => p.session));
@@ -83,7 +83,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
     setConfirming(null);
     try { await invoke("session_discard", { slug: ws!.slug, name: s.name }); setPanes((p) => p.filter((x) => x !== s.terminal)); refresh(); } catch (e) { onError(String(e)); }
   }
-  const openPane = (term: string) => { setPanes((p) => (p.includes(term) ? p : [term, ...p].slice(0, 3))); setTab("open"); };
+  const openPane = (term: string) => { setPanes((p) => (p.includes(term) ? p : [term, ...p].slice(0, 6))); setTab("open"); };
 
   return (
     <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
@@ -174,9 +174,9 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                 <div className="card card--attn" style={{ padding: "8px 16px", fontSize: 13 }}><b>Changed elsewhere</b> {Object.entries(ws.overlaps).map(([f, ss]) => <span key={f} className="mono" style={{ marginLeft: 12 }}>{f} · {ss.join(", ")}</span>)}</div>
               )}
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                {active.map((s) => <button key={s.name} className={`btn btn--sm ${panes.includes(s.terminal) ? "btn--secondary" : "btn--ghost"}`} onClick={() => setPanes((p) => (p.includes(s.terminal) ? p.filter((x) => x !== s.terminal) : [...p, s.terminal].slice(-3)))}>{s.name}</button>)}
+                {active.map((s) => <button key={s.name} className={`btn btn--sm ${panes.includes(s.terminal) ? "btn--secondary" : "btn--ghost"}`} onClick={() => setPanes((p) => (p.includes(s.terminal) ? p.filter((x) => x !== s.terminal) : [...p, s.terminal].slice(-6)))}>{s.name}</button>)}
               </div>
-              <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `repeat(${Math.max(1, panes.length)}, minmax(0, 1fr))`, gap: 12 }}>
+              <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, panes.length))}, minmax(0, 1fr))`, gridAutoRows: "minmax(320px, 1fr)", gap: 12, overflow: "auto" }}>
                 {panes.length === 0 && <div className="card empty">Pick a session above to open it.</div>}
                 {panes.map((term) => {
                   const s = ws.sessions.find((x) => x.terminal === term);
@@ -185,6 +185,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                       <div className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)" }}>
                         <b className="mono" style={{ color: "var(--ink)", fontSize: 13, whiteSpace: "nowrap" }}>{s?.name ?? term}</b>{s && stateChip(s, isWaiting(s))}
                         {s && <button className="btn btn--ghost btn--sm" onClick={() => setSaving(s.name)}>Save as workflow</button>}
+                        {s && s.state === "live" && <button className="btn btn--ghost btn--sm" title="Open this session in its own window, to move it to another monitor" onClick={() => invoke("session_window", { id: term, title: `${s.name} · ${ws.slug}` }).catch((e) => onError(String(e)))}>Open in window</button>}
                         <span className="mono" title={s?.copy} style={{ marginLeft: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 240 }}>Claude Code · {s?.copy}</span>
                       </div>
                       {s && isWaiting(s) && (

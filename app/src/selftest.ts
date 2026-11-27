@@ -172,6 +172,17 @@ export async function selftest() {
     if (before[0] === after[0] && before[1] === after[1]) throw new Error(`terminal stayed ${before}`);
     return `${before.join("×")} → ${after.join("×")}`;
   });
+  await step("sessions: a session opens in its own window (for another monitor)", async () => {
+    await click("Open in window");
+    const end = Date.now() + 20000;
+    while (Date.now() < end) {
+      const v = await invoke<string[]>("selftest_views");
+      const pop = v.find((k) => k.startsWith("term-") && k.endsWith(`|${term}`));
+      if (pop && v.includes(`main|${term}`)) return `main and ${pop.split("|")[0]} both attached`;
+      await sleep(300);
+    }
+    throw new Error(`views: ${(await invoke<string[]>("selftest_views")).join(", ")}`);
+  });
   await step("sessions: Ctrl+C reaches Claude Code", async () => {
     key("c", { ctrlKey: true, code: "KeyC", keyCode: 67 } as KeyboardEventInit);
     await sleep(400);

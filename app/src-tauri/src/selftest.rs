@@ -120,3 +120,10 @@ pub fn selftest_kill_hc(st: tauri::State<'_, crate::AppState>) -> Result<u32, St
     Command::new("kill").args(["-9", &pid.to_string()]).status().map_err(|e| e.to_string())?;
     Ok(pid)
 }
+
+/// Which window views are attached to which terminals ("<window>|<terminal>").
+#[tauri::command]
+pub fn selftest_views(st: tauri::State<'_, crate::AppState>) -> Vec<String> {
+    if !enabled() { return vec![]; }
+    st.attached_keys()
+}

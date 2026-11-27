@@ -38,7 +38,7 @@ pub(crate) struct AppState {
     pub(crate) hook_bin: PathBuf,
     pub(crate) sessions_bin: PathBuf,
     hc: tokio::sync::Mutex<Option<HcClient>>,
-    /// session id -> attached channel
+    /// "<window label>|<terminal>" -> attached channel: the same session can be open in several windows.
     attached: std::sync::Mutex<HashMap<String, u32>>,
 }
 
@@ -51,6 +51,10 @@ enum SessionEvent {
 }
 
 impl AppState {
+    pub(crate) fn attached_keys(&self) -> Vec<String> {
+        self.attached.lock().unwrap().keys().cloned().collect()
+    }
+
     pub(crate) fn hc_bin(&self) -> &std::path::Path {
         &self.hc_bin
     }
@@ -89,10 +93,12 @@ async fn session_attach(
     cols: u16,
     rows: u16,
     on_event: Channel<SessionEvent>,
+    window: tauri::Window,
     st: State<'_, AppState>,
 ) -> Result<(), String> {
     let hc = st.client().await?;
-    let old = st.attached.lock().unwrap().remove(&id);
+    let key = view_key(&window, &id);
+    let old = st.attached.lock().unwrap().remove(&key);
     if let Some(ch) = old {
         let _ = hc.detach(ch).await;
     }
@@ -100,7 +106,7 @@ async fn session_attach(
         Ok(v) => v,
         Err(e) => return Err(st.fail(e).await),
     };
-    st.attached.lock().unwrap().insert(id, ch);
+    st.attached.lock().unwrap().insert(key, ch);
     tauri::async_runtime::spawn(async move {
         while let Some(ev) = rx.recv().await {
             let out = match ev {
@@ -115,13 +121,34 @@ async fn session_attach(
     Ok(())
 }
 
-fn channel_of(st: &AppState, id: &str) -> Result<u32, String> {
-    st.attached.lock().unwrap().get(id).copied().ok_or_else(|| format!("Session {id} is not attached"))
+fn view_key(w: &tauri::Window, id: &str) -> String {
+    format!("{}|{id}", w.label())
+}
+
+fn channel_of(st: &AppState, w: &tauri::Window, id: &str) -> Result<u32, String> {
+    st.attached.lock().unwrap().get(&view_key(w, id)).copied().ok_or_else(|| format!("Session {id} is not open in this window"))
+}
+
+/// Open a session in its own window (to move to another monitor). Its view has its own channel.
+#[tauri::command]
+async fn session_window(app: tauri::AppHandle, id: String, title: String) -> Result<(), String> {
+    let label = format!("term-{}", id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>());
+    if let Some(w) = app.get_webview_window(&label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let q: String = id.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'-' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html?term={q}").into()))
+        .title(title)
+        .inner_size(960.0, 620.0)
+        .min_inner_size(480.0, 300.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn session_write(id: String, data: String, st: State<'_, AppState>) -> Result<(), String> {
-    let ch = channel_of(&st, &id)?;
+async fn session_write(id: String, data: String, window: tauri::Window, st: State<'_, AppState>) -> Result<(), String> {
+    let ch = channel_of(&st, &window, &id)?;
     let hc = st.client().await?;
     match hc.write(ch, data.as_bytes()).await {
         Ok(()) => Ok(()),
@@ -130,8 +157,8 @@ async fn session_write(id: String, data: String, st: State<'_, AppState>) -> Res
 }
 
 #[tauri::command]
-async fn session_resize(id: String, cols: u16, rows: u16, st: State<'_, AppState>) -> Result<(), String> {
-    let ch = channel_of(&st, &id)?;
+async fn session_resize(id: String, cols: u16, rows: u16, window: tauri::Window, st: State<'_, AppState>) -> Result<(), String> {
+    let ch = channel_of(&st, &window, &id)?;
     let hc = st.client().await?;
     match hc.resize(ch, cols, rows).await {
         Ok(()) => Ok(()),
@@ -141,8 +168,8 @@ async fn session_resize(id: String, cols: u16, rows: u16, st: State<'_, AppState
 
 /// The view closed: stop streaming (hc otherwise keeps sending and we keep crediting).
 #[tauri::command]
-async fn session_detach(id: String, st: State<'_, AppState>) -> Result<(), String> {
-    let ch = st.attached.lock().unwrap().remove(&id);
+async fn session_detach(id: String, window: tauri::Window, st: State<'_, AppState>) -> Result<(), String> {
+    let ch = st.attached.lock().unwrap().remove(&view_key(&window, &id));
     if let (Some(ch), Ok(hc)) = (ch, st.client().await) {
         let _ = hc.detach(ch).await;
     }
@@ -152,7 +179,7 @@ async fn session_detach(id: String, st: State<'_, AppState>) -> Result<(), Strin
 #[tauri::command]
 async fn session_kill(id: String, st: State<'_, AppState>) -> Result<(), String> {
     let hc = st.client().await?;
-    st.attached.lock().unwrap().remove(&id);
+    st.attached.lock().unwrap().retain(|k, _| !k.ends_with(&format!("|{id}")));
     match hc.kill(&id).await {
         Ok(()) => Ok(()),
         Err(e) => Err(st.fail(e).await),
@@ -167,6 +194,19 @@ fn hc_bin(resource_dir: &Path) -> PathBuf {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|w, ev| {
+            // A closed window stops its streams; the sessions keep running.
+            if let tauri::WindowEvent::Destroyed = ev {
+                let st = w.state::<AppState>();
+                let prefix = format!("{}|", w.label());
+                let gone: Vec<u32> = { let mut a = st.attached.lock().unwrap(); let k: Vec<String> = a.keys().filter(|k| k.starts_with(&prefix)).cloned().collect(); k.iter().filter_map(|k| a.remove(k)).collect() };
+                let app = w.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let st = app.state::<AppState>();
+                    if let Ok(hc) = st.client().await { for ch in gone { let _ = hc.detach(ch).await; } }
+                });
+            }
+        })
         .setup(|app| {
             let dir = app.path().resource_dir()?;
             app.manage(loops::Loops::default());
@@ -192,6 +232,7 @@ pub fn run() {
             session_attach,
             session_write,
             session_detach,
+            session_window,
             sessions::session_resume,
             sessions::session_message,
             sessions::workspace_detach,
@@ -249,6 +290,7 @@ pub fn run() {
             selftest::selftest_cases,
             selftest::selftest_flood_session,
             selftest::selftest_kill_hc,
+            selftest::selftest_views,
             gate::gate_list,
             gate::gate_decide
         ])
