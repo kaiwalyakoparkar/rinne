@@ -20,6 +20,11 @@ pub struct Bot {
     pub tools: Vec<String>,
     /// What it should do, briefed like a teammate.
     pub job: String,
+    /// low | medium | high | xhigh | max | "" (default)
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 pub fn dir(home: &Path, slug: &str) -> PathBuf {
@@ -49,8 +54,8 @@ pub fn save(home: &Path, b: &Bot, memory: Option<&str>, create: bool) -> Result<
     fs::create_dir_all(&d)?;
     let one = |s: &str| s.replace('\n', " ");
     let md = format!(
-        "---\nname: {}\nrole: {}\ncolour: {}\nrepo: {}\nmodel: {}\ntools: {}\n---\n{}\n",
-        one(&b.name), one(&b.role), one(&b.colour), one(&b.repo), one(&b.model), b.tools.join(", "), b.job.trim_end()
+        "---\nname: {}\nrole: {}\ncolour: {}\nrepo: {}\nmodel: {}\neffort: {}\npinned: {}\ntools: {}\n---\n{}\n",
+        one(&b.name), one(&b.role), one(&b.colour), one(&b.repo), one(&b.model), one(&b.effort), b.pinned, b.tools.join(", "), b.job.trim_end()
     );
     fs::write(d.join("bot.md"), md)?;
     if let Some(m) = memory {
@@ -73,6 +78,8 @@ pub fn read(home: &Path, slug: &str) -> Result<Bot> {
         colour: get("colour"),
         repo: get("repo"),
         model: get("model"),
+        effort: get("effort"),
+        pinned: get("pinned") == "true",
         tools: get("tools").split(',').map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect(),
         job: job.trim_end().to_owned(),
     })
@@ -81,7 +88,7 @@ pub fn read(home: &Path, slug: &str) -> Result<Bot> {
 pub fn list(home: &Path) -> Vec<Bot> {
     let mut v: Vec<Bot> = fs::read_dir(home.join("bots")).into_iter().flatten().flatten()
         .filter_map(|e| read(home, &e.file_name().to_string_lossy()).ok()).collect();
-    v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     v
 }
 
@@ -93,7 +100,7 @@ mod tests {
     fn bot_md_roundtrips_and_memory_is_kept() {
         let t = tempfile::tempdir().unwrap();
         let b = Bot { slug: String::new(), name: "Triage bot".into(), role: "Sorts new issues".into(), colour: "gold".into(), repo: "/r/lantern".into(), model: "sonnet".into(), tools: vec!["shell".into()], job: "When I ask, read new issues.
-Suggest labels.".into() };
+Suggest labels.".into(), effort: "high".into(), pinned: true };
         let slug = save(t.path(), &b, Some("Labels: bug, docs
 "), true).unwrap();
         assert_eq!(slug, "triage-bot");
@@ -101,6 +108,7 @@ Suggest labels.".into() };
         assert_eq!(back.name, "Triage bot");
         assert_eq!(back.job, b.job);
         assert_eq!(back.tools, ["shell"]);
+        assert_eq!((back.effort.as_str(), back.pinned), ("high", true));
         assert_eq!(std::fs::read_to_string(t.path().join("bots/triage-bot/memory.md")).unwrap(), "Labels: bug, docs
 ");
         assert!(save(t.path(), &b, None, true).is_err(), "create refuses an existing name");
@@ -116,7 +124,7 @@ Suggest labels.".into() };
     #[test]
     fn missing_fields_are_named() {
         let t = tempfile::tempdir().unwrap();
-        let b = Bot { slug: String::new(), name: "".into(), role: "".into(), colour: "".into(), repo: "".into(), model: "sonnet".into(), tools: vec![], job: "".into() };
+        let b = Bot { slug: String::new(), name: "".into(), role: "".into(), colour: "".into(), repo: "".into(), model: "sonnet".into(), tools: vec![], job: "".into(), effort: String::new(), pinned: false };
         let e = save(t.path(), &b, None, true).unwrap_err().to_string();
         assert!(e.contains("Name") && e.contains("What should it do") && e.contains("Repo"), "{e}");
     }

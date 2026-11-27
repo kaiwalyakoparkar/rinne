@@ -110,6 +110,9 @@ pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, 
     if !b.model.is_empty() {
         extra.extend(["--model".to_string(), b.model.clone()]);
     }
+    if ["low", "medium", "high", "xhigh", "max"].contains(&b.effort.as_str()) {
+        extra.extend(["--effort".to_string(), b.effort.clone()]);
+    }
     let mut deny = vec![];
     if !b.tools.iter().any(|t| t == "shell") {
         deny.push("Bash");
@@ -134,6 +137,26 @@ pub async fn bot_stop(slug: String, st: State<'_, AppState>) -> Result<(), Strin
         Ok(()) => Ok(()),
         Err(x) => Err(st.fail(x).await),
     }
+}
+
+/// Pause: press the stop key in the bot's session; it waits until you resume or write to it.
+#[tauri::command]
+pub async fn bot_pause(slug: String, st: State<'_, AppState>) -> Result<(), String> {
+    let (term, hc) = bot_term(&slug, &st).await?;
+    hc.call("terminal.interrupt", serde_json::json!({"terminal": term})).await.map(|_| ()).map_err(e)
+}
+
+#[tauri::command]
+pub async fn bot_resume(slug: String, st: State<'_, AppState>) -> Result<(), String> {
+    let (term, hc) = bot_term(&slug, &st).await?;
+    hc.call("terminal.send", serde_json::json!({"terminal": term, "text": "Continue where you stopped."})).await.map(|_| ()).map_err(e)
+}
+
+async fn bot_term(slug: &str, st: &AppState) -> Result<(String, rinne_engine::hc_client::HcClient), String> {
+    let b = bots::read(&home(), slug).map_err(e)?;
+    let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
+    let name = current_session(&ws, slug).ok_or("This bot is not running.")?;
+    Ok((terminal_name(&ws.slug, &name), st.client().await?))
 }
 
 /// Removes the bot's copy, branch, bot.md and memory.md. The UI confirms first.

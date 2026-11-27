@@ -5,7 +5,7 @@ import { icons } from "../shell/Shell";
 import SessionView from "./SessionView";
 import { describe, Pending, usePending } from "./Inbox";
 
-export type Bot = { slug: string; name: string; role: string; colour: string; repo: string; model: string; tools: string[]; job: string };
+export type Bot = { slug: string; name: string; role: string; colour: string; repo: string; model: string; tools: string[]; job: string; effort: string; pinned: boolean };
 export type BotInfo = Bot & { memory: string; workspace: string | null; terminal: string | null; state: string | null; activity: string | null };
 
 export const listBots = () => invoke<BotInfo[]>("bot_list");
@@ -90,6 +90,9 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
               {chip[botState(sel, waitingFor(sel).length > 0)]}
               <span style={{ marginLeft: "auto" }} />
               <span className="chip chip--neutral">Claude Code · {sel.model || "default"}</span>
+              <button className="btn btn--ghost btn--sm" aria-pressed={sel.pinned} style={{ color: sel.pinned ? "var(--warn)" : undefined }} onClick={() => invoke("bot_save", { bot: { ...sel, pinned: !sel.pinned }, memory: null, create: false }).then(refresh).catch((e) => onError(String(e)))}>{sel.pinned ? "Unpin" : "Pin"}</button>
+              {sel.state === "live" && sel.activity !== "done" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_pause")}>Pause</button>}
+              {sel.state === "live" && sel.activity === "done" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_resume")}>Resume</button>}
               {sel.state === "live"
                 ? <button className="btn btn--secondary btn--sm" onClick={() => call("bot_stop")}>Stop</button>
                 : <button className="btn btn--primary btn--sm" onClick={() => call("bot_start")}>{sel.state ? "Restart" : "Start"}</button>}
@@ -137,6 +140,10 @@ function BotForm({ b, set, memory, setMemory }: { b: Bot; set: (b: Bot) => void;
         <label className="field">Agent CLI<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>
         <label className="field">Model<select className="input" value={b.model} onChange={(e) => set({ ...b, model: e.target.value })}><option value="opus">Claude Opus 5.5 · most capable</option><option value="sonnet">Claude Sonnet 5.5 · balanced</option><option value="haiku">Claude Haiku 5.5 · fastest</option><option value="">Your Claude Code default</option></select></label>
       </div>
+      <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="field"><legend style={{ marginBottom: 8 }}>Effort</legend>
+        <div className="seg" role="radiogroup">{[["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]].map(([k, l]) => <button key={k} type="button" role="radio" aria-selected={b.effort === k} aria-checked={b.effort === k} onClick={() => set({ ...b, effort: k })}>{l}</button>)}</div>
+        <span className="small" style={{ fontWeight: 400 }}>{({ low: "Quick replies. Good for sorting.", medium: "A good default for most bots.", high: "Thinks longer. For drafts and reviews.", max: "Slowest. For hard, rare jobs." } as Record<string, string>)[b.effort] ?? "Your Claude Code default."}</span>
+      </fieldset>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="field stack"><legend style={{ marginBottom: 8 }}>It can use</legend>
         <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked disabled />Its own copy: read, edit</label>
         <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={b.tools.includes("shell")} onChange={tool("shell")} />Shell · run commands (outside the read-only list they wait for you)</label>
@@ -152,7 +159,7 @@ function BotSettings({ b, onError, onDone, onDelete }: { b: BotInfo; onError: (m
   const [f, setF] = useState<Bot>(b);
   const [memory, setMemory] = useState(b.memory);
   const [sure, setSure] = useState(false);
-  async function save() { try { await invoke("bot_save", { bot: f, memory, create: false }); onDone(); } catch (e) { onError(String(e)); } }
+  async function save() { try { await invoke("bot_save", { bot: f, memory: memory === b.memory ? null : memory, create: false }); onDone(); } catch (e) { onError(String(e)); } }
   return (
     <div className="scroll" style={{ flex: 1 }}><div className="main--centered"><div>
       <header className="row"><Avatar b={f} size={48} /><div className="stack" style={{ gap: 4 }}><h1>{f.name || "Bot"}</h1><span className="mono">~/Rinne/bots/{b.slug}</span></div></header>
@@ -171,7 +178,7 @@ function BotSettings({ b, onError, onDone, onDelete }: { b: BotInfo; onError: (m
 /** B8 · Create a bot */
 export function NewBot({ onError, onChanged }: { onError: (m: string) => void; onChanged: () => void }) {
   const go = useNav();
-  const [f, setF] = useState<Bot>({ slug: "", name: "", role: "", colour: "gold", repo: "", model: "sonnet", tools: [], job: "" });
+  const [f, setF] = useState<Bot>({ slug: "", name: "", role: "", colour: "gold", repo: "", model: "sonnet", tools: [], job: "", effort: "medium", pinned: false });
   const [memory, setMemory] = useState("");
   const [busy, setBusy] = useState(false);
   async function create() {

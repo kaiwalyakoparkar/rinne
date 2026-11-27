@@ -199,6 +199,8 @@ pub fn run() {
             bots::bot_start,
             bots::bot_stop,
             bots::bot_delete,
+            bots::bot_pause,
+            bots::bot_resume,
             setup::env_check,
             setup::settings_get,
             setup::settings_set,
