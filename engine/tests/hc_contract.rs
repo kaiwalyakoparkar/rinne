@@ -46,21 +46,22 @@ async fn run_attach_type_resize_flood_kill() -> anyhow::Result<()> {
             hc.kill(&t.address).await?;
         }
     }
-    let argv: Vec<String> = vec!["/bin/sh".into(), "-c".into(), "echo RINNE_OK; cat".into()];
+    let argv: Vec<String> = vec!["/bin/sh".into(), "-c".into(), "echo RINNE_OK=$RINNE_PROBE; cat".into()];
     let labels = HashMap::from([("session".to_string(), "contract".to_string())]);
-    let t = hc.run("contract", &argv, Path::new("/tmp"), &labels).await?;
+    let env = HashMap::from([("RINNE_PROBE".to_string(), "yes".to_string())]);
+    let t = hc.run("contract", &argv, Path::new("/tmp"), &labels, &env).await?;
     assert_eq!(t.labels.get("session").map(String::as_str), Some("contract"));
     assert!(hc.list().await?.iter().any(|x| x.address == t.address));
 
     let (ch, mut rx) = hc.attach(&t.address, 100, 30).await?;
-    assert!(read_until(&mut rx, b"RINNE_OK", 5).await, "first paint");
+    assert!(read_until(&mut rx, b"RINNE_OK=yes", 5).await, "first paint");
     hc.write(ch, b"ping\n").await?;
     assert!(read_until(&mut rx, b"ping", 5).await, "echo of typed input");
     hc.resize(ch, 80, 24).await?;
     hc.detach(ch).await?;
 
     // Output must keep flowing past hc's initial 256 KiB window (CREDIT handling).
-    let y = hc.run("flood", &["/usr/bin/yes".into()], Path::new("/tmp"), &HashMap::new()).await?;
+    let y = hc.run("flood", &["/usr/bin/yes".into()], Path::new("/tmp"), &HashMap::new(), &HashMap::new()).await?;
     let (ch2, mut rx2) = hc.attach(&y.address, 100, 30).await?;
     assert!(read_bytes(&mut rx2, 1_000_000, 10).await, "flood past 1 MB");
     hc.detach(ch2).await?;

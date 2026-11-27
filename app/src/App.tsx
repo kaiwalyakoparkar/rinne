@@ -4,7 +4,8 @@ import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
-import { useRunning } from "./pages/loopStore";
+import { useRunning, useFinished } from "./pages/loopStore";
+import { Approval, Inbox, usePending } from "./pages/Inbox";
 
 const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
@@ -21,6 +22,9 @@ export default function App() {
   const [theme, setTheme] = useState(loadTheme);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
   const running = useRunning();
+  const finished = useFinished();
+  const pending = usePending();
+  const waiting = [...new Set(pending.map((p) => p.session))];
 
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("theme", theme); } catch {} }, [theme]);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, [route, running.length]);
@@ -32,6 +36,7 @@ export default function App() {
     case "harness": page = <HarnessList onError={setError} />; break;
     case "newworkflow": page = <NewWorkflow onError={setError} />; break;
     case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
+    case "inbox": page = route.approve ? <Approval session={route.approve} onError={setError} /> : <Inbox finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
     case "sessions": page = <Sessions open={route.session} onError={setError} />; break;
     default: page = <div className="main"><h1>{TITLES[route.page]}</h1></div>;
   }
@@ -42,7 +47,7 @@ export default function App() {
         <Rail
           active={route.page}
           activeItem={route.page === "workflow" ? route.name : route.page === "bots" ? route.bot : undefined}
-          inboxCount={0}
+          inboxCount={waiting.length}
           bots={[]}
           workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? "Running" : undefined }))}
           theme={theme}
@@ -52,7 +57,7 @@ export default function App() {
           {error && <div className="banner" role="alert">{error}</div>}
           <div className={route.page === "sessions" ? "" : "scroll"} style={route.page === "sessions" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}>{page}</div>
           <Attention
-            items={[]}
+            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{s}</span> is waiting on you</>, route: { page: "inbox", approve: s } }))}
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>

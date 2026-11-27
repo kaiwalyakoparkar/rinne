@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 
 export type Route =
   | { page: "home" }
-  | { page: "inbox" }
+  | { page: "inbox"; approve?: string }
   | { page: "bots"; bot?: string }
   | { page: "newbot" }
   | { page: "sessions"; session?: string }

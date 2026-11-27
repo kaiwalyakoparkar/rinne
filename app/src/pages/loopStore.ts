@@ -53,3 +53,8 @@ export async function stopLoop(name: string) {
   await api.loopStop(name);
   set(name, (l) => ({ ...l, error: "Stopped. The workflow folder is as the last finished round left it." }));
 }
+
+export function useFinished(): string[] {
+  const st = useSyncExternalStore((cb) => (subs.add(cb), () => subs.delete(cb)), () => state);
+  return Object.entries(st).filter(([, l]) => l.summary).map(([n]) => n);
+}

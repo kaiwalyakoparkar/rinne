@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
+mod gate;
 mod loops;
 
 const HC_SESSION: &str = "rinne";
 
 struct AppState {
     hc_bin: PathBuf,
+    hook_bin: PathBuf,
     hc: tokio::sync::Mutex<Option<HcClient>>,
     /// session id -> attached channel
     attached: std::sync::Mutex<HashMap<String, u32>>,
@@ -32,10 +34,22 @@ enum SessionEvent {
     Closed,
 }
 
-fn argv_for_claude() -> [&'static str; 3] {
-    // Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
-    // which a plain login shell (-l) skips.
-    ["/bin/zsh", "-ilc", "exec claude"]
+/// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
+/// which a plain login shell (-l) skips.
+fn claude_argv(settings: &Path) -> Vec<String> {
+    vec!["/bin/zsh".into(), "-ilc".into(), format!("exec claude --settings {}", sh_quote(&settings.to_string_lossy()))]
+}
+
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Per-session Claude Code settings: every tool call goes through the gate hook; secret paths are denied outright.
+fn session_settings(hook: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": sh_quote(&hook.to_string_lossy()), "timeout": 86400}]}]},
+        "permissions": {"deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/Rinne/vault/**)", "Read(./.env*)", "Edit(./.env*)"]}
+    })
 }
 
 fn validate_cwd(cwd: &str) -> Result<PathBuf, String> {
@@ -87,9 +101,17 @@ async fn session_start(cwd: String, st: State<'_, AppState>) -> Result<SessionIn
     let dir = validate_cwd(&cwd)?;
     let hc = st.client().await?;
     let id = format!("s-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
-    let argv: Vec<String> = argv_for_claude().iter().map(|s| s.to_string()).collect();
+    let sdir = loops::home().join("sessions").join(&id);
+    std::fs::create_dir_all(&sdir).map_err(|e| e.to_string())?;
+    let settings = sdir.join("settings.json");
+    std::fs::write(&settings, serde_json::to_vec_pretty(&session_settings(&st.hook_bin)).unwrap()).map_err(|e| e.to_string())?;
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("session".to_string(), id.clone())]);
-    match hc.run(&id, &argv, &dir, &labels).await {
+    let env = HashMap::from([
+        ("RINNE_SESSION".to_string(), id.clone()),
+        ("RINNE_SESSION_DIR".to_string(), dir.to_string_lossy().into_owned()),
+        ("RINNE_GATE_SOCK".to_string(), loops::home().join("gate.sock").to_string_lossy().into_owned()),
+    ]);
+    match hc.run(&id, &claude_argv(&settings), &dir, &labels, &env).await {
         Ok(t) => Ok(info(t)),
         Err(e) => Err(st.fail(e).await),
     }
@@ -171,7 +193,11 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().resource_dir()?;
             app.manage(loops::Loops::default());
+            let gate = std::sync::Arc::new(gate::Gate::default());
+            gate::serve(app.handle().clone(), std::sync::Arc::clone(&gate), &loops::home().join("gate.sock"))?;
+            app.manage(gate);
             app.manage(AppState {
+                hook_bin: dir.join("bin/rinne-hook"),
                 hc_bin: hc_bin(&dir),
                 hc: tokio::sync::Mutex::new(None),
                 attached: std::sync::Mutex::new(HashMap::new()),
@@ -190,7 +216,9 @@ pub fn run() {
             loops::workflow_read,
             loops::workflow_save,
             loops::loop_start,
-            loops::loop_stop
+            loops::loop_stop,
+            gate::gate_list,
+            gate::gate_decide
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -200,8 +228,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claude_starts_through_login_shell() {
-        assert_eq!(argv_for_claude(), ["/bin/zsh", "-ilc", "exec claude"]);
+    fn claude_starts_through_login_shell_with_session_settings() {
+        assert_eq!(claude_argv(Path::new("/r/s 1/settings.json")), ["/bin/zsh", "-ilc", "exec claude --settings '/r/s 1/settings.json'"]);
+    }
+
+    #[test]
+    fn session_settings_install_the_gate_hook_and_secret_denies() {
+        let v = session_settings(Path::new("/A/bin/rinne-hook"));
+        let h = &v["hooks"]["PreToolUse"][0];
+        assert_eq!(h["matcher"], "*");
+        assert_eq!(h["hooks"][0]["command"], "'/A/bin/rinne-hook'");
+        let deny = v["permissions"]["deny"].to_string();
+        for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
+            assert!(deny.contains(p), "{p} missing from {deny}");
+        }
     }
 
     #[test]

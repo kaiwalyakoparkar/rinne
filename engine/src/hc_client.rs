@@ -115,9 +115,10 @@ impl HcClient {
         argv: &[String],
         cwd: &Path,
         labels: &HashMap<String, String>,
+        env: &HashMap<String, String>,
     ) -> Result<Terminal> {
         let v = self
-            .call("terminal.run", json!({"name": name, "argv": argv, "cwd": cwd, "labels": labels, "keep": true}))
+            .call("terminal.run", json!({"name": name, "argv": argv, "cwd": cwd, "labels": labels, "env": env, "keep": true}))
             .await?;
         Ok(serde_json::from_value(v)?)
     }

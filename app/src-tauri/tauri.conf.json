@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "io.gravitee.rinne",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "sh ../scripts/build-bins.sh && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "sh ../scripts/build-bins.sh && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -39,7 +39,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "bin/hc": "bin/hc"
+      "bin/hc": "bin/hc",
+      "bin/rinne-hook": "bin/rinne-hook"
     }
   }
 }
