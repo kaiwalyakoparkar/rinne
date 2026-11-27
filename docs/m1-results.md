@@ -24,7 +24,7 @@ hc server 2.6 MB, `hc connect` 2.2 MB. One Claude Code session adds the `claude`
 | 3 | Session survives `kill -9` of the hc server | **pass** (engine level) | Same pid after the kill. UI "Connection lost" → Reconnect: **not yet checked by hand.** |
 | 4 | Flood (`yes`) keeps flowing, window responsive | **engine pass**, UI not yet checked | Contract test streams 1 MB past hc's 256 KiB window; fails without CREDIT. |
 | 5 | Missing `hc` shows a readable error | unit-level only | Message: "Rinne's terminal engine is missing: <path>". Not yet seen in the window. |
-| — | New session, typing, resize, Ctrl+C in the window | **not yet checked by hand** | |
+| — | New session, typing in the window | **pass** (built-app self-test below); resize and Ctrl+C by hand still open | |
 
 ## Verdict
 
@@ -38,3 +38,23 @@ hc server 2.6 MB, `hc connect` 2.2 MB. One Claude Code session adds the `claude`
 - Dev (`tauri dev`) and release share `HC_SESSION=rinne`; whichever starts first owns the server binary.
 - Launching the app from inside a Claude Code session leaks `CLAUDE_CODE_CHILD_SESSION` into sessions (transcripts
   off). Not an issue from Finder; worth scrubbing from the session env in M3/M4.
+
+## Built-app self-test (2026-11-27, release build of `m1-shell`)
+
+`RINNE_SELFTEST=1` makes the built app drive its own UI against the real backend, hc and Claude Code
+(`app/src/selftest.ts`), then write `<RINNE_HOME>/selftest.json` and quit. Run:
+`open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app`
+
+| Step | Result |
+|---|---|
+| Onboarding shows; Claude Code signed in and Python 3.10+ found | pass |
+| Add the example workflow from onboarding; workflow page opens | pass |
+| Labels tab decrypts the 40 training labels; holdout sealed | pass |
+| Dark mode toggles | pass |
+| Add a repo in Sessions | pass |
+| New session starts real Claude Code in its own copy; output appears in the app's terminal | pass (the CLI's folder-trust question shown) |
+| Typing reaches the terminal (Escape cancels the trust question; session ends) | pass |
+| Outside write from the bundled hook waits in the Inbox; Approve releases it; hook receives allow | pass |
+| Connections shows agent CLI status | pass |
+
+Not covered by the self-test: pixel rendering (no screen-recording permission here), resizing the window.

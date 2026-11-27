@@ -10,6 +10,7 @@ use tauri::{Manager, State};
 mod bots;
 mod gate;
 mod loops;
+mod selftest;
 mod sessions;
 mod setup;
 mod workflows;
@@ -214,6 +215,11 @@ pub fn run() {
             setup::github_status,
             setup::github_login,
             setup::project_context,
+            selftest::selftest_enabled,
+            selftest::selftest_repo,
+            selftest::selftest_hook,
+            selftest::selftest_read_hook_answer,
+            selftest::selftest_report,
             gate::gate_list,
             gate::gate_decide
         ])

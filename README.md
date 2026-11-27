@@ -40,3 +40,7 @@ Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is in the K
 ## UI preview without the backend
 
 `cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html (add `?onboarding` for the first-run flow). Every command is answered with sample data by Tauri's `mockIPC` (`app/src/preview.tsx`); not part of the app build.
+
+## Built-app self-test
+
+`open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app` — the app clicks through its own UI with the real backend and Claude Code, writes `/tmp/rst/selftest.json`, and quits. Use a fresh, short `RINNE_HOME` (unix socket paths are limited to ~104 bytes).

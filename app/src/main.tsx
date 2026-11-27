@@ -9,3 +9,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </React.StrictMode>,
 );
+
+// Self-test of the built app: only when started with RINNE_SELFTEST=1 (see src/selftest.ts).
+import("@tauri-apps/api/core").then(({ invoke }) =>
+  invoke<boolean>("selftest_enabled").then((on) => { if (on) import("./selftest").then((m) => m.selftest()); }).catch(() => {}),
+);
