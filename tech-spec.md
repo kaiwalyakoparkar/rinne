@@ -126,7 +126,7 @@ claude --settings <session>/settings.json --mcp-config <session>/mcp.json
 | Claude subscription | `claude` CLI, in the browser | macOS Keychain, by the CLI | No |
 | Remote MCP servers, Claude connectors | `claude` CLI | by the CLI / the user's Claude account | No |
 | Codex (later) | its CLI | its own folder | No |
-| Tokens for tool servers the user adds | Connections (paste) | Keychain, service `Rinne` | Yes |
+| Tokens for tool servers the user adds | The user, in their own shell (e.g. `export GITHUB_TOKEN=…` in ~/.zshrc) | Their shell environment | No: Rinne stores only the variable name; Claude Code expands `${VAR}` in mcp.json |
 
 - "Connect Claude" opens a herdr terminal running `claude` and waits for login to finish. The app checks
   success by running a no-op command, never by reading the token (canvas A14).
@@ -136,7 +136,7 @@ claude --settings <session>/settings.json --mcp-config <session>/mcp.json
 - Sign-in expires. Connections warns before it ends; on an auth error or a usage limit, the session or loop
   pauses, the Inbox shows "Sign in again" / "Usage limit", and the run resumes after. Not tested.
   **VERIFY** which command reports the end date without reading the token.
-- Keychain access via the `keyring` crate. **VERIFY** prompts and behaviour with an unsigned build.
+- No Keychain access at all (decided 2026-11-27: an unsigned app's Keychain lock only adds password prompts). The vault key is `~/Rinne/.vault-key`, owner-only (0600); the approval gate denies agents reading it, and loop runs are denied all of `~/Rinne`.
 
 ## 7. Loop: runner, scorer, tuner (`core/loop`)
 
@@ -177,7 +177,7 @@ claude -p <prompt> --model <m> --output-format stream-json --verbose
 
 **Scorer** (A8, A11, A22): plain Python, `vault/<name>/score.py`, run by the loop runner on each finished run,
 once. Returns a score 0–1 and the names of failed checks, never a label. Labels and holdout are encrypted in
-`vault/<name>/*.enc`, key in the Keychain, decrypted in memory by the scorer only. v1 is unsigned (T6): this
+`vault/<name>/*.enc`, key in `~/Rinne/.vault-key` (0600, denied to agents), decrypted in memory by the app only. v1 is unsigned (T6): this
 stops casual reads, not a determined agent.
 
 **Tuner**: one-shot `claude -p` in `workflows/<name>/tuner/`, file tools only, reads the report and traces, may

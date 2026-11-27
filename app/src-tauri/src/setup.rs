@@ -1,4 +1,5 @@
-//! M7: environment checks, example workflow, app settings, Connections (MCP servers + Keychain tokens), quick task.
+//! M7: environment checks, example workflow, app settings, Connections (MCP servers), quick task.
+//! Rinne stores no tokens: a server that needs one reads it from an environment variable your shell already sets.
 
 use crate::loops::{home, which};
 use rinne_core::workflow::{CaseRow, Workflow};
@@ -82,11 +83,9 @@ pub struct Server {
     /// A command line (stdio server) or an http(s) URL.
     pub target: String,
     pub enabled: bool,
-    /// Env var the server reads its token from; the token itself lives in the Keychain (service Rinne).
+    /// Env var with the server's token, set in your own shell (e.g. GITHUB_TOKEN). Rinne never reads or stores it.
     #[serde(default)]
     pub token_env: String,
-    #[serde(default)]
-    pub has_token: bool,
 }
 
 fn servers_path() -> PathBuf {
@@ -97,18 +96,14 @@ pub fn servers() -> Vec<Server> {
     fs::read(servers_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn token_entry(name: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new("Rinne", &format!("mcp:{name}")).map_err(e)
-}
-
-#[tauri::command(async)]
+#[tauri::command]
 pub fn connections_list() -> Vec<Server> {
-    servers().into_iter().map(|mut s| { s.has_token = token_entry(&s.name).and_then(|t| t.get_password().map_err(e)).is_ok(); s }).collect()
+    servers()
 }
 
-/// Add or replace a server. `token`, when given, goes to the Keychain and is never written to disk.
+/// Add or replace a server.
 #[tauri::command(async)]
-pub fn connections_save(server: Server, token: Option<String>) -> Result<(), String> {
+pub fn connections_save(server: Server) -> Result<(), String> {
     if server.name.trim().is_empty() || !server.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("Name: letters, digits, - or _, like github.".into());
     }
@@ -120,45 +115,37 @@ pub fn connections_save(server: Server, token: Option<String>) -> Result<(), Str
     }
     let mut all = servers();
     all.retain(|s| s.name != server.name);
-    all.push(Server { has_token: false, ..server.clone() });
-    fs::create_dir_all(home()).map_err(e)?;
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)?;
-    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
-        token_entry(&server.name)?.set_password(t.trim()).map_err(e)?;
+    if !server.token_env.is_empty() && !server.token_env.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+        return Err("Token env var: capitals, digits and _, like GITHUB_TOKEN.".into());
     }
-    Ok(())
+    all.push(server.clone());
+    fs::create_dir_all(home()).map_err(e)?;
+    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)
 }
 
 #[tauri::command]
 pub fn connections_remove(name: String) -> Result<(), String> {
     let mut all = servers();
     all.retain(|s| s.name != name);
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)?;
-    let _ = token_entry(&name).and_then(|t| t.delete_credential().map_err(e));
-    Ok(())
+    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)
 }
 
-/// Enabled servers as mcp.json entries, plus the token values to put in the session's environment. The file only
-/// holds `${RINNE_T_<NAME>}` references (Claude Code expands them; verified), so no token is ever written to disk.
+/// Enabled servers as mcp.json entries. A token is only ever a `${VAR}` reference that Claude Code expands from the
+/// session's own environment (your login shell), so no token passes through Rinne or lands in a file.
 pub fn mcp_servers() -> (serde_json::Map<String, Value>, HashMap<String, String>) {
     let mut m = serde_json::Map::new();
-    let mut secrets = HashMap::new();
     for s in servers().into_iter().filter(|s| s.enabled) {
-        let var = format!("RINNE_T_{}", s.name.to_uppercase().replace('-', "_"));
-        let token = token_entry(&s.name).and_then(|t| t.get_password().map_err(e)).ok();
-        if let Some(t) = token.clone() {
-            secrets.insert(var.clone(), t);
-        }
+        let var = (!s.token_env.is_empty()).then(|| format!("${{{}}}", s.token_env));
         let v = if s.target.starts_with("http://") || s.target.starts_with("https://") {
-            let headers = if token.is_some() { json!({"Authorization": format!("Bearer ${{{var}}}")}) } else { json!({}) };
+            let headers = var.map(|v| json!({"Authorization": format!("Bearer {v}")})).unwrap_or_else(|| json!({}));
             json!({"type": "http", "url": s.target, "headers": headers})
         } else {
-            let env = if token.is_some() && !s.token_env.is_empty() { json!({ s.token_env.clone(): format!("${{{var}}}") }) } else { json!({}) };
+            let env = var.map(|v| json!({ s.token_env.clone(): v })).unwrap_or_else(|| json!({}));
             json!({"command": "/bin/zsh", "args": ["-ilc", format!("exec {}", s.target)], "env": env})
         };
         m.insert(s.name, v);
     }
-    (m, secrets)
+    (m, HashMap::new())
 }
 
 /// Home's "Quick task": a one-shot answer, no tools, nothing written.

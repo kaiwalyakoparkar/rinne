@@ -220,6 +220,9 @@ pub fn run() {
             selftest::selftest_hook,
             selftest::selftest_read_hook_answer,
             selftest::selftest_report,
+            selftest::selftest_save_png,
+            selftest::selftest_term_size,
+            selftest::selftest_cases,
             gate::gate_list,
             gate::gate_decide
         ])

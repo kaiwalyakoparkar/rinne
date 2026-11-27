@@ -1,8 +1,8 @@
-//! Workflow + loop commands (M2). Files live under ~/Rinne (RINNE_HOME overrides); the vault key lives in the
-//! Keychain, service "Rinne", account "vault-key".
+//! Workflow + loop commands (M2). Files live under ~/Rinne (RINNE_HOME overrides); the vault key is
+//! ~/Rinne/.vault-key (owner-only; agents are denied reading it). Rinne does not use the Keychain.
 
 use rinne_core::looprun::{run_loop, LoopConfig, LoopEvent};
-use rinne_core::vault::{new_key, VaultKey};
+use rinne_core::vault::VaultKey;
 use rinne_core::workflow::{commit, CaseRow, Workflow};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,17 +25,7 @@ pub fn home() -> PathBuf {
 }
 
 pub fn vault_key() -> Result<VaultKey, String> {
-    let e = keyring::Entry::new("Rinne", "vault-key").map_err(|e| format!("Keychain: {e}"))?;
-    match e.get_secret() {
-        Ok(k) if k.len() == 32 => Ok(k.try_into().expect("32 bytes")),
-        Ok(_) => Err("Keychain item Rinne/vault-key is damaged".into()),
-        Err(keyring::Error::NoEntry) => {
-            let k = new_key();
-            e.set_secret(&k).map_err(|e| format!("Keychain: {e}"))?;
-            Ok(k)
-        }
-        Err(err) => Err(format!("Keychain: {err}")),
-    }
+    rinne_core::vault::load_or_create_key(&home().join(".vault-key")).map_err(|e| format!("{e:#}"))
 }
 
 fn s<E: std::fmt::Display>(e: E) -> String {

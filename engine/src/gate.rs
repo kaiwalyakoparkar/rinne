@@ -112,7 +112,7 @@ fn is_agent_config(p: &Path, copy: &Path) -> bool {
 fn is_secret(p: &Path, home: &Path, rinne_home: &Path) -> bool {
     let lp = lower(p);
     let under = |d: &Path| { let d = lower(d); lp == d || lp.starts_with(&(d + "/")) };
-    if [home.join(".ssh"), home.join(".aws"), rinne_home.join("vault")].iter().any(|d| under(d)) {
+    if [home.join(".ssh"), home.join(".aws"), rinne_home.join("vault"), rinne_home.join(".vault-key")].iter().any(|d| under(d)) {
         return true;
     }
     // Session folders hold the CLI settings and MCP config Rinne wrote for each session.
@@ -159,6 +159,7 @@ mod tests {
         assert!(matches!(classify("Read", &json!({"file_path": "/data/rh/vault/x/labels.enc"}), Path::new("/w/copy"), Path::new("/w/copy"), Path::new("/Users/me"), Path::new("/data/rh")), Verdict::Deny(_)));
         assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/workspaces/l/sessions/a/mcp.json"})), Verdict::Deny(_)));
         assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/workspaces/l/sessions/a/settings.json"})), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/.vault-key"})), Verdict::Deny(_)));
     }
 
     #[test]

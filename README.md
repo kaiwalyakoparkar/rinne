@@ -35,7 +35,7 @@ scripts/measure.sh                     # with the release app open: DMG size + m
 | `defaults/issue-triage/` | example workflow: 60 invented issues, score code, instructions (`scripts/make-example.py`) |
 | `spike/` | feasibility scripts behind tech-spec §13 |
 
-Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is in the Keychain (service `Rinne`).
+Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is `~/Rinne/.vault-key` (owner-only). Rinne uses no Keychain and stores no tokens.
 
 ## UI preview without the backend
 

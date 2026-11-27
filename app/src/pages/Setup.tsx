@@ -7,7 +7,7 @@ import { describe, usePending } from "./Inbox";
 import SessionView from "./SessionView";
 
 type EnvCheck = { claude_found: boolean; claude_version: string | null; claude_signed_in: boolean; python_found: boolean; python_version: string | null; python_ok: boolean };
-type Server = { name: string; target: string; enabled: boolean; token_env: string; has_token: boolean };
+type Server = { name: string; target: string; enabled: boolean; token_env: string };
 
 const Tile = ({ ch }: { ch: string }) => <span aria-hidden="true" style={{ flex: "none", width: 32, height: 32, borderRadius: 10, background: "var(--surface-3)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>{ch}</span>;
 const Ok = ({ yes, ok, no }: { yes: boolean; ok: string; no: string }) => <span className={`chip ${yes ? "chip--ok" : "chip--warn"}`}>{yes ? ok : no}</span>;
@@ -100,17 +100,17 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
 
 function ServerList({ onError, onChange }: { onError: (m: string) => void; onChange?: (n: number) => void }) {
   const [list, setList] = useState<Server[]>([]);
-  const [f, setF] = useState({ name: "", target: "", token_env: "", token: "" });
+  const [f, setF] = useState({ name: "", target: "", token_env: "" });
   const load = () => invoke<Server[]>("connections_list").then((l) => { setList(l); onChange?.(l.length); });
   useEffect(() => { load(); }, []);
-  const save = async (s: Server, token?: string) => { try { await invoke("connections_save", { server: s, token }); await load(); } catch (e) { onError(String(e)); } };
+  const save = async (s: Server) => { try { await invoke("connections_save", { server: s }); await load(); } catch (e) { onError(String(e)); } };
   return (
     <div className="card card--list">
       {list.length === 0 && <div className="li small">No tool servers yet. Rinne’s own sessions server is always on.</div>}
       {list.map((s) => (
         <div key={s.name} className="li">
           <Tile ch={s.name[0]?.toUpperCase() ?? "+"} />
-          <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><br /><span className="mono">{s.target}</span>{s.token_env && <span className="small"> · token {s.has_token ? "in Keychain" : "missing"} as {s.token_env}</span>}</span>
+          <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><br /><span className="mono">{s.target}</span>{s.token_env && <span className="small"> · token from ${s.token_env} in your shell</span>}</span>
           <button className="btn btn--ghost btn--sm" onClick={() => invoke("connections_remove", { name: s.name }).then(load).catch((e) => onError(String(e)))}>Remove</button>
           <button role="switch" aria-checked={s.enabled} aria-label={s.name} onClick={() => save({ ...s, enabled: !s.enabled })}
             style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: s.enabled ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
@@ -122,9 +122,8 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
         <label className="field" style={{ width: 140 }}>Name<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="github" /></label>
         <label className="field" style={{ flex: 1, minWidth: 220 }}>Add a tool server (MCP)<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="Command or URL" /></label>
         <label className="field" style={{ width: 160 }}>Token env var<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>
-        <label className="field" style={{ width: 180 }}>Token (optional)<input className="input" type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></label>
-        <button className="btn btn--secondary" disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim(), has_token: false }, f.token); setF({ name: "", target: "", token_env: "", token: "" }); }}>Add server</button>
-        <span className="small" style={{ width: "100%" }}>Tokens go to your Keychain (service Rinne) and reach the server as an environment variable when a session starts. Never written to files or traces.</span>
+        <button className="btn btn--secondary" disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>Add server</button>
+        <span className="small" style={{ width: "100%" }}>Rinne stores no tokens. If a server needs one, export it in your shell (e.g. in ~/.zshrc) and name the variable here; the session passes it to the server.</span>
       </div>
     </div>
   );
@@ -137,7 +136,7 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
   useEffect(() => { api.workflowList().then(setWfs).catch(() => {}); }, []);
   return (
     <div className="main--centered"><div>
-      <header className="titles stack" style={{ gap: 8 }}><h1>Connections</h1><p className="sub">Connect once and every session and bot can use it. Tokens stay in your Keychain.</p></header>
+      <header className="titles stack" style={{ gap: 8 }}><h1>Connections</h1><p className="sub">Connect once and every session and bot can use it. Rinne keeps no passwords or tokens.</p></header>
       <section className="stack"><div className="row"><h2>Agent CLIs</h2><span className="small">Each uses its own sign-in on this Mac. Rinne has no account.</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={recheck}>Check again</button></div><AgentRows env={env} onRecheck={recheck} /></section>
       <GitHubCard onError={onError} />
       <section className="stack"><div className="row"><h2>Tools</h2><span className="small">Turn on what your agents can use. Applies to sessions started after the change.</span></div><ServerList onError={onError} /></section>

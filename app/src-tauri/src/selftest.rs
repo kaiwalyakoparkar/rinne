@@ -62,3 +62,36 @@ pub fn selftest_report(app: AppHandle, report: serde_json::Value) -> Result<(), 
     app.exit(0);
     Ok(())
 }
+
+/// Save a picture of the app's own webview (rendered in the page, see selftest.ts) to <home>/shots/<name>.png.
+#[tauri::command(async)]
+pub fn selftest_save_png(name: String, data_url: String) -> Result<String, String> {
+    if !enabled() { return Err("self-test is off".into()); }
+    use base64::Engine;
+    let b64 = data_url.split_once(",").map(|x| x.1).ok_or("not a data URL")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+    let dir = home().join("shots");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let p = dir.join(format!("{safe}.png"));
+    std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
+}
+
+/// The size hc has for a terminal, to check that a window resize reached it.
+#[tauri::command]
+pub async fn selftest_term_size(term: String, st: tauri::State<'_, crate::AppState>) -> Result<(u64, u64), String> {
+    let hc = st.client().await?;
+    let v = hc.call("terminal.get", serde_json::json!({"terminal": term})).await.map_err(|e| format!("{e:#}"))?;
+    Ok((v["cols"].as_u64().unwrap_or(0), v["rows"].as_u64().unwrap_or(0)))
+}
+
+/// A tiny labelled case set: "Say wordN" -> "WORDN", 8 cases, so a real loop round costs a handful of calls.
+#[tauri::command(async)]
+pub fn selftest_cases() -> Result<String, String> {
+    if !enabled() { return Err("self-test is off".into()); }
+    let p = home().join("selftest-cases.jsonl");
+    let rows: Vec<String> = (0..8).map(|i| serde_json::json!({"id": format!("w{i}"), "created": format!("2026-01-0{}", i + 1), "input": format!("Say word{i}"), "label": format!("WORD{i}")}).to_string()).collect();
+    std::fs::write(&p, rows.join("\n")).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
+}
