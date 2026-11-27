@@ -71,9 +71,6 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     private_write(&settings, &serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap())?;
     private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
     let mut env = env;
-    // rinne-sessions types "new message" into the other session's terminal so it answers.
-    env.insert("RINNE_HC_BIN".into(), st.hc_bin().to_string_lossy().into_owned());
-    env.insert("RINNE_HC_SESSION".into(), crate::hc_session());
     env.extend(secrets); // token values travel only in the process environment
     let hc = st.client().await?;
     match hc.run(term, &claude_argv(&settings, &mcp, extra, prompt), cwd, &labels, &env).await {
@@ -313,4 +310,38 @@ mod tests {
             assert!(deny.contains(p), "{p} missing from {deny}");
         }
     }
+}
+
+/// Wake sessions that have unread messages: once a session finishes its turn, type a short note into it, so its
+/// UserPromptSubmit hook shows the messages and it answers. Runs in the app, so it also covers sessions started
+/// by an older Rinne. Only "done" (turn over): never types into a starting session or its folder-trust question.
+pub fn wake_on_messages(app: tauri::AppHandle) {
+    use tauri::Manager;
+    tauri::async_runtime::spawn(async move {
+        let mut woken: HashMap<String, usize> = HashMap::new();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let st = app.state::<AppState>();
+            let Ok(terms) = terminals(&st).await else { continue };
+            let due = tauri::async_runtime::spawn_blocking(move || {
+                let mut due = vec![];
+                for ws in Workspace::list(&home()) {
+                    for s in ws.active().unwrap_or_default() {
+                        let term = terminal_name(&ws.slug, &s.name);
+                        let idle = terms.get(&term).is_some_and(|(state, act)| state == "live" && act.as_deref() == Some("done"));
+                        if let (true, Some(n)) = (idle, ws.wake_needed(&s.name)) { due.push((term, n)); }
+                    }
+                }
+                due
+            }).await.unwrap_or_default();
+            for (term, n) in due {
+                if woken.get(&term) == Some(&n) { continue; }
+                if let Ok(hc) = st.client().await {
+                    if hc.call("terminal.send", json!({"terminal": term, "text": "You have a new message from another session (Rinne)."})).await.is_ok() {
+                        woken.insert(term, n);
+                    }
+                }
+            }
+        }
+    });
 }

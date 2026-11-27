@@ -338,16 +338,17 @@ impl Workspace {
         if !self.active()?.iter().any(|s| s.name == to) || (from != "you" && valid_name(from).is_err()) {
             bail!("No active session named {to}.");
         }
-        let line = serde_json::json!({"from": from, "to": to, "text": text, "at_ms": now_ms()}).to_string() + "\n";
-        append(&self.session(to).dir.join("inbox.jsonl"), &line)?;
-        append(&self.dir.join("messages.jsonl"), &line)?;
         let mut pair = [from, to];
         pair.sort();
-        let n = fs::read_to_string(self.dir.join("messages.jsonl"))?
+        let n = 1 + fs::read_to_string(self.dir.join("messages.jsonl")).unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
             .filter(|v| { let mut p = [v["from"].as_str().unwrap_or(""), v["to"].as_str().unwrap_or("")]; p.sort(); p == pair })
             .count();
+        // wake: Rinne types a note into the recipient's terminal so an idle session reads it. Not for runaway threads.
+        let line = serde_json::json!({"from": from, "to": to, "text": text, "at_ms": now_ms(), "wake": n < THREAD_LIMIT}).to_string() + "\n";
+        append(&self.session(to).dir.join("inbox.jsonl"), &line)?;
+        append(&self.dir.join("messages.jsonl"), &line)?;
         if n == THREAD_LIMIT {
             append(&self.dir.join("escalations.jsonl"), &(serde_json::json!({"sessions": pair, "at_ms": now_ms(), "messages": n}).to_string() + "\n"))?;
         }
@@ -368,6 +369,17 @@ impl Workspace {
             if names.iter().any(|x| x == n) && !out.iter().any(|x: &String| x == n) { out.push(n.to_string()); }
         }
         out
+    }
+
+    /// Unread messages that want the session woken: Some(inbox length) — a new message gives a new value.
+    pub fn wake_needed(&self, name: &str) -> Option<usize> {
+        let s = self.session(name);
+        let all = fs::read_to_string(s.dir.join("inbox.jsonl")).ok()?;
+        let lines: Vec<&str> = all.lines().collect();
+        let read: usize = fs::read_to_string(s.dir.join("inbox.read")).ok().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
+        lines.iter().skip(read)
+            .any(|l| serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["wake"].as_bool() != Some(false)))
+            .then_some(lines.len())
     }
 
     /// UserPromptSubmit: unread messages for this session, once.

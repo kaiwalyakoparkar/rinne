@@ -54,50 +54,24 @@ fn mcp_lists_and_messages_and_hooks_print() {
     assert!(brief.contains("issue-triage") && brief.contains("workflow.md"), "{brief}");
 }
 
-/// A fake hc that records what it was asked to do.
-fn fake_hc(dir: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let p = dir.join("hc");
-    std::fs::write(&p, format!("#!/bin/sh\necho \"$HC_SESSION $*\" >> {}\n", dir.join("hc.log").display())).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p
-}
-
-fn run_hc(home: &std::path::Path, hc: &std::path::Path, ws: &str, me: &str, args: &[&str], stdin: &str) -> String {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_rinne-sessions"))
-        .args(args).env("RINNE_HOME", home).env("RINNE_WORKSPACE", ws).env("RINNE_SESSION", me)
-        .env("RINNE_HC_BIN", hc).env("RINNE_HC_SESSION", "rinne-x")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
-    String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
-}
-
 #[test]
-fn mentioning_a_session_forwards_the_prompt_and_wakes_it() {
+fn mentioning_a_session_forwards_the_prompt() {
     let t = tempfile::tempdir().unwrap();
     let home = t.path().join("Rinne");
     let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
     ws.new_session("doogle", "").unwrap();
     ws.new_session("try", "").unwrap();
-    let hc = fake_hc(t.path());
 
-    let out = run_hc(&home, &hc, &ws.slug, "doogle", &["news"], r#"{"prompt":"@try how many branches from main?"}"#);
+    let out = run(&home, &ws.slug, "doogle", &["news"], r#"{"prompt":"@try how many branches from main?"}"#);
     assert!(out.contains("forwarded") && out.contains("try"), "{out}");
-    let log = std::fs::read_to_string(t.path().join("hc.log")).unwrap();
-    assert!(log.starts_with(&format!("rinne-x send {}--try ", ws.slug)), "{log}");
+    assert!(ws.wake_needed("try").is_some(), "the app wakes try");
 
-    let news = run_hc(&home, &hc, &ws.slug, "try", &["news"], r#"{"prompt":"You have a new message."}"#);
+    let news = run(&home, &ws.slug, "try", &["news"], r#"{"prompt":"New message."}"#);
     assert!(news.contains("how many branches") && news.contains("message_session") && news.contains("doogle"), "{news}");
+    assert!(ws.wake_needed("try").is_none());
 
     // An email address or an unknown name is not a mention.
-    std::fs::remove_file(t.path().join("hc.log")).unwrap();
-    let out = run_hc(&home, &hc, &ws.slug, "doogle", &["news"], r#"{"prompt":"mail a@try.com and @ghost"}"#);
+    let out = run(&home, &ws.slug, "doogle", &["news"], r#"{"prompt":"mail a@try.com and @ghost"}"#);
     assert!(!out.contains("forwarded"), "{out}");
-    assert!(!t.path().join("hc.log").exists());
-
-    // A reply through message_session wakes the sender too.
-    let req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"message_session","arguments":{"to":"doogle","text":"4 branches"}}}"#;
-    run_hc(&home, &hc, &ws.slug, "try", &["mcp"], &(req.to_string() + "\n"));
-    let log = std::fs::read_to_string(t.path().join("hc.log")).unwrap();
-    assert!(log.contains(&format!("send {}--doogle ", ws.slug)), "{log}");
+    assert!(ws.wake_needed("try").is_none());
 }

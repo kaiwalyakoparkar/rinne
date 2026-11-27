@@ -225,6 +225,7 @@ pub fn run() {
                 hc: tokio::sync::Mutex::new(None),
                 attached: std::sync::Mutex::new(HashMap::new()),
             });
+            sessions::wake_on_messages(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

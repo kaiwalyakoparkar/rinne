@@ -49,7 +49,7 @@ fn mcp(ws: &Workspace, me: &str) {
                     "message_session" => {
                         let to = a["to"].as_str().unwrap_or("");
                         ws.message(me, to, a["text"].as_str().unwrap_or(""))
-                            .map(|wake_ok| { if wake_ok { wake(ws, me, to); } format!("Delivered. {to} reads it now and can answer you by message.") })
+                            .map(|_| format!("Delivered. Rinne wakes {to} to read it; it can answer you by message."))
                             .map_err(|e| format!("{e:#}"))
                     }
                     other => Err(format!("Unknown tool {other}")),
@@ -74,7 +74,7 @@ fn news(ws: &Workspace, me: &str) {
     let prompt = serde_json::from_str::<Value>(&input).ok().and_then(|v| v["prompt"].as_str().map(str::to_owned)).unwrap_or_default();
     let mut out = ws.take_news(me).unwrap_or_default();
     let sent: Vec<String> = ws.mentions(me, &prompt).into_iter()
-        .filter(|to| ws.message(me, to, &format!("The user asked you, through session {me}: {prompt}")).map(|ok| { if ok { wake(ws, me, to); } true }).unwrap_or(false))
+        .filter(|to| ws.message(me, to, &format!("The user asked you, through session {me}: {prompt}")).is_ok())
         .collect();
     if !sent.is_empty() {
         out += &format!(
@@ -84,17 +84,6 @@ fn news(ws: &Workspace, me: &str) {
         );
     }
     print!("{out}");
-}
-
-/// Type a short note into the other session's terminal so an idle session takes its next turn and reads the message.
-fn wake(ws: &Workspace, me: &str, to: &str) {
-    let (Ok(hc), Ok(session)) = (std::env::var("RINNE_HC_BIN"), std::env::var("RINNE_HC_SESSION")) else { return };
-    let _ = std::process::Command::new(hc)
-        .args(["send", &format!("{}--{to}", ws.slug), &format!("New message from session {me} (Rinne).")])
-        .env("HC_SESSION", session)
-        .env_remove("HC_TERMINAL_SOCKET").env_remove("HC_TERMINAL_ID").env_remove("HC_SCOPE")
-        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .status();
 }
 
 /// Workflows the user turned on in Connections ("Let agents run these as a step").

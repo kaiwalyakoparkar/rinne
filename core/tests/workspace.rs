@@ -163,3 +163,23 @@ fn removing_a_repo_from_rinne_keeps_the_repo() {
     assert!(Workspace::list(&home).is_empty());
     assert!(git(&r, &["worktree", "list"]).lines().count() == 1, "no dangling worktree");
 }
+
+#[test]
+fn unread_messages_ask_for_a_wake_until_read_or_the_thread_is_too_long() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    ws.new_session("one", "a").unwrap();
+    ws.new_session("two", "b").unwrap();
+    assert_eq!(ws.wake_needed("two"), None);
+    ws.message("one", "two", "hi").unwrap();
+    let w = ws.wake_needed("two").expect("unread message wants a wake");
+    ws.message("one", "two", "and more").unwrap();
+    assert_ne!(ws.wake_needed("two"), Some(w), "a new message is a new wake");
+    ws.take_news("two").unwrap();
+    assert_eq!(ws.wake_needed("two"), None, "read: nothing to wake for");
+    // A thread past the limit goes to the user; no more automatic wakes.
+    for i in 0..10 { ws.message("two", "one", &format!("r{i}")).unwrap(); ws.take_news("one").unwrap(); }
+    ws.message("two", "one", "one more").unwrap();
+    assert_eq!(ws.wake_needed("one"), None);
+}
