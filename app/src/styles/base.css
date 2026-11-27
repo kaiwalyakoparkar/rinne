@@ -92,3 +92,6 @@ table.t .num { text-align: right; }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 24px; color: var(--ink-3); }
 .bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--btn-bg); }
+
+nav[aria-label="Harness steps"] { scrollbar-width: none; }
+nav[aria-label="Harness steps"]::-webkit-scrollbar { display: none; }

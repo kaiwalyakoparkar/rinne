@@ -42,19 +42,30 @@ hc server 2.6 MB, `hc connect` 2.2 MB. One Claude Code session adds the `claude`
 ## Built-app self-test (2026-11-27, release build of `m1-shell`)
 
 `RINNE_SELFTEST=1` makes the built app drive its own UI against the real backend, hc and Claude Code
-(`app/src/selftest.ts`), then write `<RINNE_HOME>/selftest.json` and quit. Run:
+(`app/src/selftest.ts`), save pictures of each screen (rendered inside its own webview) to `<RINNE_HOME>/shots/`,
+write `<RINNE_HOME>/selftest.json` and quit. It never accepts a prompt for the user (Claude Code's folder-trust
+question is checked, then cancelled) and never signs in, pushes or posts. Run with a fresh, short home:
 `open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app`
+
+All 17 steps pass:
 
 | Step | Result |
 |---|---|
-| Onboarding shows; Claude Code signed in and Python 3.10+ found | pass |
-| Add the example workflow from onboarding; workflow page opens | pass |
-| Labels tab decrypts the 40 training labels; holdout sealed | pass |
+| Onboarding shows; Claude Code signed in, Python 3.10+ found | pass |
+| GitHub CLI status; add the example workflow; its page opens | pass |
+| Labels tab decrypts the 40 training labels | pass |
 | Dark mode toggles | pass |
-| Add a repo in Sessions | pass |
-| New session starts real Claude Code in its own copy; output appears in the app's terminal | pass (the CLI's folder-trust question shown) |
-| Typing reaches the terminal (Escape cancels the trust question; session ends) | pass |
+| New workflow from the UI (8 cases, score code) | pass |
+| Real loop round with "ask me first": tuner's proposal shown with its diff; Veto reverts it untested | pass |
+| Final check: roll back to v1 | pass |
+| Add a repo; new session starts real Claude Code in its own copy, shown in the app's terminal | pass |
+| Resizing the window resizes the terminal in hc (92×34 → 58×20) | pass |
+| Ctrl+C typed in the app's terminal reaches Claude Code (it quits) | pass |
+| Resume a stopped session | pass |
 | Outside write from the bundled hook waits in the Inbox; Approve releases it; hook receives allow | pass |
-| Connections shows agent CLI status | pass |
+| New bot: created and started; Pause and Stop | pass |
+| Connections: agent CLIs, GitHub, tools | pass |
+| Home | pass |
 
-Not covered by the self-test: pixel rendering (no screen-recording permission here), resizing the window.
+Bugs the self-test found and fixed: terminal names colliding across Rinne homes (one hc instance per home now);
+Connections checks taking over 30 s (login PATH read once).
