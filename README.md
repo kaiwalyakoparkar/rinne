@@ -36,3 +36,7 @@ scripts/measure.sh                     # with the release app open: DMG size + m
 | `spike/` | feasibility scripts behind tech-spec §13 |
 
 Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is in the Keychain (service `Rinne`).
+
+## UI preview without the backend
+
+`cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html (add `?onboarding` for the first-run flow). Every command is answered with sample data by Tauri's `mockIPC` (`app/src/preview.tsx`); not part of the app build.

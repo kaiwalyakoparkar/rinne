@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { err } from "../api";
+import { err, who } from "../api";
 import { icons } from "../shell/Shell";
 import { Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
@@ -74,7 +74,7 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
           {sessions.map((s) => {
             const mine = items.filter((p) => p.session === s);
             const d = describe(mine[0]);
-            return row(s, "var(--warn-dot)", mine.length > 1 ? `${d.title} and ${mine.length - 1} more` : d.title, `${s} · ${ago(mine[0].since_ms)}`, "Review", () => go({ page: "inbox", approve: s } as Route));
+            return row(s, "var(--warn-dot)", mine.length > 1 ? `${d.title} and ${mine.length - 1} more` : d.title, `${who(s)} · ${ago(mine[0].since_ms)}`, "Review", () => go({ page: "inbox", approve: s } as Route));
           })}
         </section>
       )}
@@ -141,8 +141,8 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
         <section className="empty">
           <div style={{ width: 64, height: 64, borderRadius: "50%", background: "var(--accent)", color: "var(--btn-fg)", display: "flex", alignItems: "center", justifyContent: "center" }}>{icons.check}</div>
           <h1 style={{ color: "var(--ink)" }}>{done ?? "Nothing waiting"}</h1>
-          <p>{done ? `${session} carries on.` : "This session has no calls waiting for you."}</p>
-          <div className="row"><button className="btn btn--primary" onClick={() => go({ page: "sessions", session })}>Open {session}</button><button className="btn btn--secondary" onClick={() => go({ page: "inbox" })}>Back to Inbox</button></div>
+          <p>{done ? `${who(session)} carries on.` : "This session has no calls waiting for you."}</p>
+          <div className="row"><button className="btn btn--primary" onClick={() => go({ page: "sessions", session })}>Open {who(session)}</button><button className="btn btn--secondary" onClick={() => go({ page: "inbox" })}>Back to Inbox</button></div>
         </section>
       </div></div>
     );
@@ -150,9 +150,9 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
   return (
     <div className="main--centered"><div>
       <header className="stack" style={{ gap: 16 }}>
-        <a className="small" onClick={() => go({ page: "sessions", session })} style={{ textDecoration: "none" }}>{session}</a>
+        <a className="small" onClick={() => go({ page: "sessions", session })} style={{ textDecoration: "none" }}>{who(session)}</a>
         <div className="titles stack" style={{ gap: 8 }}>
-          <h1>{items.length === 1 ? `${describe(items[0]).title}?` : `${items.length} calls want to leave ${session}’s own copy`}</h1>
+          <h1>{items.length === 1 ? `${describe(items[0]).title}?` : `${items.length} calls want to leave ${who(session)}’s own copy`}</h1>
           <p className="sub">Runs as you, from {items[0].cwd}.</p>
         </div>
       </header>

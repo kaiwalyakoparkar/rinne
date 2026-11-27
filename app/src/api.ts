@@ -54,3 +54,5 @@ export const fmt = (x: number | null | undefined) => (x == null ? "—" : x.toFi
 export const fmtSigned = (x: number) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2);
 export const range = (p: Paired) => `likely range ${fmtSigned(p.lo)} to ${fmtSigned(p.hi)}`;
 export const err = (e: unknown) => String(e);
+/** Gate items are keyed workspace--session; people read "session · workspace". */
+export const who = (key: string) => { const i = key.indexOf("--"); return i < 0 ? key : `${key.slice(i + 2)} · ${key.slice(0, i)}`; };

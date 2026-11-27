@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, err, fmt, WorkflowInfo } from "../api";
+import { api, err, fmt, who, WorkflowInfo } from "../api";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { describe, usePending } from "./Inbox";
@@ -212,7 +212,7 @@ export function Home({ onError }: { onError: (m: string) => void }) {
             {pending.length === 0 && <div className="li small">Nothing needs you right now.</div>}
             {[...new Set(pending.map((p) => p.session))].slice(0, 4).map((s) => {
               const p = pending.find((x) => x.session === s)!;
-              return <a key={s} className="li" onClick={() => go({ page: "inbox", approve: s })} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>{describe(p).title}</b><br /><span className="small">{s}</span></span><b className="small">Review ›</b></a>;
+              return <a key={s} className="li" onClick={() => go({ page: "inbox", approve: s })} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>{describe(p).title}</b><br /><span className="small">{who(s)}</span></span><b className="small">Review ›</b></a>;
             })}
           </section>
           <section className="stack"><h2>Your workflows</h2>

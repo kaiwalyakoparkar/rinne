@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Connections, Home, Onboarding } from "./pages/Setup";
-import { api, WorkflowInfo } from "./api";
+import { api, who, WorkflowInfo } from "./api";
 import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
@@ -78,7 +78,7 @@ export default function App() {
           {error && <div className="banner" role="alert">{error}</div>}
           <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}>{page}</div>
           <Attention
-            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{s}</span> is waiting on you</>, route: { page: "inbox", approve: s } }))}
+            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> is waiting on you</>, route: { page: "inbox", approve: s } }))}
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>

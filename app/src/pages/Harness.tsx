@@ -175,7 +175,17 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
   const [cfg, setCfg] = useState({ rounds: 5, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet", review: false });
   const num = (k: "rounds" | "repeats" | "parallel") => (e: { target: { value: string } }) => setCfg({ ...cfg, [k]: Math.max(k === "rounds" ? 0 : 1, Number(e.target.value)) });
   const rounds = s?.rounds ?? live?.rounds ?? [];
-  const bars = s ? [{ label: "Base", v: s.baseline, kind: "base" }, ...rounds.map((r) => ({ label: `R${r.round}`, v: r.verdict === "kept" ? r.new ?? 0 : r.old ?? r.new ?? 0, kind: r.verdict === "kept" ? "kept" : "reverted" }))] : [];
+  // A round that was not tested (wall, veto, no proposal) keeps the score it started from.
+  const bars: { label: string; v: number; kind: string }[] = [];
+  if (s) {
+    let cur = s.baseline;
+    bars.push({ label: "Base", v: cur, kind: "base" });
+    for (const r of rounds) {
+      if (r.verdict === "kept" && r.new != null) cur = r.new;
+      else if (r.old != null) cur = r.old;
+      bars.push({ label: `R${r.round}`, v: cur, kind: r.verdict === "kept" ? "kept" : "reverted" });
+    }
+  }
   const cases = Object.keys(files.baseline ?? {}).length;
   return (
     <>
