@@ -1,0 +1,133 @@
+import { ReactNode } from "react";
+import { Route, useNav } from "./nav";
+
+const I = (d: string[], extra?: ReactNode) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
+    {extra}
+    {d.map((p) => <path key={p} d={p} />)}
+  </svg>
+);
+
+export const icons = {
+  home: I(["M3 11l9-7 9 7", "M5 10v10h14V10"]),
+  inbox: I(["M4 13l2.5-7h11L20 13v6H4z", "M4 13h5l1 2h4l1-2h5"]),
+  bots: I(["M12 4v4M9 14h.01M15 14h.01"], <rect x="5" y="8" width="14" height="11" rx="3" />),
+  sessions: I(["M6 9l3 3-3 3M12 15h6"], <rect x="3" y="4" width="18" height="16" rx="2" />),
+  harness: I(["M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M4 20h16"]),
+  connections: I(["M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8zM12 18v4"]),
+  plus: I(["M12 7v10M7 12h10"]),
+  moon: I(["M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"]),
+  sun: I(["M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"], <circle cx="12" cy="12" r="4" />),
+  search: I(["m20 20-3.5-3.5"], <circle cx="11" cy="11" r="7" />),
+  check: I(["M5 12l5 5L20 7"]),
+  arrow: I(["M5 12h14M13 6l6 6-6 6"]),
+  lock: I(["M8 11V8a4 4 0 0 1 8 0v3"], <rect x="5" y="11" width="14" height="9" rx="2" />),
+  alert: I(["M12 8v5M12 16h.01"], <circle cx="12" cy="12" r="9" />),
+};
+
+/** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
+export function TitleBar({ title }: { title: string }) {
+  return (
+    <div className="titlebar" data-tauri-drag-region style={{ height: 40, display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", padding: "0 16px 0 84px", background: "var(--surface-2)", borderBottom: "1px solid var(--line)", color: "var(--ink-2)" }}>
+      <span data-tauri-drag-region />
+      <div data-tauri-drag-region style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
+      <span data-tauri-drag-region />
+    </div>
+  );
+}
+
+export type RailItem = { name: string; label: string; state: "running" | "waiting" | "idle"; note?: string; count?: number };
+
+export function Rail(p: {
+  active: Route["page"];
+  activeItem?: string;
+  inboxCount: number;
+  bots: RailItem[];
+  workflows: RailItem[];
+  theme: "light" | "dark";
+  onTheme: () => void;
+  status?: string;
+}) {
+  const go = useNav();
+  const nav: [Route["page"], string, ReactNode, Route][] = [
+    ["home", "Home", icons.home, { page: "home" }],
+    ["inbox", "Inbox", icons.inbox, { page: "inbox" }],
+    ["bots", "Bots", icons.bots, { page: "bots" }],
+    ["sessions", "Sessions", icons.sessions, { page: "sessions" }],
+    ["harness", "Harness", icons.harness, { page: "harness" }],
+    ["connections", "Connections", icons.connections, { page: "connections" }],
+  ];
+  const item = (on: boolean): React.CSSProperties => ({
+    display: "flex", alignItems: "center", gap: 12, minHeight: 32, padding: "0 12px", borderRadius: 10, border: 0, width: "100%", textAlign: "left", cursor: "pointer",
+    fontWeight: 500, color: on ? "var(--ink)" : "var(--ink-2)", background: on ? "var(--surface)" : "transparent",
+    boxShadow: on ? "var(--elev), 0 0 0 1px var(--line)" : "none",
+  });
+  const group = (title: string, rows: RailItem[], page: "bots" | "workflow", add: string, addRoute: Route) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <span className="eyebrow" style={{ padding: "0 12px 8px" }}>{title}</span>
+      {rows.map((r) => {
+        const on = (p.active === page || (page === "workflow" && p.active === "workflow")) && p.activeItem === r.name;
+        return (
+          <button key={r.name} style={{ ...item(on), fontSize: 13 }} aria-current={on ? "page" : undefined}
+            onClick={() => go(page === "bots" ? { page: "bots", bot: r.name } : { page: "workflow", name: r.name })}>
+            <span style={{ width: 18, display: "flex", justifyContent: "center" }}>
+              <span className={`dot ${r.state === "running" ? "live-dot" : ""}`} title={r.state === "running" ? "Running" : r.state === "waiting" ? "Waiting for you" : undefined}
+                style={{ background: r.state === "running" ? "var(--accent)" : r.state === "waiting" ? "var(--warn-dot)" : "var(--line-strong)" }} />
+            </span>
+            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</span>
+            {r.count ? <span className="chip chip--warn">{r.count}</span> : r.note ? <span style={{ fontSize: 12, color: "var(--ink-3)" }}>{r.note}</span> : null}
+          </button>
+        );
+      })}
+      <button style={{ ...item(false), fontSize: 13, color: "var(--ink-3)" }} onClick={() => go(addRoute)}>{icons.plus}<span>{add}</span></button>
+    </div>
+  );
+  return (
+    <nav aria-label="Main" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
+      <button onClick={() => go({ page: "home" })} style={{ alignSelf: "flex-start", padding: "0 12px", border: 0, background: "transparent", cursor: "pointer", fontFamily: "Syne, Manrope, sans-serif", fontWeight: 800, fontSize: 16, letterSpacing: "-0.02em", color: "var(--ink)" }}>rinne</button>
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {nav.map(([key, label, icon, route]) => {
+          const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
+          return (
+            <button key={key} style={item(on)} aria-current={on ? "page" : undefined} onClick={() => go(route)}>
+              {icon}<span style={{ flex: 1 }}>{label}</span>
+              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} waiting`}>{p.inboxCount}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {group("Bots", p.bots, "bots", "New bot", { page: "newbot" })}
+      {group("Workflows", p.workflows, "workflow", "New workflow", { page: "newworkflow" })}
+      <div style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
+        <span style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
+        <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>You</span>
+          {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
+        </span>
+        <button className="btn--icon" onClick={p.onTheme} aria-label={p.theme === "light" ? "Switch to dark mode" : "Switch to light mode"}>{p.theme === "light" ? icons.moon : icons.sun}</button>
+      </div>
+    </nav>
+  );
+}
+
+export type AttentionItem = { label: ReactNode; route: Route; danger?: boolean };
+
+export function Attention({ items, summary }: { items: AttentionItem[]; summary?: { text: string; route: Route } }) {
+  const go = useNav();
+  if (!items.length && !summary) return null;
+  return (
+    <footer aria-label="Needs you" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minHeight: 52, padding: "8px 24px", borderTop: "1px solid var(--line)", background: "var(--surface)", fontSize: 13 }}>
+      <a className="eyebrow" style={{ marginRight: 8, textDecoration: "none" }} onClick={() => go({ page: "inbox" })}>Needs you</a>
+      {items.map((it, i) => (
+        <button key={i} className={`pill-link ${it.danger ? "pill-link--danger" : ""}`} onClick={() => go(it.route)}>
+          {it.danger ? icons.alert : <span className="dot" style={{ background: "var(--warn-dot)" }} />}{it.label}
+        </button>
+      ))}
+      {summary && (
+        <a style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, color: "var(--ink-3)", textDecoration: "none" }} onClick={() => go(summary.route)}>
+          <span style={{ color: "var(--ok)", display: "inline-flex" }}>{icons.check}</span>{summary.text}
+        </a>
+      )}
+    </footer>
+  );
+}

@@ -13,8 +13,12 @@
     "windows": [
       {
         "title": "Rinne",
-        "width": 1100,
-        "height": 750
+        "width": 1280,
+        "height": 860,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "minWidth": 960,
+        "minHeight": 640
       }
     ],
     "security": {

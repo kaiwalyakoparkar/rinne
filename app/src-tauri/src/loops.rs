@@ -181,6 +181,9 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
 pub fn loop_stop(name: String, loops: State<'_, Loops>) -> Result<(), String> {
     if let Some(h) = loops.running.lock().unwrap().remove(&name) {
         h.abort(); // child `claude` processes are killed on drop
+        // A half-finished round must not become the next run's starting point.
+        let wf = Workflow::open(&home(), &name).map_err(s)?;
+        rinne_core::looprun::revert(&wf.dir).map_err(s)?;
     }
     Ok(())
 }

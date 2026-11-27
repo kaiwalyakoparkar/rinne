@@ -362,7 +362,7 @@ fn tags(s: &str) -> BTreeSet<String> {
     out
 }
 
-fn revert(dir: &Path) -> Result<()> {
+pub fn revert(dir: &Path) -> Result<()> {
     git(dir, &["checkout", "-q", "--", "."])?;
     git(dir, &["clean", "-fdq"])?; // runs/ is ignored, so it stays
     Ok(())

@@ -1,56 +1,62 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import SessionView from "./SessionView";
+import { api, WorkflowInfo } from "./api";
+import { Attention, Rail, TitleBar } from "./shell/Shell";
+import { NavContext, Route } from "./shell/nav";
+import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
+import Sessions from "./pages/Sessions";
+import { useRunning } from "./pages/loopStore";
 
-type SessionInfo = { id: string; state: string; pid: number | null };
+const TITLES: Record<Route["page"], string> = {
+  home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
+  workflow: "Harness", newworkflow: "New workflow", connections: "Connections", onboarding: "Welcome",
+};
+
+function loadTheme(): "light" | "dark" {
+  try { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
+}
 
 export default function App() {
-  const [sessions, setSessions] = useState<SessionInfo[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [cwd, setCwd] = useState("");
+  const [route, setRoute] = useState<Route>({ page: "harness" });
   const [error, setError] = useState("");
+  const [theme, setTheme] = useState(loadTheme);
+  const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
+  const running = useRunning();
 
-  async function refresh() {
-    try {
-      setSessions(await invoke<SessionInfo[]>("session_list"));
-    } catch (e) {
-      setError(String(e));
-    }
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("theme", theme); } catch {} }, [theme]);
+  useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, [route, running.length]);
+
+  const go = (r: Route) => { setError(""); setRoute(r); };
+  const title = route.page === "workflow" ? `Harness · ${route.name}` : TITLES[route.page];
+  let page;
+  switch (route.page) {
+    case "harness": page = <HarnessList onError={setError} />; break;
+    case "newworkflow": page = <NewWorkflow onError={setError} />; break;
+    case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
+    case "sessions": page = <Sessions open={route.session} onError={setError} />; break;
+    default: page = <div className="main"><h1>{TITLES[route.page]}</h1></div>;
   }
-
-  async function start() {
-    setError("");
-    try {
-      const s = await invoke<SessionInfo>("session_start", { cwd: cwd.trim() });
-      await refresh();
-      setOpen(s.id);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  useEffect(() => {
-    refresh();
-  }, []);
-
   return (
-    <div style={{ display: "flex", height: "100vh", fontFamily: "system-ui", fontSize: 13 }}>
-      <aside style={{ width: 240, borderRight: "1px solid #ddd", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-        <strong>Rinne</strong>
-        <input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/folder" />
-        <button onClick={start} disabled={!cwd.trim()}>New session</button>
-        <button onClick={refresh}>Refresh</button>
-        {sessions.map((s) => (
-          <button key={s.id} onClick={() => setOpen(s.id)}
-                  style={{ textAlign: "left", fontWeight: s.id === open ? 600 : 400 }}>
-            {s.id} · {s.state} · pid {s.pid ?? "-"}
-          </button>
-        ))}
-      </aside>
-      <main style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-        {error && <div style={{ background: "#fde8e8", color: "#8a1c1c", padding: 8 }}>{error}</div>}
-        {open ? <SessionView key={open} id={open} onError={setError} /> : <p style={{ padding: 16 }}>No session open.</p>}
-      </main>
-    </div>
+    <NavContext.Provider value={go}>
+      <div className="app" data-theme={theme}>
+        <TitleBar title={title} />
+        <Rail
+          active={route.page}
+          activeItem={route.page === "workflow" ? route.name : route.page === "bots" ? route.bot : undefined}
+          inboxCount={0}
+          bots={[]}
+          workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? "Running" : undefined }))}
+          theme={theme}
+          onTheme={() => setTheme(theme === "light" ? "dark" : "light")}
+        />
+        <div className="content">
+          {error && <div className="banner" role="alert">{error}</div>}
+          <div className={route.page === "sessions" ? "" : "scroll"} style={route.page === "sessions" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}>{page}</div>
+          <Attention
+            items={[]}
+            summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
+          />
+        </div>
+      </div>
+    </NavContext.Provider>
   );
 }
