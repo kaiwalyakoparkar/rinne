@@ -288,30 +288,23 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   );
 }
 
-function NewSession({ ws, track: initialTrack, onClose, onStarted, onError }: { ws: WsInfo; track: string; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
+function NewSession({ ws, track, onClose, onStarted, onError }: { ws: WsInfo; track: string; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
   const [name, setName] = useState("");
-  const [track, setTrack] = useState(initialTrack);
-  const [task, setTask] = useState("");
   const [busy, setBusy] = useState(false);
-  const peers = ws.sessions.filter((s) => s.status === "active").map((s) => s.name);
   const valid = /^[a-z0-9][a-z0-9-]{0,39}$/.test(name);
   async function start() {
     setBusy(true);
-    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task, track })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
+    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task: "", track })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
   }
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="ns-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.metaKey && e.key === "Enter" && valid && task.trim()) start(); }}
+    <div role="dialog" aria-modal="true" aria-labelledby="ns-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && valid && !busy) start(); }}
       style={{ position: "fixed", inset: 0, background: "var(--ink-a18)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10 }}>
-      <div className="card card--pad" style={{ width: 520 }}>
+      <div className="card card--pad" style={{ width: 400 }}>
         <div className="row"><h2 id="ns-h">New session in {ws.slug}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         <label className="field">Name<input className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
           {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>Lowercase letters, digits and dashes.</span>}</label>
-        <label className="field">Track (optional)<input className="input mono" value={track} onChange={(e) => setTrack(e.target.value)} placeholder="src/upload/" list="tracks" />
-          <datalist id="tracks">{[...new Set(ws.sessions.map((s) => s.track).filter(Boolean))].map((t) => <option key={t} value={t} />)}</datalist></label>
         <label className="field">Agent<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>
-        <label className="field">What should it work on?<textarea className="textarea" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Fix #451: crash when the cache folder is missing" /></label>
-        <span className="small">{peers.length ? <>Sees {peers.length} other session{peers.length > 1 ? "s" : ""}: <span className="mono">{peers.join(" · ")}</span>. Can message them by name. Threads past 5 replies go to your Inbox.</> : "No other active sessions."}</span>
-        <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={busy || !valid || !task.trim()} onClick={start}>Start session <kbd style={{ border: 0 }}>⌘↵</kbd></button></div>
+        <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={busy || !valid} onClick={start}>Start session <kbd style={{ border: 0 }}>↵</kbd></button></div>
       </div>
     </div>
   );

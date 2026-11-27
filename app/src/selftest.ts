@@ -156,7 +156,6 @@ export async function selftest() {
   await step("sessions: real Claude Code session in its own copy shows in the app's terminal", async () => {
     await click(/New session/);
     await fill("upload-bug", "probe-one");
-    await fill("Fix #451: crash when the cache folder is missing", "Say hello in one word.");
     await click(/^Start session/);
     const t = await waitFor("Claude Code in the terminal", () => { const s = terminalText(); return /trust|Claude Code|Welcome/i.test(s) ? s : null; }, 90000);
     await shot("09-session");
