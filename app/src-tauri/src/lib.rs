@@ -194,6 +194,8 @@ pub fn run() {
             workflows::workflow_save_draft,
             workflows::workflow_inputs,
             workflows::workflow_run,
+            workflows::workflow_progress,
+            workflows::workflow_feedback,
             bots::bot_list,
             bots::bot_save,
             bots::bot_start,

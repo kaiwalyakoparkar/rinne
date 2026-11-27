@@ -135,7 +135,45 @@ pub fn fill(doc: &Doc, values: &[(String, String)]) -> String {
     for (k, v) in values {
         s = s.replace(&format!("{{{{{k}}}}}"), v);
     }
-    format!("Run this workflow. Follow the steps in order and the rules always. Steps marked (review stop) need the user's approval in Rinne.\n\n{s}")
+    format!("Run this workflow. Follow the steps in order and the rules always. Steps marked (review stop) need the user's approval in Rinne. Before you start each step, write `Step N:` (its number) on its own line, so Rinne can show progress. End with your result.\n\n{s}")
+}
+
+/// The numbered steps of a workflow.md.
+pub fn steps(doc: &Doc) -> Vec<String> {
+    let mut on = false;
+    let mut out = Vec::new();
+    for l in doc.body.lines() {
+        if l.starts_with("## ") { on = l.trim() == "## Steps"; continue; }
+        if on {
+            if let Some((n, rest)) = l.split_once(". ") {
+                if n.trim().parse::<u32>().is_ok() { out.push(rest.trim().to_owned()); }
+            }
+        }
+    }
+    out
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Progress {
+    /// Highest `Step N:` the run has announced (0 = not started).
+    pub step: usize,
+    /// The run's latest text: its result once it is done.
+    pub last: String,
+}
+
+pub fn progress(jsonl: &str) -> Progress {
+    let mut p = Progress::default();
+    for v in jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["type"] == "assistant") {
+        for t in v["message"]["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()) {
+            for l in t.lines() {
+                if let Some(n) = l.trim().strip_prefix("Step ").and_then(|r| r.split(':').next()).and_then(|n| n.trim().parse::<usize>().ok()) {
+                    p.step = p.step.max(n);
+                }
+            }
+            if !t.trim().is_empty() { p.last = t.trim().to_owned(); }
+        }
+    }
+    p
 }
 
 #[cfg(test)]
@@ -173,6 +211,20 @@ mod tests {
         let p = fill(&doc, &[("Issue number".into(), "#452".into()), ("Repository".into(), "acme/x".into())]);
         assert!(p.contains("Triage issue #452 in acme/x"));
         assert!(p.contains("Crashes are P1"));
+    }
+
+    #[test]
+    fn progress_reads_step_markers_and_the_last_answer() {
+        let t = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Step 1: reading"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done reading.\nStep 2: picking labels"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"LABELS: bug"}]}}
+"#;
+        let p = progress(t);
+        assert_eq!(p.step, 2);
+        assert_eq!(p.last, "LABELS: bug");
+        let doc = parse("# X\n\nInputs: \n\n## Task\nDo it\n\n## Steps\n1. Read\n2. Pick (review stop)\n\n## Rules\n");
+        assert_eq!(steps(&doc), ["Read", "Pick (review stop)"]);
+        assert!(fill(&doc, &[]).contains("Step N:"));
     }
 
     #[test]

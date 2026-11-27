@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { Labels, Overview, Version } from "../api";
+import { invoke } from "@tauri-apps/api/core";
 import { api, Batch, err, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
@@ -400,18 +401,20 @@ function Final({ summary: s, running }: { summary: WorkflowFiles["summary"]; run
 
 /** W2 · Run a workflow by hand: an interactive session in one repo, started from workflow.md. */
 function Run({ name, files, onError }: { name: string; files: WorkflowFiles; onError: (m: string) => void }) {
-  const go = useNav();
+  
   const [inputs, setInputs] = useState<string[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [wss, setWss] = useState<WsInfo[]>([]);
   const [slug, setSlug] = useState("");
   const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState<{ slug: string; session: string; term: string; label: string } | null>(null);
   useEffect(() => { api.workflowInputs(name).then(setInputs).catch((e) => onError(err(e))); listWorkspaces().then((l) => { setWss(l); if (l[0]) setSlug(l[0].slug); }).catch(() => {}); }, [name]);
   async function run() {
     setBusy(true);
-    try { const term = await api.workflowRun(name, slug, inputs.map((i) => [i, values[i] ?? ""])); go({ page: "sessions", session: term }); }
+    try { const term = await api.workflowRun(name, slug, inputs.map((i) => [i, values[i] ?? ""])); setActive({ slug, session: term.split("--").slice(1).join("--"), term, label: inputs.map((i) => values[i]).join(", ") }); }
     catch (e) { onError(err(e)); } finally { setBusy(false); }
   }
+  if (active) return <Running name={name} run={active} onBack={() => setActive(null)} onError={onError} />;
   return (
     <>
       <header className="header">
@@ -571,5 +574,61 @@ function Versions({ name, onError }: { name: string; onError: (m: string) => voi
       ))}
       {note && <div className="li small">{note}</div>}
     </section>
+  );
+}
+
+/** W2 + W3: a hand run's progress, then your review of its result. */
+function Running({ name, run, onBack, onError }: { name: string; run: { slug: string; session: string; term: string; label: string }; onBack: () => void; onError: (m: string) => void }) {
+  const go = useNav();
+  const [p, setP] = useState<{ steps: string[]; step: number; last: string; state: string | null; activity: string | null } | null>(null);
+  const [notRight, setNotRight] = useState(false);
+  const [note, setNote] = useState("");
+  const [ask, setAsk] = useState("");
+  const [saved, setSaved] = useState("");
+  useEffect(() => {
+    const tick = () => api.progress(name, run.slug, run.session).then(setP).catch(() => {});
+    tick();
+    const t = setInterval(tick, 2500);
+    return () => clearInterval(t);
+  }, [name, run.session]);
+  const done = !!p && (p.activity === "done" || p.state === "finished");
+  const pct = p && p.steps.length ? Math.min(100, Math.round((100 * Math.max(0, p.step - (done ? 0 : 1))) / p.steps.length)) : 0;
+  const feedback = (good: boolean) => api.feedback(name, good, note, run.session).then((m) => { setSaved(m); setNotRight(false); }).catch((e) => onError(err(e)));
+  return (
+    <>
+      <a className="small" onClick={onBack} style={{ textDecoration: "none" }}>{name} · {run.label || run.session}</a>
+      <section className="card card--pad" role={p?.state === "lost" ? "alert" : undefined}>
+        <h1>{p?.state === "lost" ? "Stopped" : done ? `Review the result for ${run.label || run.session}` : `Running ${name}…`}</h1>
+        <p className="sub">{done ? "Nothing leaves its own copy until you approve it in the Inbox." : "It shows up in Needs you when it is ready or needs your approval."}</p>
+        {!done && <div className="bar" role="progressbar" aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>}
+        <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
+          {(p?.steps ?? []).map((s, i) => {
+            const n = i + 1, isDone = done ? n <= Math.max(p!.step, done ? p!.steps.length : 0) : n < (p?.step ?? 0), cur = !done && n === p?.step;
+            return <li key={i} style={{ color: isDone || cur ? "var(--ink)" : "var(--ink-4)", fontWeight: cur ? 600 : 500 }}>{isDone ? "✓ " : ""}{s}{cur ? "…" : ""}</li>;
+          })}
+        </ol>
+        <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => go({ page: "sessions", session: run.term })}>Open the session</button>
+          {!done && <button className="btn btn--ghost btn--sm" onClick={() => invoke("session_write", { id: run.term, data: "\u001b" }).catch(() => {})}>Stop</button>}</div>
+      </section>
+      {done && (
+        <>
+          <section className="card card--pad"><h2>Result</h2><div className="trace">{p!.last || "(no text answer)"}</div></section>
+          {saved ? <p className="small" style={{ color: "var(--ok)" }}>{saved}</p> : notRight ? (
+            <section className="card card--pad">
+              <h2>What’s not right?</h2>
+              <textarea className="textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. #401 is a duplicate; it shows the same error" />
+              <span className="small">Your note also improves the rules: it is logged as a failure the tuner must address.</span>
+              <div className="row"><button className="btn btn--ghost" onClick={() => setNotRight(false)}>Back</button><button className="btn btn--primary" disabled={!note.trim()} onClick={() => feedback(false)}>Log it</button></div>
+            </section>
+          ) : (
+            <div className="row"><button className="btn btn--primary" onClick={() => feedback(true)}>Looks good</button><button className="btn btn--secondary" onClick={() => setNotRight(true)}>Not right</button></div>
+          )}
+          <form className="row" onSubmit={(e) => { e.preventDefault(); if (!ask.trim()) return; invoke("session_write", { id: run.term, data: ask.trim() + "\r" }).then(() => setAsk("")).catch((x) => onError(String(x))); }}>
+            <input className="input" style={{ flex: 1 }} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask for a change, e.g. “also add the performance label”" />
+            <button className="btn btn--secondary">Send</button>
+          </form>
+        </>
+      )}
+    </>
   );
 }

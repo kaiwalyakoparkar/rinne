@@ -43,6 +43,8 @@ export const api = {
   versions: (name: string) => invoke<Version[]>("workflow_versions", { name }),
   useVersion: (name: string, version: string) => invoke<void>("workflow_use_version", { name, version }),
   overview: () => invoke<Overview>("harness_overview"),
+  progress: (name: string, slug: string, session: string) => invoke<{ steps: string[]; step: number; last: string; state: string | null; activity: string | null }>("workflow_progress", { name, slug, session }),
+  feedback: (name: string, good: boolean, note: string, run: string) => invoke<string>("workflow_feedback", { name, good, note, run }),
   workflowInputs: (name: string) => invoke<string[]>("workflow_inputs", { name }),
   workflowRun: (name: string, slug: string, values: [string, string][]) => invoke<string>("workflow_run", { name, slug, values }),
 };
