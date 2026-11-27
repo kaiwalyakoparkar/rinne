@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
-import SessionView from "./SessionView";
 import { describe, Pending, usePending } from "./Inbox";
 import { ChooseButton } from "../pick";
 
@@ -92,7 +91,7 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
               <span style={{ marginLeft: "auto" }} />
               <span className="chip chip--neutral">Claude Code · {sel.model || "default"}</span>
               <button className="btn btn--ghost btn--sm" aria-pressed={sel.pinned} style={{ color: sel.pinned ? "var(--warn)" : undefined }} onClick={() => invoke("bot_save", { bot: { ...sel, pinned: !sel.pinned }, memory: null, create: false }).then(refresh).catch((e) => onError(String(e)))}>{sel.pinned ? "Unpin" : "Pin"}</button>
-              {sel.state === "live" && sel.activity !== "done" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_pause")}>Pause</button>}
+              {sel.state === "live" && sel.activity === "working" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_pause")}>Pause</button>}
               {sel.state === "live" && sel.activity === "done" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_resume")}>Resume</button>}
               {sel.state === "live"
                 ? <button className="btn btn--secondary btn--sm" onClick={() => call("bot_stop")}>Stop</button>
@@ -100,15 +99,62 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
               {sel.workspace && <button className="btn btn--ghost btn--sm" onClick={() => go({ page: "sessions", session: sel.terminal ?? undefined })}>Open session</button>}
               <button className="btn--icon" aria-label="Bot settings" onClick={() => setView("settings")}>⚙</button>
             </header>
-            {waitingFor(sel).map((p) => <ApprovalCard key={p.id} p={p} onError={onError} />)}
-            <div style={{ flex: 1, minHeight: 0, display: "flex", background: sel.state === "live" ? "#000" : "var(--canvas)" }}>
-              {sel.state === "live" && sel.terminal
-                ? <SessionView key={sel.terminal} id={sel.terminal} onError={onError} />
-                : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{sel.state ? "This run has ended" : "Not started yet"}</h2><p style={{ maxWidth: 520 }}>{sel.job}</p></div>}
-            </div>
+            <Thread b={sel} waiting={waitingFor(sel)} onError={onError} onStart={() => call("bot_start")} />
           </div>
         ))}
     </div>
+  );
+}
+
+type Item = { kind: "user" | "bot" | "progress"; text: string; at: string };
+const day = (at: string) => { const d = new Date(at); if (isNaN(+d)) return ""; const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const today = new Date().toDateString(); const y = new Date(Date.now() - 864e5).toDateString(); return `${d.toDateString() === today ? "Today" : d.toDateString() === y ? "Yesterday" : d.toLocaleDateString()} ${t}`; };
+
+/** Chat thread + composer (B1–B5). The thread is the bot's Claude Code transcript; the composer types into its session. */
+function Thread({ b, waiting, onError, onStart }: { b: BotInfo; waiting: Pending[]; onError: (m: string) => void; onStart: () => void }) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [text, setText] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  const live = b.state === "live";
+  useEffect(() => {
+    let on = true;
+    const load = () => invoke<Item[]>("bot_thread", { slug: b.slug }).then((t) => on && setItems((cur) => (cur.length === t.length && cur[cur.length - 1]?.text === t[t.length - 1]?.text ? cur : t))).catch(() => {});
+    load(); const t = setInterval(load, 2000);
+    return () => { on = false; clearInterval(t); };
+  }, [b.slug]);
+  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [items.length, waiting.length]);
+  async function send() {
+    const t = text.trim(); if (!t) return;
+    try { await invoke("bot_say", { slug: b.slug, text: t }); setText(""); setItems((cur) => [...cur, { kind: "user", text: t, at: new Date().toISOString() }]); } catch (e) { onError(String(e)); }
+  }
+  let lastDay = "";
+  return (
+    <>
+      <div className="scroll" style={{ flex: 1, minHeight: 0, background: "var(--canvas)" }}>
+        <div style={{ maxWidth: 760, margin: "0 auto", padding: "24px", display: "flex", flexDirection: "column", gap: 16 }}>
+          {!items.length && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{live ? "Starting…" : b.state ? "This run has ended" : "Not started yet"}</h2><p style={{ maxWidth: 520 }}>{b.job}</p>{!live && <button className="btn btn--primary" onClick={onStart}>{b.state ? "Restart" : "Start"}</button>}</div>}
+          {items.map((it, i) => {
+            const d = day(it.at).split(" ")[0]; const div = d && d !== lastDay; if (div) lastDay = d;
+            const prev = items[i - 1];
+            return (
+              <div key={i} style={{ display: "contents" }}>
+                {div && <div role="separator" className="small" style={{ textAlign: "center", margin: "8px 0" }}>{day(it.at)}</div>}
+                {it.kind === "user" && <div style={{ alignSelf: "flex-end", maxWidth: "75%", background: "var(--surface-3)", borderRadius: "16px 16px 4px 16px", padding: "10px 14px", whiteSpace: "pre-wrap" }}>{it.text}</div>}
+                {it.kind === "bot" && <div className="row" style={{ alignItems: "flex-start", gap: 12, marginTop: prev?.kind === "progress" ? -8 : 0 }}><Avatar b={b} size={28} /><div style={{ flex: 1, minWidth: 0, whiteSpace: "pre-wrap", lineHeight: 1.5, paddingTop: 4 }}>{it.text}</div></div>}
+                {it.kind === "progress" && <div className="small" style={{ paddingLeft: 40, marginTop: prev && prev.kind !== "user" ? -8 : 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.text}</div>}
+              </div>
+            );
+          })}
+          {live && b.activity === "working" && items.length > 0 && <div className="small row" style={{ paddingLeft: 40, gap: 8 }}><span className="dot live-dot" style={{ background: "var(--accent)" }} />Working…</div>}
+          {waiting.map((p) => <ApprovalCard key={p.id} p={p} onError={onError} />)}
+          <div ref={end} />
+        </div>
+      </div>
+      <form className="row" style={{ padding: "12px 24px", borderTop: "1px solid var(--line)", background: "var(--surface)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <textarea className="textarea" rows={1} style={{ flex: 1, resize: "none", minHeight: 40 }} aria-label={`Message ${b.name}`} placeholder={live ? `Message ${b.name}` : `Start ${b.name} to message it`} disabled={!live} value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || !e.shiftKey)) { e.preventDefault(); send(); } }} />
+        <button className={`btn btn--sm ${waiting.length ? "btn--secondary" : "btn--primary"}`} disabled={!live || !text.trim()} aria-label="Send">Send <kbd style={{ border: 0 }}>↵</kbd></button>
+      </form>
+    </>
   );
 }
 
@@ -117,7 +163,7 @@ function ApprovalCard({ p, onError }: { p: Pending; onError: (m: string) => void
   const d = describe(p);
   const decide = (action: "allow" | "deny") => invoke("gate_decide", { id: p.id, action }).catch((e) => onError(String(e)));
   return (
-    <div className="card card--pad card--attn" style={{ margin: "12px 24px 0", gap: 8 }}>
+    <div className="card card--pad card--attn" style={{ gap: 8 }}>
       <span className="eyebrow">Waiting for you</span>
       <b>{d.title}</b>
       <div className="trace" style={{ maxHeight: 120 }}>{d.body}</div>
@@ -156,15 +202,30 @@ function BotForm({ b, set, memory, setMemory }: { b: Bot; set: (b: Bot) => void;
   );
 }
 
+/** The chosen folder is not a git repo: offer to set it up, then retry. */
+function NotGit({ path, onDone, onCancel, onError }: { path: string; onDone: () => void; onCancel: () => void; onError: (m: string) => void }) {
+  return (
+    <div role="alert" className="card card--pad card--attn" style={{ gap: 8 }}>
+      <b>That folder isn’t a git repository</b>
+      <span className="mono" style={{ wordBreak: "break-all" }}>{path}</span>
+      <span className="small">The bot works in its own copy, which needs git. Set it up here? This runs git init and saves what’s in the folder as a first commit. Nothing is uploaded.</span>
+      <div className="row"><button className="btn btn--primary btn--sm" onClick={() => invoke("workspace_init", { path }).then(onDone).catch((e) => onError(String(e)))}>Set up git here</button><button className="btn btn--ghost btn--sm" onClick={onCancel}>Choose another folder</button></div>
+    </div>
+  );
+}
+const notGitPath = (e: unknown) => { const m = String(e).match(/Repo: (.*) is not a git repository/); return m ? m[1] : null; };
+
 function BotSettings({ b, onError, onDone, onDelete }: { b: BotInfo; onError: (m: string) => void; onDone: () => void; onDelete: () => void }) {
   const [f, setF] = useState<Bot>(b);
   const [memory, setMemory] = useState(b.memory);
   const [sure, setSure] = useState(false);
-  async function save() { try { await invoke("bot_save", { bot: f, memory: memory === b.memory ? null : memory, create: false }); onDone(); } catch (e) { onError(String(e)); } }
+  const [notGit, setNotGit] = useState<string | null>(null);
+  async function save() { setNotGit(null); try { await invoke("bot_save", { bot: f, memory: memory === b.memory ? null : memory, create: false }); onDone(); } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(String(e)); } }
   return (
     <div className="scroll" style={{ flex: 1 }}><div className="main--centered"><div>
       <header className="row"><Avatar b={f} size={48} /><div className="stack" style={{ gap: 4 }}><h1>{f.name || "Bot"}</h1><span className="mono">~/Rinne/bots/{b.slug}</span></div></header>
       <section className="card card--pad"><BotForm b={f} set={setF} memory={memory} setMemory={setMemory} />
+        {notGit && <NotGit path={notGit} onDone={save} onCancel={() => setNotGit(null)} onError={onError} />}
         <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn btn--ghost" onClick={onDone}>Cancel</button><button className="btn btn--primary" onClick={save}>Save</button></div>
       </section>
       <section className="card card--pad card--bad">
@@ -182,19 +243,22 @@ export function NewBot({ onError, onChanged }: { onError: (m: string) => void; o
   const [f, setF] = useState<Bot>({ slug: "", name: "", role: "", colour: "gold", repo: "", model: "sonnet", tools: [], job: "", effort: "medium", pinned: false });
   const [memory, setMemory] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notGit, setNotGit] = useState<string | null>(null);
   async function create() {
     setBusy(true);
+    setNotGit(null);
     try {
       const slug = await invoke<string>("bot_save", { bot: f, memory, create: true });
       await invoke("bot_start", { slug });
       onChanged();
       go({ page: "bots", bot: slug });
-    } catch (e) { onError(String(e)); } finally { setBusy(false); }
+    } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(String(e)); } finally { setBusy(false); }
   }
   return (
     <div className="main--centered" onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") create(); }}><div>
       <header className="row"><h1>New bot</h1><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "bots" })} aria-label="Close">✕</button></header>
       <section className="card card--pad"><BotForm b={f} set={setF} memory={memory} setMemory={setMemory} /></section>
+      {notGit && <NotGit path={notGit} onDone={create} onCancel={() => setNotGit(null)} onError={onError} />}
       <div className="row"><span className="mono">Saves to ~/Rinne/bots/{f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "<name>"}/</span>
         <span style={{ marginLeft: "auto" }} /><button className="btn btn--ghost" onClick={() => go({ page: "bots" })}>Cancel</button>
         <button className="btn btn--primary" disabled={busy} onClick={create}>Create and start <kbd style={{ border: 0 }}>⌘↵</kbd></button></div>

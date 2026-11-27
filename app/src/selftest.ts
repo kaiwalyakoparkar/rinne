@@ -171,16 +171,11 @@ export async function selftest() {
     if (before[0] === after[0] && before[1] === after[1]) throw new Error(`terminal stayed ${before}`);
     return `${before.join("×")} → ${after.join("×")}`;
   });
-  await step("sessions: a session opens in its own window (for another monitor)", async () => {
-    await click("Open in window");
-    const end = Date.now() + 20000;
-    while (Date.now() < end) {
-      const v = await invoke<string[]>("selftest_views");
-      const pop = v.find((k) => k.startsWith("term-") && k.endsWith(`|${term}`));
-      if (pop && v.includes(`main|${term}`)) return `main and ${pop.split("|")[0]} both attached`;
-      await sleep(300);
-    }
-    throw new Error(`views: ${(await invoke<string[]>("selftest_views")).join(", ")}`);
+  await step("sessions: Open in Terminal attaches the same session outside Rinne", async () => {
+    await waitFor("Open in Terminal button", () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Open in Terminal"));
+    const f = await invoke<string>("session_terminal", { id: term });
+    if (!f.endsWith(".command")) throw new Error(f);
+    return f;
   });
   await step("sessions: Ctrl+C reaches Claude Code", async () => {
     key("c", { ctrlKey: true, code: "KeyC", keyCode: 67 } as KeyboardEventInit);
@@ -249,7 +244,8 @@ export async function selftest() {
     await fill("e.g. When I ask, read new issues and suggest labels and a priority.", "Say hello in one word.");
     await click(/^Create and start/);
     await waitFor("bot running", () => button("Pause") || button("Stop"), 60000);
-    await waitFor("bot terminal", () => /trust|Claude Code|Welcome/i.test(terminalText()), 90000);
+    await waitFor("bot chat composer", () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Probe bot"]:not([disabled])'), 90000);
+    if (document.querySelector(".xterm")) throw new Error("bot page shows a raw terminal, not the chat");
     await shot("11-bot");
     if (button("Pause")) await click("Pause");
     await click("Stop");

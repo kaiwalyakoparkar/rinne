@@ -176,3 +176,22 @@ pub async fn bot_delete(slug: String, st: State<'_, AppState>) -> Result<(), Str
     }
     std::fs::remove_dir_all(bots::dir(&home(), &slug)).map_err(e)
 }
+
+/// The bot's chat (B1–B7): its current copy's newest Claude Code transcript as messages and progress lines.
+#[tauri::command(async)]
+pub fn bot_thread(slug: String) -> Result<Vec<rinne_core::draft::Item>, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
+    let Some(name) = current_session(&ws, &slug) else { return Ok(vec![]) };
+    let copy = ws.session(&name).copy;
+    let user_home = dirs::home_dir().ok_or("no home folder")?;
+    let Some(t) = rinne_core::draft::latest_transcript(&user_home, &copy) else { return Ok(vec![]) };
+    Ok(rinne_core::draft::thread(&std::fs::read_to_string(t).map_err(e)?, &copy))
+}
+
+/// Composer: type the message into the bot's session.
+#[tauri::command]
+pub async fn bot_say(slug: String, text: String, st: State<'_, AppState>) -> Result<(), String> {
+    let (term, hc) = bot_term(&slug, &st).await?;
+    hc.call("terminal.send", serde_json::json!({"terminal": term, "text": text})).await.map(|_| ()).map_err(e)
+}

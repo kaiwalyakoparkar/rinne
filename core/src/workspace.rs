@@ -333,7 +333,8 @@ impl Workspace {
         Ok(s)
     }
 
-    pub fn message(&self, from: &str, to: &str, text: &str) -> Result<()> {
+    /// Returns false once the pair's thread reached the limit (the user is asked instead; don't wake anyone).
+    pub fn message(&self, from: &str, to: &str, text: &str) -> Result<bool> {
         if !self.active()?.iter().any(|s| s.name == to) || (from != "you" && valid_name(from).is_err()) {
             bail!("No active session named {to}.");
         }
@@ -350,7 +351,23 @@ impl Workspace {
         if n == THREAD_LIMIT {
             append(&self.dir.join("escalations.jsonl"), &(serde_json::json!({"sessions": pair, "at_ms": now_ms(), "messages": n}).to_string() + "\n"))?;
         }
-        Ok(())
+        Ok(n < THREAD_LIMIT)
+    }
+
+    /// Other active sessions named as `@name` in a prompt (not inside an email address).
+    pub fn mentions(&self, me: &str, prompt: &str) -> Vec<String> {
+        let names: Vec<String> = self.active().unwrap_or_default().into_iter().map(|s| s.name).filter(|n| n != me).collect();
+        let b = prompt.as_bytes();
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.';
+        let mut out = vec![];
+        for (i, _) in prompt.match_indices('@') {
+            if i > 0 && word(b[i - 1]) { continue; }
+            let end = b[i + 1..].iter().position(|&c| !(c.is_ascii_alphanumeric() || c == b'-')).map_or(b.len(), |p| i + 1 + p);
+            let n = &prompt[i + 1..end];
+            if end < b.len() && b[end] == b'.' && b.get(end + 1).is_some_and(|c| c.is_ascii_alphanumeric()) { continue; }
+            if names.iter().any(|x| x == n) && !out.iter().any(|x: &String| x == n) { out.push(n.to_string()); }
+        }
+        out
     }
 
     /// UserPromptSubmit: unread messages for this session, once.
@@ -362,7 +379,11 @@ impl Workspace {
         let mut out = String::new();
         for l in lines.iter().skip(read) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(l) {
-                out += &format!("Message from session {}: {}\n", v["from"].as_str().unwrap_or("?"), v["text"].as_str().unwrap_or(""));
+                let from = v["from"].as_str().unwrap_or("?");
+                out += &format!("Message from session {from}: {}\n", v["text"].as_str().unwrap_or(""));
+                if from != "you" {
+                    out += &format!("(If it asks you something, answer {from} with the message_session tool, to: \"{from}\".)\n");
+                }
             }
         }
         fs::write(s.dir.join("inbox.read"), lines.len().to_string())?;

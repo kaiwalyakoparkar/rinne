@@ -16,7 +16,8 @@ pub fn sh_quote(s: &str) -> String {
 /// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
 /// which a plain login shell (-l) skips. `prompt` starts the session on its task.
 pub fn claude_argv(settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
-    let mut line = format!("exec claude --settings {} --mcp-config {}", sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
+    // A Rinne started from inside another Claude Code would pass its markers on; they turn off transcript saving.
+    let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings {} --mcp-config {}", sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
     for a in extra {
         line += &format!(" {}", sh_quote(a));
     }
@@ -70,6 +71,9 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     private_write(&settings, &serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap())?;
     private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
     let mut env = env;
+    // rinne-sessions types "new message" into the other session's terminal so it answers.
+    env.insert("RINNE_HC_BIN".into(), st.hc_bin().to_string_lossy().into_owned());
+    env.insert("RINNE_HC_SESSION".into(), crate::hc_session());
     env.extend(secrets); // token values travel only in the process environment
     let hc = st.client().await?;
     match hc.run(term, &claude_argv(&settings, &mcp, extra, prompt), cwd, &labels, &env).await {
@@ -246,7 +250,7 @@ pub async fn session_resume(slug: String, name: String, st: State<'_, AppState>)
 /// A message from you to a session; it reads it on its next turn.
 #[tauri::command(async)]
 pub fn session_message(slug: String, to: String, text: String) -> Result<(), String> {
-    Workspace::open(&home(), &slug).and_then(|ws| ws.message("you", &to, &text)).map_err(|e| format!("{e:#}"))
+    Workspace::open(&home(), &slug).and_then(|ws| ws.message("you", &to, &text)).map(|_| ()).map_err(|e| format!("{e:#}"))
 }
 
 /// Push the session's branch and open a pull request with the GitHub CLI. Only ever runs on your click.
@@ -293,7 +297,7 @@ mod tests {
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
         let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
-        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
+        assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
         assert!(!claude_argv(Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
     }
 

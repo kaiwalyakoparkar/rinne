@@ -6,7 +6,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Manager};
 
-fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     std::env::var("RINNE_SELFTEST").as_deref() == Ok("1")
 }
 

@@ -73,6 +73,40 @@ fn step_text(tool: &str, input: &Value, copy: &Path) -> String {
     }
 }
 
+/// One line of a bot's chat (B1–B7): what you said, what it said, what it did.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Item {
+    pub kind: String,
+    pub text: String,
+    pub at: String,
+}
+
+pub fn thread(jsonl: &str, copy: &Path) -> Vec<Item> {
+    let mut out: Vec<Item> = vec![];
+    for v in jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        let at = v["timestamp"].as_str().unwrap_or("").to_owned();
+        if let Some(text) = human_text(&v) {
+            out.push(Item { kind: "user".into(), text, at });
+            continue;
+        }
+        if v["type"] != "assistant" {
+            continue;
+        }
+        for b in v["message"]["content"].as_array().into_iter().flatten() {
+            let (kind, text) = match b["type"].as_str() {
+                Some("text") => ("bot", b["text"].as_str().unwrap_or("").trim().to_owned()),
+                Some("tool_use") if !["TodoWrite", "ToolSearch", "Skill"].contains(&b["name"].as_str().unwrap_or("")) => ("progress", step_text(b["name"].as_str().unwrap_or(""), &b["input"], copy)),
+                _ => continue,
+            };
+            if text.is_empty() || out.last().is_some_and(|l| l.kind == kind && l.text == text) {
+                continue;
+            }
+            out.push(Item { kind: kind.into(), text, at: at.clone() });
+        }
+    }
+    out
+}
+
 pub fn from_transcript(jsonl: &str, copy: &Path, home: &Path) -> Draft {
     let mut d = Draft::default();
     for v in jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
@@ -186,6 +220,19 @@ mod tests {
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"gh issue comment 451 --body hi","description":"Post a comment on issue 451"}}]}}
 {"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"Crashes are P1, even with a workaround"}}
 "#;
+
+    #[test]
+    fn transcript_becomes_a_chat_thread() {
+        let t = thread(T, Path::new("/c"));
+        let k: Vec<(&str, &str)> = t.iter().map(|i| (i.kind.as_str(), i.text.as_str())).collect();
+        assert_eq!(k, [
+            ("user", "Triage issue #451 in example/lantern"),
+            ("bot", "Reading"),
+            ("progress", "Read issues/451.md"),
+            ("progress", "Post a comment on issue 451"),
+            ("user", "Crashes are P1, even with a workaround"),
+        ]);
+    }
 
     #[test]
     fn transcript_becomes_a_draft() {

@@ -129,21 +129,26 @@ fn channel_of(st: &AppState, w: &tauri::Window, id: &str) -> Result<u32, String>
     st.attached.lock().unwrap().get(&view_key(w, id)).copied().ok_or_else(|| format!("Session {id} is not open in this window"))
 }
 
-/// Open a session in its own window (to move to another monitor). Its view has its own channel.
+/// Open a session in Terminal.app, attached through hc: the same live session, outside Rinne.
 #[tauri::command]
-async fn session_window(app: tauri::AppHandle, id: String, title: String) -> Result<(), String> {
-    let label = format!("term-{}", id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>());
-    if let Some(w) = app.get_webview_window(&label) {
-        return w.set_focus().map_err(|e| e.to_string());
+fn session_terminal(id: String, st: State<'_, AppState>) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = loops::home().join("terminals");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let f = dir.join(format!("{safe}.command"));
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let script = format!(
+        "#!/bin/zsh\n# Rinne: attach to session {id}. ctrl+\\ detaches; the session keeps running.\nunset HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE\nexport HC_SESSION={}\nexec {} attach {}\n",
+        q(&hc_session()), q(&st.hc_bin.to_string_lossy()), q(&id)
+    );
+    std::fs::write(&f, script).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    if !selftest::enabled() {
+        let ok = std::process::Command::new("open").args(["-a", "Terminal"]).arg(&f).status().map_err(|e| e.to_string())?.success();
+        if !ok { return Err("Terminal did not open.".into()); }
     }
-    let q: String = id.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'-' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html?term={q}").into()))
-        .title(title)
-        .inner_size(960.0, 620.0)
-        .min_inner_size(480.0, 300.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    Ok(f.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -232,7 +237,7 @@ pub fn run() {
             session_attach,
             session_write,
             session_detach,
-            session_window,
+            session_terminal,
             sessions::session_resume,
             sessions::session_message,
             sessions::workspace_detach,
@@ -269,6 +274,8 @@ pub fn run() {
             bots::bot_delete,
             bots::bot_pause,
             bots::bot_resume,
+            bots::bot_thread,
+            bots::bot_say,
             setup::env_check,
             setup::settings_get,
             setup::settings_set,

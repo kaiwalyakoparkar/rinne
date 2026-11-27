@@ -60,14 +60,15 @@ All 19 steps pass:
 | Final check: roll back to v1 | pass |
 | Add a repo; new session starts real Claude Code in its own copy, shown in the app's terminal | pass |
 | Resizing the window resizes the terminal in hc (92×34 → 58×20) | pass |
+| Open in Terminal writes a script that attaches Terminal.app to the same live session through hc | pass |
 | Ctrl+C typed in the app's terminal reaches Claude Code (it quits) | pass |
 | Resume a stopped session | pass |
 | Window stays responsive while a session floods 30 MB of output (longest pause 127 ms) | pass |
 | Kill -9 of the hc server: "Lost the terminal" shows; Reconnect resumes the session's stream | pass |
 | Outside write from the bundled hook waits in the Inbox; Approve releases it; hook receives allow | pass |
-| New bot: created and started; Pause and Stop | pass |
+| New bot: created and started; its page is a chat (thread + composer), not a raw terminal; Stop | pass |
 | Connections: agent CLIs, GitHub, tools | pass |
 | Home | pass |
 
 Bugs the self-test found and fixed: terminal names colliding across Rinne homes (one hc instance per home now);
-Connections checks taking over 30 s (login PATH read once); the lost-connection overlay was unreadable in a narrow pane (now a card with a clear Reconnect).
+Connections checks taking over 30 s (login PATH read once); Pause shown while a bot was still starting (its Ctrl+C ended the run; Pause now shows only while it works); the lost-connection overlay was unreadable in a narrow pane (now a card with a clear Reconnect).

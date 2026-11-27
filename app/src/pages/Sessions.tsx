@@ -38,7 +38,6 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const [saving, setSaving] = useState<string | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
   const [newTrack, setNewTrack] = useState("");
-  const [msg, setMsg] = useState<Record<string, string>>({});
 
   const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
@@ -52,7 +51,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   useEffect(() => {
     if (!open || !list) return;
     const hit = list.flatMap((w) => w.sessions.map((s) => [w, s] as const)).find(([, s]) => s.terminal === open || s.name === open);
-    if (hit) { setSel(hit[0].slug); setPanes((p) => (p.includes(hit[1].terminal) ? p : [hit[1].terminal, ...p.filter((x) => x !== open)].slice(0, 6))); }
+    if (hit) { setSel(hit[0].slug); setPanes((p) => (p.includes(hit[1].terminal) ? p : [hit[1].terminal, ...p.filter((x) => x !== open)].slice(0, 4))); }
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
   const waitingOn = new Set(pending.map((p) => p.session));
@@ -83,7 +82,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
     setConfirming(null);
     try { await invoke("session_discard", { slug: ws!.slug, name: s.name }); setPanes((p) => p.filter((x) => x !== s.terminal)); refresh(); } catch (e) { onError(String(e)); }
   }
-  const openPane = (term: string) => { setPanes((p) => (p.includes(term) ? p : [term, ...p].slice(0, 6))); setTab("open"); };
+  const openPane = (term: string) => { setPanes((p) => (p.includes(term) ? p : [term, ...p].slice(0, 4))); setTab("open"); };
 
   return (
     <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
@@ -174,9 +173,9 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                 <div className="card card--attn" style={{ padding: "8px 16px", fontSize: 13 }}><b>Changed elsewhere</b> {Object.entries(ws.overlaps).map(([f, ss]) => <span key={f} className="mono" style={{ marginLeft: 12 }}>{f} · {ss.join(", ")}</span>)}</div>
               )}
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                {active.map((s) => <button key={s.name} className={`btn btn--sm ${panes.includes(s.terminal) ? "btn--secondary" : "btn--ghost"}`} onClick={() => setPanes((p) => (p.includes(s.terminal) ? p.filter((x) => x !== s.terminal) : [...p, s.terminal].slice(-6)))}>{s.name}</button>)}
+                {active.map((s) => <button key={s.name} className={`btn btn--sm ${panes.includes(s.terminal) ? "btn--secondary" : "btn--ghost"}`} onClick={() => setPanes((p) => (p.includes(s.terminal) ? p.filter((x) => x !== s.terminal) : [...p, s.terminal].slice(-4)))}>{s.name}</button>)}
               </div>
-              <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, panes.length))}, minmax(0, 1fr))`, gridAutoRows: "minmax(320px, 1fr)", gap: 12, overflow: "auto" }}>
+              <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `repeat(${Math.min(2, Math.max(1, panes.length))}, minmax(0, 1fr))`, gridAutoRows: "minmax(320px, 1fr)", gap: 12, overflow: "auto" }}>
                 {panes.length === 0 && <div className="card empty">Pick a session above to open it.</div>}
                 {panes.map((term) => {
                   const s = ws.sessions.find((x) => x.terminal === term);
@@ -185,7 +184,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                       <div className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)" }}>
                         <b className="mono" style={{ color: "var(--ink)", fontSize: 13, whiteSpace: "nowrap" }}>{s?.name ?? term}</b>{s && stateChip(s, isWaiting(s))}
                         {s && <button className="btn btn--ghost btn--sm" onClick={() => setSaving(s.name)}>Save as workflow</button>}
-                        {s && s.state === "live" && <button className="btn btn--ghost btn--sm" title="Open this session in its own window, to move it to another monitor" onClick={() => invoke("session_window", { id: term, title: `${s.name} · ${ws.slug}` }).catch((e) => onError(String(e)))}>Open in window</button>}
+                        {s && s.state === "live" && <button className="btn btn--ghost btn--sm" title="Open this live session in Terminal. It keeps showing here too; ctrl+\\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>Open in Terminal</button>}
                         <span className="mono" title={s?.copy} style={{ marginLeft: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 240 }}>Claude Code · {s?.copy}</span>
                       </div>
                       {s && isWaiting(s) && (
@@ -198,14 +197,6 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                         ? <div style={{ flex: 1, minHeight: 240, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
                         : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s?.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>Its own copy and branch are kept.</p>
                             {s && s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws.slug, name: s.name }).then(refresh).catch((e) => onError(String(e)))}>Resume</button>}</div>}
-                      {s && s.state === "live" && (
-                        <form className="row" style={{ padding: 8, borderTop: "1px solid var(--line)" }} onSubmit={async (e) => { e.preventDefault(); const t = (msg[s.name] ?? "").trim(); if (!t) return;
-                          const m = t.match(/^@([a-z0-9-]+)\s+(.*)$/s);
-                          try { if (m) await invoke("session_message", { slug: ws.slug, to: m[1], text: `From ${s.name} (sent by you): ${m[2]}` }); else await invoke("session_write", { id: term, data: t + "\r" }); setMsg({ ...msg, [s.name]: "" }); } catch (err) { onError(String(err)); } }}>
-                          <input className="input" style={{ flex: 1 }} aria-label={`Message ${s.name}`} placeholder={`Message ${s.name} or @mention a session`} value={msg[s.name] ?? ""} onChange={(e) => setMsg({ ...msg, [s.name]: e.target.value })} />
-                          <button className="btn btn--secondary btn--sm">Send</button>
-                        </form>
-                      )}
                     </div>
                   );
                 })}
