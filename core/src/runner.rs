@@ -42,6 +42,9 @@ pub async fn call(c: &Call<'_>) -> Result<CallResult> {
     if let Some(s) = c.system_append {
         cmd.arg("--append-system-prompt").arg(s);
     }
+    // dontAsk refuses anything not pre-approved: --allowedTools approves the same tools --tools makes available.
+    // The walls (tuner) and the reach-out check (worker) are what limit where they write.
+    cmd.arg("--allowedTools").arg(c.tools.split_whitespace().collect::<Vec<_>>().join(","));
     cmd.arg("--tools").arg(c.tools);
     cmd.current_dir(c.cwd).envs(c.env.iter().cloned()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(c.timeout, cmd.output())

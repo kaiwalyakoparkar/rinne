@@ -16,7 +16,10 @@ system = arg("--append-system-prompt")
 def emit(obj): print(json.dumps(obj), flush=True)
 
 emit({"type": "system", "subtype": "init", "cwd": os.getcwd()})
-if prompt.startswith("TUNER"):
+# Like the real CLI in --permission-mode dontAsk: edits run only when --allowedTools pre-approves them.
+if prompt.startswith("TUNER") and "Edit" not in arg("--allowedTools"):
+    text = "REASON: wanted a change\nPREDICT: none (edit permission was denied)"
+elif prompt.startswith("TUNER"):
     mode = os.environ.get("FAKE_TUNER", "good")
     if mode == "good":
         with open("worker/CLAUDE.md", "a") as f: f.write("\nAnswer in UPPERCASE. (F1)\n")
