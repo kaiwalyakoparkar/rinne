@@ -47,4 +47,9 @@ fn mcp_lists_and_messages_and_hooks_print() {
 
     assert!(run(&home, &ws.slug, "two", &["news"], "{}").contains("hands off a.txt"));
     assert!(run(&home, &ws.slug, "two", &["brief"], "{}").contains("Fix the upload"));
+    std::fs::write(home.join("settings.json"), r#"{"agent_workflows": ["issue-triage"]}"#).unwrap();
+    std::fs::create_dir_all(home.join("workflows/issue-triage")).unwrap();
+    std::fs::write(home.join("workflows/issue-triage/workflow.md"), "# Issue triage\n").unwrap();
+    let brief = run(&home, &ws.slug, "two", &["brief"], "{}");
+    assert!(brief.contains("issue-triage") && brief.contains("workflow.md"), "{brief}");
 }

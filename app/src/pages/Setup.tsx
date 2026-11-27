@@ -4,6 +4,7 @@ import { api, err, fmt, WorkflowInfo } from "../api";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { describe, usePending } from "./Inbox";
+import SessionView from "./SessionView";
 
 type EnvCheck = { claude_found: boolean; claude_version: string | null; claude_signed_in: boolean; python_found: boolean; python_version: string | null; python_ok: boolean };
 type Server = { name: string; target: string; enabled: boolean; token_env: string; has_token: boolean };
@@ -65,7 +66,7 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
         })}
       </ol>
       {step === 1 && <><header className="titles stack" style={{ gap: 8 }}><h1>Connect your AI</h1><p className="sub">Rinne uses the agent already signed in on this Mac. We never see your token.</p></header><AgentRows env={env} onRecheck={recheck} /></>}
-      {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>Add tools</h1><p className="sub">Let the agent read and act beyond the chat. Every outside write waits for your approval.</p></header><ServerList onError={onError} onChange={setServers} /></>}
+      {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>Add tools</h1><p className="sub">Let the agent read and act beyond the chat. Every outside write waits for your approval.</p></header><GitHubCard onError={onError} /><ServerList onError={onError} onChange={setServers} /></>}
       {step === 3 && (
         <>
           <header className="titles stack" style={{ gap: 8 }}><h1>Try the example workflow</h1><p className="sub">It runs on invented issues for a sample repository. Nothing gets posted.</p></header>
@@ -138,7 +139,10 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
     <div className="main--centered"><div>
       <header className="titles stack" style={{ gap: 8 }}><h1>Connections</h1><p className="sub">Connect once and every session and bot can use it. Tokens stay in your Keychain.</p></header>
       <section className="stack"><div className="row"><h2>Agent CLIs</h2><span className="small">Each uses its own sign-in on this Mac. Rinne has no account.</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={recheck}>Check again</button></div><AgentRows env={env} onRecheck={recheck} /></section>
+      <GitHubCard onError={onError} />
       <section className="stack"><div className="row"><h2>Tools</h2><span className="small">Turn on what your agents can use. Applies to sessions started after the change.</span></div><ServerList onError={onError} /></section>
+      <ContextCard />
+      <WorkflowSwitches wfs={wfs} onError={onError} />
       <section className="stack"><h2>Catalog</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
           {[["Agent CLIs", ["Claude Code", "Codex · planned"]], ["MCP servers", ["Sessions (bundled)"]], ["Workflows", wfs.map((w) => w.name)]].map(([n, items]) => (
@@ -224,3 +228,62 @@ export function Home({ onError }: { onError: (m: string) => void }) {
 }
 
 export { err };
+
+function GitHubCard({ onError }: { onError: (m: string) => void }) {
+  const [g, setG] = useState<{ installed: boolean; signed_in: boolean; detail: string } | null>(null);
+  const [term, setTerm] = useState<string | null>(null);
+  const check = () => invoke<typeof g>("github_status").then(setG);
+  useEffect(() => { check(); }, []);
+  return (
+    <section className="stack">
+      <div className="row"><h2>GitHub</h2><span className="small">Used to open pull requests from Sessions. Signs in with the GitHub CLI; Rinne never sees the token.</span></div>
+      <div className="card card--list">
+        <div className="li"><Tile ch="G" /><span style={{ flex: 1 }}><b>GitHub CLI</b><br /><span className="small" style={{ whiteSpace: "pre-wrap" }}>{!g ? "Checking…" : !g.installed ? "Not installed. Install gh, then check again." : g.signed_in ? g.detail : "Not signed in."}</span></span>
+          {g && <Ok yes={g.signed_in} ok="Signed in" no={g.installed ? "Not signed in" : "Not found"} />}
+          {g?.installed && !g.signed_in && <button className="btn btn--secondary btn--sm" onClick={() => invoke<string>("github_login").then(setTerm).catch((e) => onError(String(e)))}>Sign in</button>}
+          <button className="btn btn--ghost btn--sm" onClick={check}>Check again</button></div>
+        {term && <div style={{ height: 260, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>}
+      </div>
+    </section>
+  );
+}
+
+function ContextCard() {
+  const [c, setC] = useState<{ workspace: string; repo: string; files: string[] }[]>([]);
+  useEffect(() => { invoke<typeof c>("project_context").then(setC).catch(() => {}); }, []);
+  if (!c.length) return null;
+  return (
+    <section className="stack">
+      <div className="row"><h2>Project context</h2><span className="small">Every session in a repo starts from these files.</span></div>
+      <div className="card card--list">
+        {c.map((x) => (
+          <div key={x.workspace} className="li"><Tile ch={x.workspace[0]?.toUpperCase() ?? "R"} /><span style={{ flex: 1 }}><b>{x.workspace}</b><br /><span className="mono">{x.repo}</span></span>
+            {x.files.length ? <span className="small">{x.files.join(" · ")}</span> : <span className="chip chip--warn">No CLAUDE.md yet</span>}</div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: string) => void }) {
+  const [on, setOn] = useState<string[]>([]);
+  const [q, setQ] = useState("");
+  useEffect(() => { invoke<{ agent_workflows?: string[] }>("settings_get").then((s) => setOn(s.agent_workflows ?? [])); }, []);
+  const toggle = (n: string) => { const v = on.includes(n) ? on.filter((x) => x !== n) : [...on, n]; setOn(v); invoke("settings_set", { key: "agent_workflows", value: v }).catch((e) => onError(String(e))); };
+  if (!wfs.length) return null;
+  return (
+    <section className="stack">
+      <div className="row"><h2>Workflows</h2><span className="small">Let agents run these as a step. Listed in every new session’s brief.</span></div>
+      <div className="card card--list">
+        <div style={{ padding: "12px 16px" }}><input className="input" type="search" style={{ width: "100%" }} placeholder={`Search ${wfs.length} workflows…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {wfs.filter((w) => w.name.includes(q.toLowerCase())).map((w) => (
+          <div key={w.name} className="li"><span style={{ flex: 1 }}><b>{w.name}</b></span>
+            <button role="switch" aria-checked={on.includes(w.name)} aria-label={`Agents can run ${w.name}`} onClick={() => toggle(w.name)}
+              style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on.includes(w.name) ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
+              <span style={{ position: "absolute", top: 2, left: on.includes(w.name) ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
+            </button></div>
+        ))}
+      </div>
+    </section>
+  );
+}

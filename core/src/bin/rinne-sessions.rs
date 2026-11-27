@@ -21,7 +21,7 @@ fn main() {
         }
     };
     match std::env::args().nth(1).as_deref() {
-        Some("brief") => print!("{}", ws.brief(&me).unwrap_or_default()),
+        Some("brief") => print!("{}{}", ws.brief(&me).unwrap_or_default(), workflows_note(&home)),
         Some("news") => print!("{}", ws.take_news(&me).unwrap_or_default()),
         _ => mcp(&ws, &me),
     }
@@ -63,4 +63,18 @@ fn mcp(ws: &Workspace, me: &str) {
         let _ = writeln!(o, "{}", json!({"jsonrpc": "2.0", "id": id, "result": result}));
         let _ = o.flush();
     }
+}
+
+/// Workflows the user turned on in Connections ("Let agents run these as a step").
+fn workflows_note(home: &std::path::Path) -> String {
+    let on: Vec<String> = std::fs::read(home.join("settings.json")).ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["agent_workflows"].as_array().cloned())
+        .unwrap_or_default().into_iter().filter_map(|x| x.as_str().map(str::to_owned)).collect();
+    let lines: Vec<String> = on.iter()
+        .map(|n| (n, home.join("workflows").join(n).join("workflow.md")))
+        .filter(|(_, p)| p.exists())
+        .map(|(n, p)| format!("- {n}: read {} and follow it when a task matches", p.display()))
+        .collect();
+    if lines.is_empty() { String::new() } else { format!("Workflows you may run as a step:\n{}\n", lines.join("\n")) }
 }

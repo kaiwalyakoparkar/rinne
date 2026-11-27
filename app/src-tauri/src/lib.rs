@@ -211,6 +211,9 @@ pub fn run() {
             setup::connections_save,
             setup::connections_remove,
             setup::quick_task,
+            setup::github_status,
+            setup::github_login,
+            setup::project_context,
             gate::gate_list,
             gate::gate_decide
         ])

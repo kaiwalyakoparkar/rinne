@@ -181,3 +181,49 @@ fn home_dir_or_tmp() -> PathBuf {
     let h = home();
     if fs::create_dir_all(&h).is_ok() { h } else { Path::new("/tmp").to_path_buf() }
 }
+
+#[derive(Serialize)]
+pub struct GitHub {
+    installed: bool,
+    signed_in: bool,
+    /// "Logged in to github.com account <name>" lines from `gh auth status`; never the token.
+    detail: String,
+}
+
+#[tauri::command(async)]
+pub fn github_status() -> GitHub {
+    let Some(_) = which("gh") else { return GitHub { installed: false, signed_in: false, detail: String::new() } };
+    let o = std::process::Command::new("/bin/zsh").args(["-ilc", "gh auth status 2>&1"]).output();
+    let text = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let detail = text.lines().filter(|l| l.contains("Logged in") || l.contains("account")).map(|l| l.trim().trim_start_matches('✓').trim().to_owned()).collect::<Vec<_>>().join("\n");
+    GitHub { installed: true, signed_in: text.contains("Logged in"), detail }
+}
+
+/// Opens `gh auth login` in a terminal the Connections screen shows; the GitHub CLI handles the sign-in.
+#[tauri::command]
+pub async fn github_login(st: tauri::State<'_, crate::AppState>) -> Result<String, String> {
+    let hc = st.client().await?;
+    let term = "rinne--github-login";
+    let _ = hc.kill(term).await;
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string())]);
+    hc.run(term, &["/bin/zsh".into(), "-ilc".into(), "gh auth login --web; echo; echo 'You can close this.'; sleep 600".into()], &home_dir_or_tmp(), &labels, &HashMap::new())
+        .await
+        .map_err(e)?;
+    Ok(term.into())
+}
+
+#[derive(Serialize)]
+pub struct Context {
+    workspace: String,
+    repo: String,
+    files: Vec<String>,
+}
+
+/// Project context per repo: the files every session reads at start (Claude Code loads CLAUDE.md itself).
+#[tauri::command(async)]
+pub fn project_context() -> Vec<Context> {
+    rinne_core::workspace::Workspace::list(&home()).into_iter().map(|w| Context {
+        files: ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md"].iter().filter(|f| w.repo.join(f).exists()).map(|f| f.to_string()).collect(),
+        workspace: w.slug, repo: w.repo.to_string_lossy().into_owned(),
+    }).collect()
+}
