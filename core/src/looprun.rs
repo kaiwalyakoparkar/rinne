@@ -16,6 +16,18 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
+/// What the user sees when asked to review a proposal before it is tested.
+#[derive(Debug, Clone, Serialize)]
+pub struct Proposal {
+    pub round: usize,
+    pub reason: String,
+    pub predict: String,
+    pub diff: String,
+}
+
+/// Returns true to test the change, false to veto it (reverted untested).
+pub type Review = Arc<dyn Fn(Proposal) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct LoopConfig {
     pub claude: PathBuf,
@@ -33,6 +45,8 @@ pub struct LoopConfig {
     pub tuner_allow: String,
     pub worker_env: Vec<(String, String)>,
     pub tuner_env: Vec<(String, String)>,
+    /// None = unattended. Some = ask before testing each proposal.
+    pub review: Option<Review>,
 }
 
 impl Default for LoopConfig {
@@ -53,6 +67,7 @@ impl Default for LoopConfig {
             tuner_allow: "Read Grep Glob Edit(./worker/**) Edit(./tuner/proposals.md)".into(),
             worker_env: vec![],
             tuner_env: vec![],
+            review: None,
         }
     }
 }
@@ -64,6 +79,8 @@ pub struct RoundResult {
     pub verdict: String,
     pub reason: String,
     pub predict: String,
+    /// The proposed change to worker/ (unified diff), empty when there was none.
+    pub diff: String,
     pub old: Option<f64>,
     pub new: Option<f64>,
     pub paired: Option<Paired>,
@@ -85,6 +102,8 @@ pub struct LoopSummary {
 #[serde(tag = "type")]
 pub enum LoopEvent {
     Phase { round: usize, phase: String },
+    /// The loop waits for the user to test or veto this proposal.
+    Review(Proposal),
     RunDone { done: usize, total: usize },
     RoundDone(RoundResult),
     Done(LoopSummary),
@@ -135,6 +154,9 @@ async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn 
     commit(&wf.dir, "edits before loop")?;
     // The holdout compares against the setup as it was before this loop, not the very first commit.
     let start_rev = git(&wf.dir, &["rev-parse", "HEAD"])?.trim().to_owned();
+    if wf.versions()?.is_empty() {
+        git(&wf.dir, &["tag", "v1", &start_rev])?;
+    }
     let mut unscored = 0;
 
     on(LoopEvent::Phase { round: 0, phase: "baseline".into() });
@@ -181,7 +203,7 @@ async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn 
             }
             Err(e) => (format!("tuner failed: {e:#}"), String::new(), vec![]),
         };
-        let mut res = RoundResult { round: r, verdict: String::new(), reason, predict, old: None, new: None, paired: None };
+        let mut res = RoundResult { round: r, verdict: String::new(), reason, predict, diff: String::new(), old: None, new: None, paired: None };
 
         on(LoopEvent::Phase { round: r, phase: "walls".into() });
         let changed = changed_files(&wf.dir)?;
@@ -190,6 +212,21 @@ async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn 
             revert(&wf.dir)?;
         } else if !changed.iter().any(|p| p.starts_with("worker/")) {
             res.verdict = "no proposal".into();
+            revert(&wf.dir)?;
+        } else if let Some(false) = {
+            git(&wf.dir, &["add", "-A", "--", "worker"])?;
+            res.diff = git(&wf.dir, &["diff", "--cached", "--", "worker"])?;
+            match &cfg.review {
+                Some(ask) => {
+                    let p = Proposal { round: r, reason: res.reason.clone(), predict: res.predict.clone(), diff: res.diff.clone() };
+                    on(LoopEvent::Review(p.clone()));
+                    on(LoopEvent::Phase { round: r, phase: "waiting for your review".into() });
+                    Some(ask(p).await)
+                }
+                None => None,
+            }
+        } {
+            res.verdict = "vetoed".into();
             revert(&wf.dir)?;
         } else {
             on(LoopEvent::Phase { round: r, phase: "old vs new".into() });
@@ -222,6 +259,10 @@ async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn 
     }
 
     let mut summary = LoopSummary { baseline, threshold, final_score: overall(&last), rounds, holdout: None, holdout_start: None, holdout_tuned: None, unscored };
+    if summary.rounds.iter().any(|r| r.verdict == "kept") {
+        let n = wf.versions()?.len() + 1;
+        git(&wf.dir, &["tag", &format!("v{n}")])?;
+    }
     let used = wf.vault.join("holdout.used");
     if summary.rounds.iter().any(|r| r.verdict == "kept") && !used.exists() {
         on(LoopEvent::Phase { round: cfg.rounds + 1, phase: "holdout".into() });
@@ -396,7 +437,7 @@ fn tags(s: &str) -> BTreeSet<String> {
 }
 
 pub fn revert(dir: &Path) -> Result<()> {
-    git(dir, &["checkout", "-q", "--", "."])?;
+    git(dir, &["reset", "-q", "--hard", "HEAD"])?;
     // -x also removes ignored files (worker/scratch/*), so nothing the tuner hid there survives; runs/ is kept.
     git(dir, &["clean", "-fdqx", "-e", "runs", "-e", "runs/**"])?;
     Ok(())

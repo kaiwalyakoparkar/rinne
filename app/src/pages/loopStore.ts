@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { api, LoopEvent, LoopSettings, RoundResult, LoopSummary } from "../api";
+import { api, LoopEvent, LoopSettings, Proposal, RoundResult, LoopSummary } from "../api";
 
 /** Live state of loops started in this app run. Disk (runs/summary.json, journal) stays the record. */
-export type Live = { phase: string; round: number; done: number; total: number; rounds: RoundResult[]; summary?: LoopSummary; error?: string };
+export type Live = { phase: string; round: number; done: number; total: number; rounds: RoundResult[]; summary?: LoopSummary; error?: string; review?: Proposal };
 
 let state: Record<string, Live> = {};
 const subs = new Set<() => void>();
@@ -30,7 +30,11 @@ export async function startLoop(name: string, s: LoopSettings) {
       set(name, (l) => {
         switch (e.type) {
           case "Phase":
-            return e.phase.startsWith("error:") ? { ...l, error: e.phase.slice(7) } : { ...l, phase: e.phase, round: e.round, done: 0, total: 0 };
+            return e.phase.startsWith("error:") ? { ...l, error: e.phase.slice(7) } : { ...l, phase: e.phase, round: e.round, done: 0, total: 0, review: e.phase === "waiting for your review" ? l.review : undefined };
+          case "Review": {
+            const { type: _, ...p } = e;
+            return { ...l, review: p };
+          }
           case "RunDone":
             return { ...l, done: e.done, total: e.total };
           case "RoundDone": {
@@ -57,4 +61,9 @@ export async function stopLoop(name: string) {
 export function useFinished(): string[] {
   const st = useSyncExternalStore((cb) => (subs.add(cb), () => subs.delete(cb)), () => state);
   return Object.entries(st).filter(([, l]) => l.summary).map(([n]) => n);
+}
+
+export async function answerReview(name: string, test: boolean) {
+  await api.loopReview(name, test);
+  set(name, (l) => ({ ...l, review: undefined, phase: test ? "old vs new" : "vetoed" }));
 }

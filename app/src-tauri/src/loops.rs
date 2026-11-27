@@ -16,6 +16,8 @@ use tauri::State;
 #[derive(Default)]
 pub struct Loops {
     running: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
+    /// A loop waiting for the user to test or veto a proposal.
+    reviews: std::sync::Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>>,
 }
 
 pub fn home() -> PathBuf {
@@ -69,6 +71,9 @@ pub struct LoopSettings {
     parallel: usize,
     model: String,
     tuner_model: String,
+    /// Ask before testing each proposal (veto possible).
+    #[serde(default)]
+    review: bool,
 }
 
 fn read_json(p: PathBuf) -> Option<Value> {
@@ -186,6 +191,15 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
         model: settings.model,
         tuner_model: settings.tuner_model,
         // A Finder-launched app has a bare PATH; an npm-installed claude needs node on it.
+        review: settings.review.then(|| {
+            let (reviews, name) = (std::sync::Arc::clone(&loops.reviews), name.clone());
+            let f: rinne_core::looprun::Review = std::sync::Arc::new(move |_p| {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                reviews.lock().unwrap().insert(name.clone(), tx);
+                Box::pin(async move { rx.await.unwrap_or(false) })
+            });
+            f
+        }),
         worker_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
         tuner_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
         ..LoopConfig::default()
@@ -211,6 +225,120 @@ pub async fn loop_stop(name: String, loops: State<'_, Loops>) -> Result<(), Stri
         rinne_core::looprun::revert(&wf.dir).map_err(s)?;
     }
     Ok(())
+}
+
+/// Answer a proposal the loop is waiting on: test it (true) or veto it (false).
+#[tauri::command]
+pub fn loop_review(name: String, test: bool, loops: State<'_, Loops>) -> Result<(), String> {
+    let tx = loops.reviews.lock().unwrap().remove(&name).ok_or("Nothing is waiting for your review.")?;
+    tx.send(test).map_err(|_| "The loop stopped waiting.".to_string())
+}
+
+fn not_running(name: &str, loops: &Loops) -> Result<(), String> {
+    if loops.running.lock().unwrap().get(name).is_some_and(|h| !h.inner().is_finished()) {
+        return Err(format!("{name} is running. Stop the loop first."));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct LabelRow {
+    id: String,
+    input: String,
+    label: Value,
+}
+
+#[derive(Serialize)]
+pub struct Labels {
+    training: Vec<LabelRow>,
+    holdout_count: usize,
+    holdout_used: bool,
+}
+
+/// Training labels for the Labels tab. The app holds the vault key; the agents never see these.
+#[tauri::command(async)]
+pub fn workflow_labels(name: String) -> Result<Labels, String> {
+    let wf = Workflow::open(&home(), &name).map_err(s)?;
+    let key = vault_key()?;
+    let labels = wf.labels(&key).map_err(s)?;
+    let training = wf.cases().map_err(s)?.into_iter().filter_map(|c| labels.get(&c.id).map(|l| LabelRow { id: c.id, input: c.input, label: l.clone() })).collect();
+    Ok(Labels { training, holdout_count: wf.holdout(&key).map_err(s)?.len(), holdout_used: wf.vault.join("holdout.used").exists() })
+}
+
+#[tauri::command(async)]
+pub fn workflow_set_label(name: String, id: String, label: Value, loops: State<'_, Loops>) -> Result<(), String> {
+    not_running(&name, &loops)?;
+    Workflow::open(&home(), &name).map_err(s)?.set_label(&vault_key()?, &id, label).map_err(s)
+}
+
+#[tauri::command(async)]
+pub fn workflow_add_training(name: String, cases_path: String, loops: State<'_, Loops>) -> Result<usize, String> {
+    not_running(&name, &loops)?;
+    let rows = read_rows(&cases_path)?;
+    Workflow::open(&home(), &name).map_err(s)?.add_training(&vault_key()?, &rows).map_err(s)?;
+    Ok(rows.len())
+}
+
+#[tauri::command(async)]
+pub fn workflow_score_code(name: String) -> Result<String, String> {
+    Workflow::open(&home(), &name).map_err(s)?.score_code(&vault_key()?).map_err(s)
+}
+
+#[tauri::command(async)]
+pub fn workflow_set_score_code(name: String, code: String, loops: State<'_, Loops>) -> Result<(), String> {
+    not_running(&name, &loops)?;
+    Workflow::open(&home(), &name).map_err(s)?.set_score_code(&vault_key()?, &code).map_err(s)
+}
+
+#[tauri::command(async)]
+pub fn workflow_versions(name: String) -> Result<Vec<rinne_core::workflow::Version>, String> {
+    Workflow::open(&home(), &name).map_err(s)?.versions().map_err(s)
+}
+
+#[tauri::command(async)]
+pub fn workflow_use_version(name: String, version: String, loops: State<'_, Loops>) -> Result<(), String> {
+    not_running(&name, &loops)?;
+    Workflow::open(&home(), &name).map_err(s)?.use_version(&version).map_err(s)
+}
+
+#[derive(Serialize)]
+pub struct Overview {
+    /// failed check name -> (workflows it failed in, runs it failed in the latest scores)
+    patterns: Vec<(String, Vec<String>, usize)>,
+    /// (workflow, round, verdict, reason), newest first
+    latest: Vec<(String, usize, String, String)>,
+}
+
+/// Across all workflows: failed checks that recur (plain counting, no AI) and the latest rounds.
+#[tauri::command(async)]
+pub fn harness_overview() -> Overview {
+    let mut checks: HashMap<String, (Vec<String>, usize)> = HashMap::new();
+    let mut latest = Vec::new();
+    for e in fs::read_dir(home().join("workflows")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(wf) = Workflow::open(&home(), &name) else { continue };
+        if let Some(sum) = read_json(wf.dir.join("runs/summary.json")) {
+            for r in sum["rounds"].as_array().into_iter().flatten() {
+                latest.push((name.clone(), r["round"].as_u64().unwrap_or(0) as usize, r["verdict"].as_str().unwrap_or("").to_owned(), r["reason"].as_str().unwrap_or("").to_owned()));
+            }
+        }
+        let last = (1..).map(|n| wf.dir.join(format!("runs/{n}/scores.json"))).take_while(|p| p.exists()).last()
+            .and_then(read_json).map(|v| v["new"].clone()).or_else(|| read_json(wf.dir.join("runs/0-baseline/scores.json")));
+        for runs in last.as_ref().and_then(|v| v.as_object()).into_iter().flat_map(|o| o.values()) {
+            for run in runs.as_array().into_iter().flatten() {
+                for f in run["failed"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                    let e = checks.entry(f.to_owned()).or_default();
+                    if !e.0.contains(&name) { e.0.push(name.clone()); }
+                    e.1 += 1;
+                }
+            }
+        }
+    }
+    let mut patterns: Vec<_> = checks.into_iter().map(|(k, (w, n))| (k, w, n)).collect();
+    patterns.sort_by(|a, b| b.2.cmp(&a.2));
+    latest.reverse();
+    latest.truncate(6);
+    Overview { patterns, latest }
 }
 
 /// The user's login-shell PATH (Finder-launched apps get a bare one).

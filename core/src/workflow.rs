@@ -30,6 +30,13 @@ pub struct Case {
     pub input: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Version {
+    pub name: String,
+    pub commit: String,
+    pub when: String,
+}
+
 pub struct Workflow {
     pub name: String,
     pub dir: PathBuf,
@@ -116,6 +123,60 @@ impl Workflow {
         fs::write(self.vault.join("holdout.enc"), seal(key, &serde_json::to_vec(hold)?)?)?;
         fs::write(self.vault.join("score.py.enc"), seal(key, score_py.as_bytes())?)?;
         commit(&self.dir, "add cases")
+    }
+
+    /// Correct one training label. Holdout labels stay sealed until the final check.
+    pub fn set_label(&self, key: &VaultKey, id: &str, label: serde_json::Value) -> Result<()> {
+        let mut labels = self.labels(key)?;
+        if !labels.contains_key(id) {
+            bail!("{id} is not a training case (holdout labels can't be changed)");
+        }
+        labels.insert(id.into(), label);
+        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
+        Ok(())
+    }
+
+    /// Add labelled cases to training (they join from the next round). The holdout is never extended.
+    pub fn add_training(&self, key: &VaultKey, rows: &[CaseRow]) -> Result<()> {
+        let mut labels = self.labels(key)?;
+        let hold: Vec<String> = self.holdout(key)?.into_iter().map(|r| r.id).collect();
+        for r in rows {
+            if labels.contains_key(&r.id) || hold.contains(&r.id) {
+                bail!("case id {} already exists", r.id);
+            }
+        }
+        for r in rows {
+            let c = Case { id: r.id.clone(), created: r.created.clone(), input: r.input.clone() };
+            fs::write(self.dir.join("cases").join(format!("{}.json", safe_id(&r.id)?)), serde_json::to_vec_pretty(&c)?)?;
+            labels.insert(r.id.clone(), r.label.clone());
+        }
+        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
+        commit(&self.dir, &format!("add {} training cases", rows.len()))
+    }
+
+    pub fn set_score_code(&self, key: &VaultKey, code: &str) -> Result<()> {
+        fs::write(self.vault.join("score.py.enc"), seal(key, code.as_bytes())?)?;
+        Ok(())
+    }
+
+    /// v1 = the setup before the first loop; one more version after each loop that kept a change.
+    pub fn versions(&self) -> Result<Vec<Version>> {
+        let mut v: Vec<Version> = git(&self.dir, &["tag", "--list", "v*", "--format=%(refname:short)\t%(objectname:short)\t%(creatordate:iso-strict)"])?
+            .lines()
+            .filter_map(|l| { let mut p = l.split('\t'); Some(Version { name: p.next()?.into(), commit: p.next()?.into(), when: p.next().unwrap_or("").into() }) })
+            .filter(|v| v.name[1..].parse::<u32>().is_ok())
+            .collect();
+        v.sort_by_key(|x| x.name[1..].parse::<u32>().unwrap_or(0));
+        Ok(v)
+    }
+
+    /// Put a version's worker in place (go live / roll back). History is kept: it is a new commit.
+    pub fn use_version(&self, name: &str) -> Result<()> {
+        if !self.versions()?.iter().any(|v| v.name == name) {
+            bail!("no version {name}");
+        }
+        git(&self.dir, &["checkout", name, "--", "worker"])?;
+        commit(&self.dir, &format!("use {name}"))
     }
 
     pub fn cases(&self) -> Result<Vec<Case>> {

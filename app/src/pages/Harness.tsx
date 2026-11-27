@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
+import type { Labels, Overview, Version } from "../api";
 import { api, Batch, err, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
-import { startLoop, stopLoop, useLive } from "./loopStore";
+import { answerReview, startLoop, stopLoop, useLive } from "./loopStore";
 import { listWorkspaces, WsInfo } from "./Sessions";
 
 const verdictChip = (v: string) =>
   v === "kept" ? <span className="chip chip--ok">Kept</span>
+  : v === "vetoed" ? <span className="chip chip--neutral">Vetoed</span>
   : v === "reverted" ? <span className="chip chip--danger">Reverted</span>
   : v.startsWith("wall") ? <span className="chip chip--danger" title={v}>Hit a wall</span>
   : <span className="chip chip--neutral">No change</span>;
@@ -64,6 +66,7 @@ export function HarnessList({ onError }: { onError: (m: string) => void }) {
           </table>
         )}
       </section>
+      <OverviewCard />
       <p className="small">Score code is never shared, and each holdout stays sealed until its final check.</p>
     </div>
   );
@@ -125,7 +128,7 @@ export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-const TABS = [["run", "Run"], ["rounds", "Rounds"], ["runs", "Every run"], ["rules", "Failures & rules"], ["walls", "Walls & proposals"], ["final", "Final check"]] as const;
+const TABS = [["run", "Run"], ["rounds", "Rounds"], ["runs", "Every run"], ["rules", "Failures & rules"], ["labels", "Labels"], ["score", "Score settings"], ["walls", "Walls & proposals"], ["final", "Final check"]] as const;
 
 /** H2–H7 on one page, tabbed like the canvas "Rounds, rules and labels" board. */
 export function WorkflowPage({ name, tab, onError }: { name: string; tab?: string; onError: (m: string) => void }) {
@@ -158,7 +161,9 @@ export function WorkflowPage({ name, tab, onError }: { name: string; tab?: strin
       {t === "runs" && <Runs files={files} />}
       {t === "rules" && <Rules name={name} files={files} onError={onError} onSaved={reload} />}
       {t === "walls" && <Walls files={files} />}
-      {t === "final" && <Final summary={s} running={running} />}
+      {t === "labels" && <LabelsTab name={name} onError={onError} />}
+      {t === "score" && <ScoreTab name={name} onError={onError} />}
+      {t === "final" && <><Final summary={s} running={running} /><Versions name={name} onError={onError} /></>}
     </div>
   );
 }
@@ -166,7 +171,7 @@ export function WorkflowPage({ name, tab, onError }: { name: string; tab?: strin
 function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; running: boolean }) {
   const live = useLive(name);
   const s = live?.summary ?? files.summary;
-  const [cfg, setCfg] = useState({ rounds: 5, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet" });
+  const [cfg, setCfg] = useState({ rounds: 5, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet", review: false });
   const num = (k: "rounds" | "repeats" | "parallel") => (e: { target: { value: string } }) => setCfg({ ...cfg, [k]: Math.max(k === "rounds" ? 0 : 1, Number(e.target.value)) });
   const rounds = s?.rounds ?? live?.rounds ?? [];
   const bars = s ? [{ label: "Base", v: s.baseline, kind: "base" }, ...rounds.map((r) => ({ label: `R${r.round}`, v: r.verdict === "kept" ? r.new ?? 0 : r.old ?? r.new ?? 0, kind: r.verdict === "kept" ? "kept" : "reverted" }))] : [];
@@ -184,6 +189,16 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
         </div>
       </header>
       {live?.error && <div className="card card--pad card--bad"><b>The loop stopped</b><span className="small">{live.error}</span></div>}
+      {running && live!.review && (
+        <section className="card card--pad card--attn">
+          <div className="row"><span className="eyebrow">Round {live!.review.round} · waiting for you</span></div>
+          <h2>The tuner proposes one change</h2>
+          <div className="trace">{live!.review.diff || "(no diff)"}</div>
+          <div className="grid2"><div className="stack" style={{ gap: 4 }}><b>Reason</b><span className="small">{live!.review.reason || "—"}</span></div><div className="stack" style={{ gap: 4 }}><b>Prediction</b><span className="small">{live!.review.predict || "—"}</span></div></div>
+          <span className="row small" style={{ color: "var(--ok)" }}>{icons.check}Passed the walls: only worker/ changed, no tagged rule deleted, vault untouched.</span>
+          <div className="row"><button className="btn btn--primary" onClick={() => answerReview(name, true)}>Test old vs new</button><button className="btn btn--secondary" onClick={() => answerReview(name, false)}>Veto</button><span className="small">The score decides; a veto reverts it untested.</span></div>
+        </section>
+      )}
       {running && (
         <section className="card card--pad">
           <div className="row"><span className="dot live-dot" style={{ background: "var(--accent)" }} /><b style={{ fontWeight: 600 }}>{live!.phase}</b>
@@ -201,6 +216,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
             <label className="field">Worker model<select className="input" value={cfg.model} onChange={(e) => setCfg({ ...cfg, model: e.target.value })}>{["haiku", "sonnet", "opus"].map((m) => <option key={m}>{m}</option>)}</select></label>
             <label className="field">Tuner model<select className="input" value={cfg.tuner_model} onChange={(e) => setCfg({ ...cfg, tuner_model: e.target.value })}>{["sonnet", "opus", "haiku"].map((m) => <option key={m}>{m}</option>)}</select></label>
           </div>
+          <label className="row" style={{ gap: 8, fontWeight: 500 }}><input type="checkbox" checked={cfg.review} onChange={(e) => setCfg({ ...cfg, review: e.target.checked })} />Ask me before testing each change (you can veto it)</label>
           <span className="small">About {cases ? cases * cfg.repeats * (1 + 2 * cfg.rounds) : "cases × runs × (1 + 2 × rounds)"} worker runs plus {cfg.rounds} tuner calls, on your own Claude plan. The loop pauses nothing: it runs until done or stopped.</span>
         </section>
       )}
@@ -229,6 +245,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
               <span>{r.reason || "—"}</span>
               {r.predict && <span className="small">Predicted: {r.predict}</span>}
               {r.verdict.startsWith("wall") && <span className="small" style={{ color: "var(--danger)" }}>{r.verdict.slice(6)}</span>}
+              {r.diff && <details><summary className="small" style={{ cursor: "pointer" }}>The change</summary><div className="trace">{r.diff}</div></details>}
             </div>
           ))}
         </section>
@@ -439,5 +456,120 @@ function AddCases({ name, onError, onDone }: { name: string; onError: (m: string
       </section>
       <p className="small">Labels, holdout cases and score code stay sealed in ~/Rinne/vault/{name}/. The worker never sees them.</p>
     </>
+  );
+}
+
+function OverviewCard() {
+  const go = useNav();
+  const [o, setO] = useState<Overview | null>(null);
+  useEffect(() => { api.overview().then(setO).catch(() => {}); }, []);
+  if (!o || (!o.patterns.length && !o.latest.length)) return null;
+  return (
+    <div className="grid2">
+      <section className="card card--pad">
+        <div className="stack" style={{ gap: 4 }}><h2>Patterns across workflows</h2><span className="small">Checks that fail most in each workflow’s latest runs. Counted by code; the tuner sees these names, never labels.</span></div>
+        {o.patterns.slice(0, 5).map(([check, wfs, n]) => (
+          <div key={check} className="row"><b style={{ flex: 1 }}>{check}</b><span className="small">{n} failed runs · {wfs.join(", ")}</span></div>
+        ))}
+        {!o.patterns.length && <span className="small">No failed checks yet.</span>}
+      </section>
+      <section className="card card--pad">
+        <h2>Latest rounds</h2>
+        {o.latest.map(([wf, r, v, why]) => (
+          <a key={wf + r} className="row" onClick={() => go({ page: "workflow", name: wf })} style={{ textDecoration: "none", color: "var(--ink)" }}>
+            <span className="mono" style={{ minWidth: 120 }}>{wf} · R{r}</span><span className="small" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{why}</span>{verdictChip(v)}
+          </a>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function LabelsTab({ name, onError }: { name: string; onError: (m: string) => void }) {
+  const [l, setL] = useState<Labels | null>(null);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [path, setPath] = useState("");
+  const load = () => api.labels(name).then(setL).catch((e) => onError(err(e)));
+  useEffect(() => { load(); }, [name]);
+  async function save(id: string) {
+    try { await api.setLabel(name, id, JSON.parse(edit[id])); const { [id]: _, ...rest } = edit; setEdit(rest); load(); }
+    catch (e) { onError(e instanceof SyntaxError ? "A label must be valid JSON, like \"bug\" or [\"bug\", \"docs\"]." : err(e)); }
+  }
+  async function add() { try { const n = await api.addTraining(name, path.trim()); setPath(""); onError(""); load(); alertOk(n); } catch (e) { onError(err(e)); } }
+  const [added, setAdded] = useState(0);
+  const alertOk = (n: number) => setAdded(n);
+  if (!l) return <p className="sub">Loading…</p>;
+  return (
+    <>
+      <header className="header"><div className="titles"><h1>Your labels</h1><p className="sub">The right answers for each training case. Encrypted in the vault; the agents never see them. A change applies from the next run.</p></div></header>
+      <section className="card card--list">
+        <table className="t">
+          <thead><tr><th>Case</th><th>Input</th><th>Label</th><th /></tr></thead>
+          <tbody>
+            {l.training.map((r) => (
+              <tr key={r.id}>
+                <td className="mono" style={{ color: "var(--ink)" }}>{r.id}</td>
+                <td className="small" style={{ maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.input}>{r.input}</td>
+                <td>{r.id in edit ? <input className="input mono" style={{ width: 240 }} value={edit[r.id]} onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} /> : <span className="mono" style={{ color: "var(--ink)" }}>{JSON.stringify(r.label)}</span>}</td>
+                <td>{r.id in edit ? <button className="btn btn--secondary btn--sm" onClick={() => save(r.id)}>Save</button> : <button className="btn btn--ghost btn--sm" onClick={() => setEdit({ ...edit, [r.id]: JSON.stringify(r.label) })}>Edit</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section className="card card--pad">
+        <div className="row"><h2>Holdout</h2><span className="chip chip--lock">{icons.lock}{l.holdout_used ? "Used" : "Sealed"}</span></div>
+        <span className="small">{l.holdout_count} newest cases, sealed until the final check{l.holdout_used ? " — already opened once and now used up." : ". Their labels can’t be seen or changed."}</span>
+      </section>
+      <section className="card card--pad">
+        <h2>Label more cases</h2>
+        <div className="row"><input className="input mono" style={{ flex: 1 }} placeholder="/path/to/more-cases.jsonl" value={path} onChange={(e) => setPath(e.target.value)} /><button className="btn btn--secondary" disabled={!path.trim()} onClick={add}>Add to training</button></div>
+        <span className="small">{added ? `Added ${added} cases. They join the training cases next round.` : "Same JSON Lines format. New cases join training; the holdout never grows."}</span>
+      </section>
+    </>
+  );
+}
+
+function ScoreTab({ name, onError }: { name: string; onError: (m: string) => void }) {
+  const [code, setCode] = useState<string | null>(null);
+  const [orig, setOrig] = useState("");
+  useEffect(() => { api.scoreCode(name).then((c) => { setCode(c); setOrig(c); }).catch((e) => onError(err(e))); }, [name]);
+  return (
+    <>
+      <header className="header">
+        <div className="titles"><h1>Score</h1><p className="sub">How your labels become one number per case. Plain Python; each finished run is scored once, so a change applies from the next run.</p></div>
+        <div className="actions"><button className="btn btn--primary" disabled={code == null || code === orig} onClick={() => api.setScoreCode(name, code!).then(() => setOrig(code!)).catch((e) => onError(err(e)))}>Save score code</button></div>
+      </header>
+      <section className="card card--pad">
+        <div className="row"><h2>score.py</h2><span className="chip chip--lock">{icons.lock}Sealed in the vault</span></div>
+        <textarea className="textarea mono" rows={18} value={code ?? "Loading…"} onChange={(e) => setCode(e.target.value)} spellCheck={false} />
+        <span className="small">Return {"{"}"score": 0–1, "failed": [check names]{"}"}. Weights live here, e.g. 0.8 × labels + 0.2 × no invented labels.</span>
+      </section>
+      <section className="card card--pad">
+        <h2>Keep rule</h2>
+        <span className="small">Old and new run side by side on the same cases. A change stays only if the likely range of its gain is above zero, it beats the noise of the baseline, and it doesn’t leave more runs unscored. Runs per case is set in the loop settings on the Rounds tab.</span>
+      </section>
+    </>
+  );
+}
+
+function Versions({ name, onError }: { name: string; onError: (m: string) => void }) {
+  const [v, setV] = useState<Version[]>([]);
+  const [note, setNote] = useState("");
+  const load = () => api.versions(name).then(setV).catch((e) => onError(err(e)));
+  useEffect(() => { load(); }, [name]);
+  if (!v.length) return null;
+  return (
+    <section className="card card--list">
+      <div className="li" style={{ flexDirection: "column", alignItems: "flex-start", padding: 16, gap: 4 }}><h2>Go live</h2><span className="small">Hand runs use the worker as it is now. Steps that leave the copy still wait for your approval. Roll back to any version.</span></div>
+      {v.map((x, i) => (
+        <div key={x.name} className="li">
+          <b style={{ minWidth: 40 }}>{x.name}</b>
+          <span className="small" style={{ flex: 1 }}>{i === 0 ? "Before the first loop" : `After loop ${i}`} · {x.when.slice(0, 16).replace("T", " ")} · <span className="mono">{x.commit}</span></span>
+          <button className="btn btn--secondary btn--sm" onClick={() => api.useVersion(name, x.name).then(() => setNote(`Now using ${x.name}.`)).catch((e) => onError(err(e)))}>Use {x.name}</button>
+        </div>
+      ))}
+      {note && <div className="li small">{note}</div>}
+    </section>
   );
 }
