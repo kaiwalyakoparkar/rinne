@@ -45,6 +45,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     attach();
     return () => {
       ro.disconnect();
+      invoke("session_detach", { id }).catch(() => {});
       t.dispose(); // leaves the session running
     };
   }, [id]);
@@ -55,7 +56,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
       {lost && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)", color: "#fff",
                       display: "flex", gap: 12, alignItems: "center", justifyContent: "center" }}>
-          Connection lost <button onClick={attach}>Reconnect</button>
+          The session ended, or Rinne lost its connection. <button className="btn btn--secondary btn--sm" onClick={attach}>Reconnect</button>
         </div>
       )}
     </div>

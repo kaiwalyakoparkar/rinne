@@ -154,8 +154,8 @@ impl Workspace {
     /// Files this session changed: uncommitted plus committed since it branched. Derived, never asked of the agent.
     pub fn changes(&self, name: &str) -> Result<Vec<String>> {
         let copy = self.session(name).copy;
-        let mut files: Vec<String> = git(&copy, &["status", "--porcelain", "-uall"])?.lines().filter_map(|l| l.get(3..)).map(|p| p.trim_matches('"').to_owned()).collect();
-        files.extend(git(&copy, &["diff", "--name-only", &format!("{}...HEAD", self.base)])?.lines().map(str::to_owned));
+        let mut files: Vec<String> = gitc(&copy, &["status", "--porcelain", "-uall"])?.lines().filter_map(|l| l.get(3..)).map(|p| p.trim_matches('"').to_owned()).collect();
+        files.extend(gitc(&copy, &["diff", "--name-only", &format!("{}...HEAD", self.base)])?.lines().map(str::to_owned));
         files.sort();
         files.dedup();
         Ok(files)
@@ -174,23 +174,23 @@ impl Workspace {
     }
 
     pub fn ahead(&self, name: &str) -> Result<usize> {
-        Ok(git(&self.session(name).copy, &["rev-list", "--count", &format!("{}..HEAD", self.base)])?.trim().parse()?)
+        Ok(gitc(&self.session(name).copy, &["rev-list", "--count", &format!("{}..HEAD", self.base)])?.trim().parse()?)
     }
 
     /// Commit the session's work, replay it on top of the base branch, then fast-forward the base. Never forces.
     pub fn merge(&self, name: &str) -> Result<MergeResult> {
         let copy = self.session(name).copy;
-        if !git(&copy, &["status", "--porcelain"])?.trim().is_empty() {
-            git(&copy, &["add", "-A"])?;
-            git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
+        if !gitc(&copy, &["status", "--porcelain"])?.trim().is_empty() {
+            gitc(&copy, &["add", "-A"])?;
+            gitc(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
         }
         let ahead = self.ahead(name)?;
         if ahead == 0 {
             return Ok(MergeResult::NothingToMerge);
         }
-        if git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
-            let files = git(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
-            git(&copy, &["rebase", "--abort"])?;
+        if gitc(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
+            let files = gitc(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
+            gitc(&copy, &["rebase", "--abort"])?;
             return Ok(MergeResult::Conflict(files));
         }
         let current = git(&self.repo, &["symbolic-ref", "--short", "HEAD"])?.trim().to_owned();
@@ -206,13 +206,13 @@ impl Workspace {
     /// Replay the session on the latest base without merging (after another session merged).
     pub fn update_from_base(&self, name: &str) -> Result<MergeResult> {
         let copy = self.session(name).copy;
-        if !git(&copy, &["status", "--porcelain"])?.trim().is_empty() {
-            git(&copy, &["add", "-A"])?;
-            git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
+        if !gitc(&copy, &["status", "--porcelain"])?.trim().is_empty() {
+            gitc(&copy, &["add", "-A"])?;
+            gitc(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
         }
-        if git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
-            let files = git(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
-            git(&copy, &["rebase", "--abort"])?;
+        if gitc(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
+            let files = gitc(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
+            gitc(&copy, &["rebase", "--abort"])?;
             return Ok(MergeResult::Conflict(files));
         }
         Ok(MergeResult::Merged { commits: self.ahead(name)? })
@@ -288,6 +288,13 @@ impl Workspace {
     pub fn escalations(&self) -> Result<Vec<serde_json::Value>> {
         Ok(fs::read_to_string(self.dir.join("escalations.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
     }
+}
+
+/// git in a session's own copy. The agent can write files there, so never let them make git run code.
+fn gitc(copy: &Path, args: &[&str]) -> Result<String> {
+    let mut a = vec!["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+    a.extend_from_slice(args);
+    git(copy, &a)
 }
 
 fn append(p: &Path, line: &str) -> Result<()> {

@@ -6,3 +6,4 @@ app/src-tauri/bin/
 *.sock
 .DS_Store
 spike/t6a/main/
+__pycache__/

@@ -22,8 +22,22 @@ pub struct BotInfo {
     activity: Option<String>,
 }
 
-fn session_name(slug: &str) -> String {
-    format!("bot-{slug}").chars().take(40).collect()
+fn session_base(slug: &str) -> String {
+    format!("bot-{slug}").chars().take(36).collect()
+}
+
+/// The bot's current session: the newest active one named bot-<slug> or bot-<slug>-<n>.
+fn current_session(ws: &Workspace, slug: &str) -> Option<String> {
+    let base = session_base(slug);
+    let reg = ws.registry().ok()?;
+    reg.sessions.iter().rev().find(|s| s.status == "active" && (s.name == base || s.name.strip_prefix(&format!("{base}-")).is_some_and(|n| n.parse::<u32>().is_ok()))).map(|s| s.name.clone())
+}
+
+/// A fresh name after the last copy was merged or discarded.
+fn next_session(ws: &Workspace, slug: &str) -> Result<String, String> {
+    let base = session_base(slug);
+    let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
+    Ok(std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|n| !taken.contains(n)).expect("a free name"))
 }
 
 fn e<E: std::fmt::Display>(x: E) -> String {
@@ -38,7 +52,7 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
         .into_iter()
         .map(|b| {
             let w = ws.iter().find(|w| w.repo.to_string_lossy() == b.repo || std::path::Path::new(&b.repo).canonicalize().ok().as_deref() == Some(w.repo.as_path()));
-            let term = w.map(|w| terminal_name(&w.slug, &session_name(&b.slug)));
+            let term = w.and_then(|w| current_session(w, &b.slug).map(|n| terminal_name(&w.slug, &n)));
             let t = term.as_ref().and_then(|t| terms.get(t));
             BotInfo {
                 memory: std::fs::read_to_string(bots::dir(&home(), &b.slug).join("memory.md")).unwrap_or_default(),
@@ -65,14 +79,10 @@ pub fn bot_save(bot: Bot, memory: Option<String>, create: bool) -> Result<String
 pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, String> {
     let b = bots::read(&home(), &slug).map_err(e)?;
     let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
-    let name = session_name(&slug);
-    let s = if ws.registry().map_err(e)?.sessions.iter().any(|x| x.name == name && x.status == "active") {
-        ws.session(&name) // same own copy as last run
-    } else {
-        if ws.registry().map_err(e)?.sessions.iter().any(|x| x.name == name) {
-            return Err(format!("{} merged or discarded its last copy. Delete and recreate the bot to start fresh.", b.name));
-        }
-        ws.new_session(&name, &b.job).map_err(e)?
+    // Same own copy as last run; a fresh one once the last was merged or discarded.
+    let (name, s) = match current_session(&ws, &slug) {
+        Some(n) => (n.clone(), ws.session(&n)),
+        None => { let n = next_session(&ws, &slug)?; let s = ws.new_session(&n, &b.job).map_err(e)?; (n, s) }
     };
     let term = terminal_name(&ws.slug, &name);
     if let Ok(hc) = st.client().await {
@@ -118,8 +128,12 @@ pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, 
 pub async fn bot_stop(slug: String, st: State<'_, AppState>) -> Result<(), String> {
     let b = bots::read(&home(), &slug).map_err(e)?;
     let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
+    let Some(name) = current_session(&ws, &slug) else { return Ok(()) };
     let hc = st.client().await?;
-    hc.kill(&terminal_name(&ws.slug, &session_name(&slug))).await.map_err(e)
+    match hc.kill(&terminal_name(&ws.slug, &name)).await {
+        Ok(()) => Ok(()),
+        Err(x) => Err(st.fail(x).await),
+    }
 }
 
 /// Removes the bot's copy, branch, bot.md and memory.md. The UI confirms first.
@@ -127,11 +141,10 @@ pub async fn bot_stop(slug: String, st: State<'_, AppState>) -> Result<(), Strin
 pub async fn bot_delete(slug: String, st: State<'_, AppState>) -> Result<(), String> {
     let b = bots::read(&home(), &slug).map_err(e)?;
     if let Ok(ws) = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)) {
-        let name = session_name(&slug);
-        if let Ok(hc) = st.client().await {
-            let _ = hc.kill(&terminal_name(&ws.slug, &name)).await;
-        }
-        if ws.registry().map(|r| r.sessions.iter().any(|x| x.name == name && x.status == "active")).unwrap_or(false) {
+        if let Some(name) = current_session(&ws, &slug) {
+            if let Ok(hc) = st.client().await {
+                let _ = hc.kill(&terminal_name(&ws.slug, &name)).await;
+            }
             ws.discard(&name).map_err(e)?;
         }
     }

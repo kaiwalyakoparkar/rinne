@@ -86,3 +86,21 @@ fn messages_land_in_the_peer_inbox_and_threads_escalate() {
     }
     assert!(!ws.escalations().unwrap().is_empty(), "long threads go to the user");
 }
+
+#[test]
+fn rinne_git_in_a_copy_never_runs_repo_configured_code() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let r = repo(t.path());
+    let ws = Workspace::open_or_create(&home, &r).unwrap();
+    let a = ws.new_session("one", "a").unwrap();
+    let marker = t.path().join("ran");
+    let script = t.path().join("fsm.sh");
+    fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+    Command::new("chmod").arg("+x").arg(&script).status().unwrap();
+    git(&a.copy, &["config", "core.fsmonitor", script.to_str().unwrap()]);
+    fs::write(a.copy.join("a.txt"), "x\n").unwrap();
+    ws.changes("one").unwrap();
+    ws.ahead("one").unwrap();
+    assert!(!marker.exists(), "fsmonitor configured in the repo must not run");
+}

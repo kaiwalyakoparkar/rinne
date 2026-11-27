@@ -36,7 +36,7 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => setView("chat"), [bot]);
 
-  const waitingFor = (b: BotInfo) => pending.filter((p) => p.session === `bot-${b.slug}`);
+  const waitingFor = (b: BotInfo) => pending.filter((p) => !!b.terminal && p.session === b.terminal);
   if (list && list.length === 0) {
     return (
       <div className="main--centered"><div><section className="card empty" style={{ padding: 64 }}>

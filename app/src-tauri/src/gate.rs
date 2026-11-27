@@ -95,6 +95,12 @@ pub fn gate_list(gate: State<'_, Arc<Gate>>) -> Vec<Pending> {
 /// action: "allow" | "deny" | "edit". For "edit", `input` is the call the user wants instead (A6).
 #[tauri::command]
 pub fn gate_decide(id: u64, action: String, input: Option<Value>, reason: Option<String>, gate: State<'_, Arc<Gate>>) -> Result<(), String> {
+    if !["allow", "deny", "edit"].contains(&action.as_str()) {
+        return Err(format!("Unknown action {action}"));
+    }
+    if action == "edit" && input.is_none() {
+        return Err("Edit needs the edited call.".into());
+    }
     let (p, tx) = {
         let mut map = gate.pending.lock().unwrap();
         let (p, tx) = map.get_mut(&id).ok_or("This request is no longer waiting.")?;
@@ -104,7 +110,7 @@ pub fn gate_decide(id: u64, action: String, input: Option<Value>, reason: Option
         "allow" => Reply { decision: "allow".into(), reason: "Approved in Rinne.".into() },
         "deny" => Reply { decision: "deny".into(), reason: reason.filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "Denied in Rinne.".into()) },
         "edit" => {
-            let input = input.ok_or("Edit needs the edited call.")?;
+            let input = input.expect("checked above");
             gate.edits.lock().unwrap().push((p.session.clone(), p.tool_name.clone(), input.clone()));
             Reply {
                 decision: "deny".into(),

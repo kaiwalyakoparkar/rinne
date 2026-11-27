@@ -95,6 +95,11 @@ impl HcClient {
         Ok(HcClient { inner })
     }
 
+    /// True once the `hc connect` child has gone away; callers reconnect instead of failing once.
+    pub fn is_dead(&self) -> bool {
+        self.inner.state.lock().unwrap().dead
+    }
+
     pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();

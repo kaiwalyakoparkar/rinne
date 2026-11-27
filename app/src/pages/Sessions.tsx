@@ -35,12 +35,13 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [merging, setMerging] = useState<string | null>(null);
 
-  const refresh = () => listWorkspaces().then((l) => { setList(l); if (!sel && l.length) setSel(open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug); }).catch((e) => onError(String(e)));
+  const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => cur ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => { if (open) setTab("open"); }, [open]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.metaKey && e.key.toLowerCase() === "n" && sel) { e.preventDefault(); setDialog(true); } };
+    const k = (e: KeyboardEvent) => { if (e.metaKey && e.key.toLowerCase() === "n" && sel && !document.querySelector("[role=dialog]")) { e.preventDefault(); setDialog(true); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [sel]);
@@ -52,7 +53,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
   const waitingOn = new Set(pending.map((p) => p.session));
-  const isWaiting = (s: SessInfo) => waitingOn.has(s.name);
+  const isWaiting = (s: SessInfo) => waitingOn.has(s.terminal);
   const active = ws?.sessions.filter((s) => s.status === "active") ?? [];
 
   async function addRepo() {
@@ -148,10 +149,13 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                       {s && isWaiting(s) && (
                         <div role="alert" className="row" style={{ padding: "8px 12px", background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13 }}>
                           <b>Needs you.</b> A call is waiting for your approval.
-                          <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "inbox", approve: s.name })}>Review</button>
+                          <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "inbox", approve: s.terminal })}>Review</button>
                         </div>
                       )}
-                      <div style={{ flex: 1, minHeight: 240, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
+                      {s && s.state === "live"
+                        ? <div style={{ flex: 1, minHeight: 240, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
+                        : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s?.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>Its own copy and branch are kept.</p>
+                            {s && s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws.slug, name: s.name }).then(refresh).catch((e) => onError(String(e)))}>Resume</button>}</div>}
                     </div>
                   );
                 })}
@@ -196,7 +200,9 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                           <td>{s.status === "merged" ? <span className="chip chip--ok">In {ws.base}</span> : isWaiting(s) ? <span className="chip chip--warn">Needs you</span> : overl.length ? <span className="chip chip--warn">Overlaps {[...new Set(overl)].join(", ")}</span> : ready ? <span className="chip chip--ok">Ready · no overlaps</span> : <span className="chip chip--neutral">No changes yet</span>}</td>
                           <td style={{ whiteSpace: "nowrap" }}>
                             {s.status === "active" && <>
-                              <button className="btn btn--primary btn--sm" disabled={!ready} onClick={() => act("session_merge", s)}>Review &amp; merge</button>{" "}
+                              {merging === s.name
+                                ? <><button className="btn btn--primary btn--sm" onClick={() => { setMerging(null); act("session_merge", s); }}>Merge {s.changes.length} file{s.changes.length === 1 ? "" : "s"} into {ws.base}</button> <button className="btn btn--ghost btn--sm" onClick={() => setMerging(null)}>Not yet</button></>
+                                : <button className="btn btn--primary btn--sm" disabled={!ready} onClick={() => setMerging(s.name)}>Review &amp; merge</button>}{" "}
                               <button className="btn btn--secondary btn--sm" onClick={() => act("session_update", s)}>Update from {ws.base}</button>{" "}
                               {confirming === s.name
                                 ? <><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => discard(s)}>Delete copy and branch</button> <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(null)}>Keep</button></>
@@ -210,6 +216,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                   </tbody>
                 </table>
               </section>
+              {merging && <div className="card card--pad" style={{ gap: 8 }}><b>Files {merging} changed</b><div className="trace">{(ws.sessions.find((x) => x.name === merging)?.changes ?? []).join("\n") || "(committed changes only)"}</div><span className="small">Merging commits everything in its own copy, replays it on {ws.base} and fast-forwards. Stop the session first if it is still working.</span></div>}
               {confirming && <p role="alert" className="small" style={{ color: "var(--danger)" }}>Discarding {confirming} deletes its own copy and branch rinne/{confirming}, with any work not merged into {ws.base}. This can’t be undone.</p>}
               <p className="small">Merging commits the session’s work, replays it on {ws.base} and fast-forwards. It never forces; a conflict leaves everything as it was.</p>
             </div>

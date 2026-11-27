@@ -35,13 +35,17 @@ enum SessionEvent {
 impl AppState {
     pub(crate) async fn client(&self) -> Result<HcClient, String> {
         let mut hc = self.hc.lock().await;
-        if let Some(c) = hc.as_ref() {
+        if let Some(c) = hc.as_ref().filter(|c| !c.is_dead()) {
             return Ok(c.clone());
         }
+        self.attached.lock().unwrap().clear();
         if !self.hc_bin.is_file() {
             return Err(format!("Rinne's terminal engine is missing: {}", self.hc_bin.display()));
         }
-        let c = HcClient::connect(&self.hc_bin, HC_SESSION).await.map_err(|e| format!("{e:#}"))?;
+        let c = tokio::time::timeout(std::time::Duration::from_secs(10), HcClient::connect(&self.hc_bin, HC_SESSION))
+            .await
+            .map_err(|_| "Rinne's terminal engine did not answer within 10 seconds.".to_string())?
+            .map_err(|e| format!("{e:#}"))?;
         *hc = Some(c.clone());
         Ok(c)
     }
@@ -82,7 +86,7 @@ async fn session_attach(
                 StreamEvent::Closed => SessionEvent::Closed,
             };
             if on_event.send(out).is_err() {
-                break;
+                break; // the view is gone; session_detach (or the next attach) closes the channel
             }
         }
     });
@@ -111,6 +115,16 @@ async fn session_resize(id: String, cols: u16, rows: u16, st: State<'_, AppState
         Ok(()) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
+}
+
+/// The view closed: stop streaming (hc otherwise keeps sending and we keep crediting).
+#[tauri::command]
+async fn session_detach(id: String, st: State<'_, AppState>) -> Result<(), String> {
+    let ch = st.attached.lock().unwrap().remove(&id);
+    if let (Some(ch), Ok(hc)) = (ch, st.client().await) {
+        let _ = hc.detach(ch).await;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -154,6 +168,8 @@ pub fn run() {
             sessions::session_discard,
             session_attach,
             session_write,
+            session_detach,
+            sessions::session_resume,
             session_resize,
             session_kill,
             loops::workflow_list,

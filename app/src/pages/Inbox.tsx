@@ -25,7 +25,7 @@ export function usePending(): Pending[] {
 export function describe(p: Pending): { kind: string; title: string; body: string } {
   const i = p.tool_input as Record<string, string>;
   switch (p.tool_name) {
-    case "Bash": return { kind: "Command", title: i.description || "Run a command", body: i.command };
+    case "Bash": return { kind: "Command", title: `Run ${i.command.length > 80 ? i.command.slice(0, 80) + "…" : i.command}`, body: i.description ? `${i.command}\n\n# the agent says: ${i.description}` : i.command };
     case "Write": return { kind: "New file", title: `Write ${i.file_path}`, body: String(i.content ?? "") };
     case "Edit": case "MultiEdit": return { kind: "Edit", title: `Edit ${i.file_path}`, body: i.old_string != null ? `- ${i.old_string}\n+ ${i.new_string}` : JSON.stringify(i, null, 2) };
     case "WebFetch": return { kind: "Web", title: `Fetch ${i.url}`, body: String(i.prompt ?? "") };
@@ -104,6 +104,8 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
   const [reason, setReason] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const chosen = items.filter((p) => !skip[p.id]);
+  const ids = items.map((p) => p.id).join(",");
+  useEffect(() => { if (items.length) setDone(null); }, [ids]); // new calls arrived: show them
 
   async function decide(p: Pending, action: "allow" | "deny" | "edit", input?: unknown) {
     await invoke("gate_decide", { id: p.id, action, input, reason: action === "deny" ? reason : undefined });
@@ -125,7 +127,10 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
     } catch (e) { onError(e instanceof SyntaxError ? "The edited call is not valid JSON." : err(e)); }
   }
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.metaKey && e.key === "Enter" && chosen.length && editing == null && !done) { e.preventDefault(); approve(); } };
+    const k = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (e.metaKey && e.key === "Enter" && !typing && chosen.length && editing == null && !done) { e.preventDefault(); approve(); }
+    };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   });
@@ -180,7 +185,7 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
         })}
       </div>
       <div className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, padding: 16 }}>
-        <button className="btn btn--primary" disabled={!chosen.length} onClick={approve}>Approve</button>
+        <button className="btn btn--primary" disabled={!chosen.length || editing != null} title={editing != null ? "Send or cancel the edit first" : undefined} onClick={approve}>Approve</button>
         <kbd>⌘↵</kbd>
         <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Reason to give the agent (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
         <button className="btn btn--ghost" onClick={denyAll}>Deny</button>

@@ -3210,6 +3210,8 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "fastrand",
+ "getrandom 0.4.3",
+ "rinne-engine",
  "serde",
  "serde_json",
  "tempfile",

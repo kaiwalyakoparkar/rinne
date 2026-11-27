@@ -85,7 +85,7 @@ pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, Strin
         out.push(WorkflowInfo {
             cases: wf.cases().map(|c| c.len()).unwrap_or(0),
             has_cases: wf.has_cases(),
-            running: loops.running.lock().unwrap().contains_key(&name),
+            running: loops.running.lock().unwrap().get(&name).is_some_and(|h| !h.inner().is_finished()),
             summary: read_json(wf.dir.join("runs/summary.json")),
             name,
         });
@@ -95,7 +95,7 @@ pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, Strin
 }
 
 /// `cases_path`: JSON Lines, one {"id", "created", "input", "label"} per line.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_create(name: String, instructions: String, score_py: String, cases_path: String, holdout: usize) -> Result<(), String> {
     let rows = read_rows(&cases_path)?;
     let key = vault_key()?;
@@ -113,7 +113,7 @@ fn read_rows(cases_path: &str) -> Result<Vec<CaseRow>, String> {
 }
 
 /// Seal labelled cases for a workflow that has none yet (e.g. one saved from a session).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_add_cases(name: String, score_py: String, cases_path: String, holdout: usize) -> Result<(), String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     wf.add_cases(&score_py, &read_rows(&cases_path)?, holdout, &vault_key()?).map_err(s)
@@ -151,7 +151,10 @@ fn continue_round(rounds: &mut Vec<Value>, n: usize) {
 
 /// Save one of the files the user may edit by hand, and commit it so the loop starts from it.
 #[tauri::command]
-pub fn workflow_save(name: String, file: String, text: String) -> Result<(), String> {
+pub fn workflow_save(name: String, file: String, text: String, loops: State<'_, Loops>) -> Result<(), String> {
+    if loops.running.lock().unwrap().get(&name).is_some_and(|h| !h.inner().is_finished()) {
+        return Err(format!("{name} is running. Stop the loop before editing its files."));
+    }
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     let rel = match file.as_str() {
         "workflow" => "workflow.md",
@@ -163,7 +166,7 @@ pub fn workflow_save(name: String, file: String, text: String) -> Result<(), Str
     commit(&wf.dir, &format!("edit {rel}")).map_err(s)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEvent>, loops: State<'_, Loops>) -> Result<(), String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     if !wf.has_cases() {
@@ -182,6 +185,9 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
         parallel: settings.parallel.max(1),
         model: settings.model,
         tuner_model: settings.tuner_model,
+        // A Finder-launched app has a bare PATH; an npm-installed claude needs node on it.
+        worker_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
+        tuner_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
         ..LoopConfig::default()
     };
     let ch = on_event.clone();
@@ -195,14 +201,23 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
 }
 
 #[tauri::command]
-pub fn loop_stop(name: String, loops: State<'_, Loops>) -> Result<(), String> {
-    if let Some(h) = loops.running.lock().unwrap().remove(&name) {
+pub async fn loop_stop(name: String, loops: State<'_, Loops>) -> Result<(), String> {
+    let h = loops.running.lock().unwrap().remove(&name);
+    if let Some(h) = h {
         h.abort(); // child `claude` processes are killed on drop
+        let _ = h.await; // wait until it really stopped, so nothing writes after the revert
         // A half-finished round must not become the next run's starting point.
         let wf = Workflow::open(&home(), &name).map_err(s)?;
         rinne_core::looprun::revert(&wf.dir).map_err(s)?;
     }
     Ok(())
+}
+
+/// The user's login-shell PATH (Finder-launched apps get a bare one).
+pub fn login_path() -> Option<String> {
+    let out = std::process::Command::new("/bin/zsh").args(["-ilc", "printf %s \"$PATH\""]).output().ok()?;
+    let p = String::from_utf8_lossy(&out.stdout).lines().last()?.trim().to_owned();
+    (!p.is_empty()).then_some(p)
 }
 
 /// Find a program the way the user's shell would: a Finder-launched app has a bare PATH.

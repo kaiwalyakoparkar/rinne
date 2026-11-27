@@ -15,7 +15,7 @@ fn e<E: std::fmt::Display>(x: E) -> String {
 }
 
 /// Propose a draft from a session's transcript.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_draft(slug: String, name: String) -> Result<Draft, String> {
     let ws = Workspace::open(&home(), &slug).map_err(e)?;
     let copy = ws.session(&name).copy;
@@ -27,7 +27,7 @@ pub fn session_draft(slug: String, name: String) -> Result<Draft, String> {
     Ok(d)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_save_draft(draft: Draft) -> Result<String, String> {
     let name = rinne_core::bots::slugify(&draft.name);
     let md = draft::render(&draft);

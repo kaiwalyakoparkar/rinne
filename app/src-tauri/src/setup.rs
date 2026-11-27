@@ -29,7 +29,7 @@ pub struct EnvCheck {
 }
 
 /// Never reads a token: sign-in is checked with `claude auth status`, which only reports whether one exists (A14).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn env_check() -> EnvCheck {
     let claude = which("claude");
     let status = claude.as_ref().and_then(|_| shell("claude auth status --json"));
@@ -66,7 +66,7 @@ pub fn settings_set(key: String, value: Value) -> Result<(), String> {
 const EXAMPLE_WORKFLOW: &str = "# Issue triage\n\nInputs: {{Issue}}\n\n## Task\nSuggest labels for this issue on example/lantern:\n\n{{Issue}}\n\n## Steps\n1. Read the issue\n2. Pick labels from the repo's list\n\n## Rules\n";
 
 /// Copy the bundled example (60 invented issues, 20 sealed as holdout) into ~/Rinne/workflows/issue-triage.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn example_add(app: AppHandle) -> Result<String, String> {
     let src = app.path().resource_dir().map_err(e)?.join("defaults/issue-triage");
     let read = |f: &str| fs::read_to_string(src.join(f)).map_err(|x| format!("Example file {f} is missing: {x}"));
@@ -101,13 +101,13 @@ fn token_entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new("Rinne", &format!("mcp:{name}")).map_err(e)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn connections_list() -> Vec<Server> {
     servers().into_iter().map(|mut s| { s.has_token = token_entry(&s.name).and_then(|t| t.get_password().map_err(e)).is_ok(); s }).collect()
 }
 
 /// Add or replace a server. `token`, when given, goes to the Keychain and is never written to disk.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn connections_save(server: Server, token: Option<String>) -> Result<(), String> {
     if server.name.trim().is_empty() || !server.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("Name: letters, digits, - or _, like github.".into());
@@ -138,24 +138,27 @@ pub fn connections_remove(name: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Enabled servers as mcp.json entries, tokens passed as env vars at session start (spec §6).
-pub fn mcp_servers() -> serde_json::Map<String, Value> {
+/// Enabled servers as mcp.json entries, plus the token values to put in the session's environment. The file only
+/// holds `${RINNE_T_<NAME>}` references (Claude Code expands them; verified), so no token is ever written to disk.
+pub fn mcp_servers() -> (serde_json::Map<String, Value>, HashMap<String, String>) {
     let mut m = serde_json::Map::new();
+    let mut secrets = HashMap::new();
     for s in servers().into_iter().filter(|s| s.enabled) {
-        let mut env = HashMap::new();
-        if !s.token_env.is_empty() {
-            if let Ok(t) = token_entry(&s.name).and_then(|t| t.get_password().map_err(e)) {
-                env.insert(s.token_env.clone(), t);
-            }
+        let var = format!("RINNE_T_{}", s.name.to_uppercase().replace('-', "_"));
+        let token = token_entry(&s.name).and_then(|t| t.get_password().map_err(e)).ok();
+        if let Some(t) = token.clone() {
+            secrets.insert(var.clone(), t);
         }
         let v = if s.target.starts_with("http://") || s.target.starts_with("https://") {
-            json!({"type": "http", "url": s.target, "headers": if env.is_empty() { json!({}) } else { json!({"Authorization": format!("Bearer {}", env.values().next().unwrap())}) }})
+            let headers = if token.is_some() { json!({"Authorization": format!("Bearer ${{{var}}}")}) } else { json!({}) };
+            json!({"type": "http", "url": s.target, "headers": headers})
         } else {
+            let env = if token.is_some() && !s.token_env.is_empty() { json!({ s.token_env.clone(): format!("${{{var}}}") }) } else { json!({}) };
             json!({"command": "/bin/zsh", "args": ["-ilc", format!("exec {}", s.target)], "env": env})
         };
         m.insert(s.name, v);
     }
-    m
+    (m, secrets)
 }
 
 /// Home's "Quick task": a one-shot answer, no tools, nothing written.
@@ -165,6 +168,7 @@ pub async fn quick_task(prompt: String) -> Result<String, String> {
     let out = tokio::process::Command::new(claude)
         .arg("-p").arg(&prompt).args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""])
         .current_dir(home_dir_or_tmp())
+        .envs(crate::loops::login_path().map(|p| ("PATH", p)))
         .output().await.map_err(e)?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if !out.status.success() || text.is_empty() {

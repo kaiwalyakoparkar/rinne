@@ -42,10 +42,18 @@ pub fn session_settings(hook: &Path, sessions: &Path) -> Value {
 }
 
 /// Rinne's sessions server plus the servers turned on in Connections.
-pub fn mcp_config(sessions: &Path, env: &HashMap<String, String>) -> Value {
-    let mut servers = crate::setup::mcp_servers();
+pub fn mcp_config(sessions: &Path, env: &HashMap<String, String>, servers: serde_json::Map<String, Value>) -> Value {
+    let mut servers = servers;
     servers.insert("sessions".into(), json!({"command": sessions, "args": ["mcp"], "env": env}));
     json!({"mcpServers": servers})
+}
+
+/// Owner-only file (0600): session config is not for other users on this Mac.
+fn private_write(p: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p).map_err(|e| e.to_string())?;
+    f.write_all(bytes).map_err(|e| e.to_string())
 }
 
 pub fn terminal_name(slug: &str, name: &str) -> String {
@@ -58,8 +66,11 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let settings = dir.join("settings.json");
     let mcp = dir.join("mcp.json");
-    std::fs::write(&settings, serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&mcp, serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env)).unwrap()).map_err(|e| e.to_string())?;
+    let (servers, secrets) = crate::setup::mcp_servers();
+    private_write(&settings, &serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap())?;
+    private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
+    let mut env = env;
+    env.extend(secrets); // token values travel only in the process environment
     let hc = st.client().await?;
     match hc.run(term, &claude_argv(&settings, &mcp, extra, prompt), cwd, &labels, &env).await {
         Ok(_) => Ok(()),
@@ -105,41 +116,38 @@ pub async fn terminals(st: &AppState) -> Result<HashMap<String, (String, Option<
 
 #[tauri::command]
 pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, String> {
-    let terms: HashMap<String, (String, Option<String>)> = match st.client().await {
-        Ok(hc) => match hc.call("terminal.list", json!({"all": true})).await {
-            Ok(v) => v["terminals"].as_array().into_iter().flatten()
-                .filter_map(|t| Some((t["name"].as_str()?.to_owned(), (t["state"].as_str().unwrap_or("").to_owned(), t["status"]["state"].as_str().or(t["status"].as_str()).map(str::to_owned)))))
-                .collect(),
-            Err(e) => return Err(st.fail(e).await),
-        },
-        Err(e) => return Err(e),
-    };
-    let mut out = Vec::new();
-    for ws in Workspace::list(&home()) {
-        let reg = ws.registry().map_err(|e| format!("{e:#}"))?;
-        let sessions = reg.sessions.iter().filter(|s| s.status != "discarded").map(|s| {
-            let term = terminal_name(&ws.slug, &s.name);
-            let t = terms.get(&term);
-            let active = s.status == "active";
-            SessInfo {
-                name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
-                state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
-                changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
-                ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
-                copy: ws.session(&s.name).copy.to_string_lossy().into_owned(),
-                terminal: term,
-            }
-        }).collect();
-        out.push(WsInfo {
-            overlaps: ws.overlaps().unwrap_or_default(),
-            escalations: ws.escalations().unwrap_or_default(),
-            slug: ws.slug, repo: ws.repo.to_string_lossy().into_owned(), base: ws.base, sessions,
-        });
-    }
-    Ok(out)
+    let terms = terminals(&st).await?;
+    // git status for every active session: off the async runtime's threads.
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for ws in Workspace::list(&home()) {
+            let Ok(reg) = ws.registry() else { continue }; // one unreadable registry must not hide the rest
+            let sessions = reg.sessions.iter().filter(|s| s.status != "discarded").map(|s| {
+                let term = terminal_name(&ws.slug, &s.name);
+                let t = terms.get(&term);
+                let active = s.status == "active";
+                SessInfo {
+                    name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
+                    state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
+                    changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
+                    ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
+                    copy: ws.session(&s.name).copy.to_string_lossy().into_owned(),
+                    terminal: term,
+                }
+            }).collect();
+            out.push(WsInfo {
+                overlaps: ws.overlaps().unwrap_or_default(),
+                escalations: ws.escalations().unwrap_or_default(),
+                slug: ws.slug, repo: ws.repo.to_string_lossy().into_owned(), base: ws.base, sessions,
+            });
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_add(repo: String) -> Result<String, String> {
     let p = std::path::PathBuf::from(repo.trim());
     Workspace::open_or_create(&home(), &p).map(|w| w.slug).map_err(|e| format!("{e:#}"))
@@ -171,16 +179,40 @@ fn merge_msg(r: MergeResult, base: &str, verb: &str) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_merge(slug: String, name: String) -> Result<String, String> {
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     ws.merge(&name).map(|r| merge_msg(r, &ws.base, "Merged")).map_err(|e| format!("{e:#}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_update(slug: String, name: String) -> Result<String, String> {
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     ws.update_from_base(&name).map(|r| merge_msg(r, &ws.base, "Replayed")).map_err(|e| format!("{e:#}"))
+}
+
+/// Start Claude Code again in a stopped session's own copy, continuing its last conversation (spec §4: Resume).
+#[tauri::command]
+pub async fn session_resume(slug: String, name: String, st: State<'_, AppState>) -> Result<String, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    let s = ws.session(&name);
+    if !s.copy.exists() {
+        return Err(format!("{name} has no own copy any more."));
+    }
+    let term = terminal_name(&slug, &name);
+    if let Ok(hc) = st.client().await {
+        let _ = hc.kill(&term).await;
+    }
+    let env = HashMap::from([
+        ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
+        ("RINNE_WORKSPACE".to_string(), slug.clone()),
+        ("RINNE_SESSION".to_string(), name.clone()),
+        ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
+        ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
+    ]);
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &["--continue".to_string()], None).await?;
+    Ok(term)
 }
 
 /// Ends the session and removes its own copy and branch. The UI confirms first: unmerged work is lost.
