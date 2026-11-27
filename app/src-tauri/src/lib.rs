@@ -15,7 +15,23 @@ mod sessions;
 mod setup;
 mod workflows;
 
-const HC_SESSION: &str = "rinne";
+/// hc instance for this Rinne home: "rinne" for ~/Rinne, a separate one per RINNE_HOME so terminal names from
+/// different homes (tests, a second data folder) never collide.
+fn hc_session_for(rinne_home: Option<&str>) -> String {
+    match rinne_home {
+        None => "rinne".into(),
+        Some(h) => {
+            // FNV-1a: stable across runs (std's hasher is randomly seeded).
+            let mut x: u64 = 0xcbf29ce484222325;
+            for b in h.bytes() { x ^= b as u64; x = x.wrapping_mul(0x100000001b3); }
+            format!("rinne-{:08x}", x as u32)
+        }
+    }
+}
+
+fn hc_session() -> String {
+    hc_session_for(std::env::var("RINNE_HOME").ok().as_deref())
+}
 
 pub(crate) struct AppState {
     hc_bin: PathBuf,
@@ -43,7 +59,7 @@ impl AppState {
         if !self.hc_bin.is_file() {
             return Err(format!("Rinne's terminal engine is missing: {}", self.hc_bin.display()));
         }
-        let c = tokio::time::timeout(std::time::Duration::from_secs(10), HcClient::connect(&self.hc_bin, HC_SESSION))
+        let c = tokio::time::timeout(std::time::Duration::from_secs(10), HcClient::connect(&self.hc_bin, &hc_session()))
             .await
             .map_err(|_| "Rinne's terminal engine did not answer within 10 seconds.".to_string())?
             .map_err(|e| format!("{e:#}"))?;
@@ -228,4 +244,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_rinne_home_gets_its_own_hc_instance() {
+        assert_eq!(hc_session_for(None), "rinne");
+        let a = hc_session_for(Some("/tmp/rst5"));
+        assert!(a.starts_with("rinne-") && a.len() == 14, "{a}");
+        assert_eq!(a, hc_session_for(Some("/tmp/rst5")));
+        assert_ne!(a, hc_session_for(Some("/tmp/rst6")));
+    }
 }
