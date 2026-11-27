@@ -1,0 +1,203 @@
+//! Sessions in workspaces (M4): own copy per session, Claude Code with the gate hook, awareness hooks and the
+//! sessions MCP server. The hc terminal for a session is named `<workspace>--<session>`.
+
+use crate::{loops::home, AppState};
+use rinne_core::workspace::{valid_name, MergeResult, Workspace};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use tauri::State;
+
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
+/// which a plain login shell (-l) skips. `prompt` starts the session on its task.
+pub fn claude_argv(settings: &Path, mcp: &Path, prompt: Option<&str>) -> Vec<String> {
+    let mut line = format!("exec claude --settings {} --mcp-config {}", sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
+    if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
+        line += &format!(" {}", sh_quote(p));
+    }
+    vec!["/bin/zsh".into(), "-ilc".into(), line]
+}
+
+/// Every tool call goes through the gate hook; secret paths are denied outright; awareness via SessionStart and
+/// UserPromptSubmit (A7).
+pub fn session_settings(hook: &Path, sessions: &Path) -> Value {
+    let s = sh_quote(&sessions.to_string_lossy());
+    json!({
+        "hooks": {
+            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": sh_quote(&hook.to_string_lossy()), "timeout": 86400}]}],
+            "SessionStart": [{"hooks": [{"type": "command", "command": format!("{s} brief")}]}],
+            "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
+        },
+        "permissions": {"deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/Rinne/vault/**)", "Read(./.env*)", "Edit(./.env*)"]}
+    })
+}
+
+pub fn mcp_config(sessions: &Path, env: &HashMap<String, String>) -> Value {
+    json!({"mcpServers": {"sessions": {"command": sessions, "args": ["mcp"], "env": env}}})
+}
+
+pub fn terminal_name(slug: &str, name: &str) -> String {
+    format!("{slug}--{name}")
+}
+
+/// Write settings + MCP config into the session folder and start Claude Code in `cwd` through hc.
+pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, prompt: Option<&str>) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let settings = dir.join("settings.json");
+    let mcp = dir.join("mcp.json");
+    std::fs::write(&settings, serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&mcp, serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env)).unwrap()).map_err(|e| e.to_string())?;
+    let hc = st.client().await?;
+    match hc.run(term, &claude_argv(&settings, &mcp, prompt), cwd, &labels, &env).await {
+        Ok(_) => Ok(()),
+        Err(e) => Err(st.fail(e).await),
+    }
+}
+
+#[derive(Serialize)]
+pub struct SessInfo {
+    name: String,
+    task: String,
+    status: String,
+    created_ms: u128,
+    terminal: String,
+    /// hc state: "live" | "finished" | "lost" … ; None when no terminal exists
+    state: Option<String>,
+    /// hc status: "working" | "done" | … (agent turn state)
+    activity: Option<String>,
+    changes: Vec<String>,
+    ahead: usize,
+    copy: String,
+}
+
+#[derive(Serialize)]
+pub struct WsInfo {
+    slug: String,
+    repo: String,
+    base: String,
+    sessions: Vec<SessInfo>,
+    overlaps: BTreeMap<String, Vec<String>>,
+    escalations: Vec<Value>,
+}
+
+#[tauri::command]
+pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, String> {
+    let terms: HashMap<String, (String, Option<String>)> = match st.client().await {
+        Ok(hc) => match hc.call("terminal.list", json!({"all": true})).await {
+            Ok(v) => v["terminals"].as_array().into_iter().flatten()
+                .filter_map(|t| Some((t["name"].as_str()?.to_owned(), (t["state"].as_str().unwrap_or("").to_owned(), t["status"]["state"].as_str().or(t["status"].as_str()).map(str::to_owned)))))
+                .collect(),
+            Err(e) => return Err(st.fail(e).await),
+        },
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for ws in Workspace::list(&home()) {
+        let reg = ws.registry().map_err(|e| format!("{e:#}"))?;
+        let sessions = reg.sessions.iter().filter(|s| s.status != "discarded").map(|s| {
+            let term = terminal_name(&ws.slug, &s.name);
+            let t = terms.get(&term);
+            let active = s.status == "active";
+            SessInfo {
+                name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
+                state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
+                changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
+                ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
+                copy: ws.session(&s.name).copy.to_string_lossy().into_owned(),
+                terminal: term,
+            }
+        }).collect();
+        out.push(WsInfo {
+            overlaps: ws.overlaps().unwrap_or_default(),
+            escalations: ws.escalations().unwrap_or_default(),
+            slug: ws.slug, repo: ws.repo.to_string_lossy().into_owned(), base: ws.base, sessions,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn workspace_add(repo: String) -> Result<String, String> {
+    let p = std::path::PathBuf::from(repo.trim());
+    Workspace::open_or_create(&home(), &p).map(|w| w.slug).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn session_new(slug: String, name: String, task: String, st: State<'_, AppState>) -> Result<String, String> {
+    valid_name(&name).map_err(|e| e.to_string())?;
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    let s = ws.new_session(&name, &task).map_err(|e| format!("{e:#}"))?;
+    let term = terminal_name(&slug, &name);
+    let env = HashMap::from([
+        ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
+        ("RINNE_WORKSPACE".to_string(), slug.clone()),
+        ("RINNE_SESSION".to_string(), name.clone()),
+        ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
+        ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
+    ]);
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, Some(&task)).await?;
+    Ok(term)
+}
+
+fn merge_msg(r: MergeResult, base: &str, verb: &str) -> String {
+    match r {
+        MergeResult::Merged { commits } => format!("{verb}: {commits} commit{} on {base}.", if commits == 1 { "" } else { "s" }),
+        MergeResult::NothingToMerge => "Nothing to merge yet.".into(),
+        MergeResult::Conflict(files) => format!("Conflict in {}. Nothing changed; ask the session to update from {base} and resolve it.", files.join(", ")),
+    }
+}
+
+#[tauri::command]
+pub fn session_merge(slug: String, name: String) -> Result<String, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    ws.merge(&name).map(|r| merge_msg(r, &ws.base, "Merged")).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn session_update(slug: String, name: String) -> Result<String, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    ws.update_from_base(&name).map(|r| merge_msg(r, &ws.base, "Replayed")).map_err(|e| format!("{e:#}"))
+}
+
+/// Ends the session and removes its own copy and branch. The UI confirms first: unmerged work is lost.
+#[tauri::command]
+pub async fn session_discard(slug: String, name: String, st: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(hc) = st.client().await {
+        let term = terminal_name(&slug, &name);
+        let _ = hc.kill(&term).await;
+    }
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    ws.discard(&name).map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
+        let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), Some("Fix #451: it's broken"));
+        assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
+        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' 'Fix #451: it'\\''s broken'");
+        assert!(!claude_argv(Path::new("/s"), Path::new("/m"), Some("  ")).last().unwrap().ends_with("'  '"));
+    }
+
+    #[test]
+    fn settings_install_gate_and_awareness_hooks_and_secret_denies() {
+        let v = session_settings(Path::new("/A/bin/rinne-hook"), Path::new("/A/bin/rinne-sessions"));
+        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*");
+        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "'/A/bin/rinne-hook'");
+        assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' brief");
+        assert_eq!(v["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' news");
+        let deny = v["permissions"]["deny"].to_string();
+        for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
+            assert!(deny.contains(p), "{p} missing from {deny}");
+        }
+    }
+}

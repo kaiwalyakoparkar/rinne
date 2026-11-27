@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { err } from "../api";
 import { icons } from "../shell/Shell";
 import { Route, useNav } from "../shell/nav";
+import { listWorkspaces, WsInfo } from "./Sessions";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
 
@@ -43,6 +44,12 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
   const go = useNav();
   const items = usePending();
   const sessions = [...new Set(items.map((p) => p.session))];
+  const [wss, setWss] = useState<WsInfo[]>([]);
+  useEffect(() => { listWorkspaces().then(setWss).catch(() => {}); }, []);
+  const conflicts = wss.flatMap((w) => [
+    ...Object.entries(w.overlaps).map(([f, ss]) => ({ key: w.slug + f, title: `${ss.join(" and ")} both changed ${f}`, sub: `${w.slug} · whoever merges second may hit a conflict`, term: w.sessions.find((s) => s.name === ss[0])?.terminal })),
+    ...(w.escalations as { sessions: string[] }[]).map((e, i) => ({ key: w.slug + "esc" + i, title: `${e.sessions.join(" and ")} have gone back and forth 5 times`, sub: `${w.slug} · they may need you to decide`, term: w.sessions.find((s) => s.name === e.sessions[0])?.terminal })),
+  ]);
   const row = (key: string, dot: string, title: string, sub: string, cta: string, onClick: () => void) => (
     <a key={key} className="li" onClick={onClick} style={{ textDecoration: "none", color: "var(--ink)" }}>
       <span className="dot" style={{ background: dot }} />
@@ -50,7 +57,7 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
       <span style={{ fontWeight: 600, color: "var(--ink-2)" }}>{cta} ›</span>
     </a>
   );
-  if (!items.length && !finished.length) {
+  if (!items.length && !finished.length && !conflicts.length) {
     return (
       <div className="main">
         <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">Nothing needs you right now.</p></div></header>
@@ -60,7 +67,7 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">{items.length} need you · {finished.length} finished</p></div></header>
+      <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">{items.length + conflicts.length} need you · {finished.length} finished</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
           <div className="li"><h2>Approvals · {items.length}</h2><span className="small">Nothing leaves your own copy until you approve</span></div>
@@ -69,6 +76,12 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
             const d = describe(mine[0]);
             return row(s, "var(--warn-dot)", mine.length > 1 ? `${d.title} and ${mine.length - 1} more` : d.title, `${s} · ${ago(mine[0].since_ms)}`, "Review", () => go({ page: "inbox", approve: s } as Route));
           })}
+        </section>
+      )}
+      {conflicts.length > 0 && (
+        <section className="card card--list">
+          <div className="li"><h2>Conflicts · {conflicts.length}</h2><span className="small">Two sessions want the same file</span></div>
+          {conflicts.map((c) => row(c.key, "var(--warn-dot)", c.title, c.sub, "Decide", () => go({ page: "sessions", session: c.term })))}
         </section>
       )}
       {finished.length > 0 && (

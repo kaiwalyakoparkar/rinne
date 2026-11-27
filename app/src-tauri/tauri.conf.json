@@ -40,7 +40,8 @@
     ],
     "resources": {
       "bin/hc": "bin/hc",
-      "bin/rinne-hook": "bin/rinne-hook"
+      "bin/rinne-hook": "bin/rinne-hook",
+      "bin/rinne-sessions": "bin/rinne-sessions"
     }
   }
 }
