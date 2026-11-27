@@ -15,8 +15,11 @@ pub fn sh_quote(s: &str) -> String {
 
 /// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
 /// which a plain login shell (-l) skips. `prompt` starts the session on its task.
-pub fn claude_argv(settings: &Path, mcp: &Path, prompt: Option<&str>) -> Vec<String> {
+pub fn claude_argv(settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
     let mut line = format!("exec claude --settings {} --mcp-config {}", sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
+    for a in extra {
+        line += &format!(" {}", sh_quote(a));
+    }
     if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
         line += &format!(" {}", sh_quote(p));
     }
@@ -46,14 +49,15 @@ pub fn terminal_name(slug: &str, name: &str) -> String {
 }
 
 /// Write settings + MCP config into the session folder and start Claude Code in `cwd` through hc.
-pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, prompt: Option<&str>) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, extra: &[String], prompt: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let settings = dir.join("settings.json");
     let mcp = dir.join("mcp.json");
     std::fs::write(&settings, serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&mcp, serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env)).unwrap()).map_err(|e| e.to_string())?;
     let hc = st.client().await?;
-    match hc.run(term, &claude_argv(&settings, &mcp, prompt), cwd, &labels, &env).await {
+    match hc.run(term, &claude_argv(&settings, &mcp, extra, prompt), cwd, &labels, &env).await {
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
@@ -83,6 +87,16 @@ pub struct WsInfo {
     sessions: Vec<SessInfo>,
     overlaps: BTreeMap<String, Vec<String>>,
     escalations: Vec<Value>,
+}
+
+pub async fn terminals(st: &AppState) -> Result<HashMap<String, (String, Option<String>)>, String> {
+    let hc = st.client().await?;
+    match hc.call("terminal.list", json!({"all": true})).await {
+        Ok(v) => Ok(v["terminals"].as_array().into_iter().flatten()
+            .filter_map(|t| Some((t["name"].as_str()?.to_owned(), (t["state"].as_str().unwrap_or("").to_owned(), t["status"]["state"].as_str().or(t["status"].as_str()).map(str::to_owned)))))
+            .collect()),
+        Err(e) => Err(st.fail(e).await),
+    }
 }
 
 #[tauri::command]
@@ -141,7 +155,7 @@ pub async fn session_new(slug: String, name: String, task: String, st: State<'_,
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, Some(&task)).await?;
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &[], Some(&task)).await?;
     Ok(term)
 }
 
@@ -182,10 +196,10 @@ mod tests {
 
     #[test]
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
-        let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), Some("Fix #451: it's broken"));
+        let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
-        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' 'Fix #451: it'\\''s broken'");
-        assert!(!claude_argv(Path::new("/s"), Path::new("/m"), Some("  ")).last().unwrap().ends_with("'  '"));
+        assert_eq!(a[2], "exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' 'Fix #451: it'\\''s broken'");
+        assert!(!claude_argv(Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
     }
 
     #[test]

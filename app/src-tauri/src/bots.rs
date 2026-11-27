@@ -1,0 +1,139 @@
+//! Bot commands (M5). Starting a bot = starting a session named `bot-<slug>` in the bot's repo, with its job as the
+//! first prompt, its memory in the system prompt, and its tool choices as permission rules (spec §5).
+
+use crate::loops::home;
+use crate::sessions::{start_claude, terminal_name, terminals};
+use crate::AppState;
+use rinne_core::bots::{self, Bot};
+use rinne_core::workspace::Workspace;
+use serde::Serialize;
+use std::collections::HashMap;
+use tauri::State;
+
+#[derive(Serialize)]
+pub struct BotInfo {
+    #[serde(flatten)]
+    bot: Bot,
+    memory: String,
+    workspace: Option<String>,
+    terminal: Option<String>,
+    /// hc state of its terminal: live | finished | lost; None = never started / stopped
+    state: Option<String>,
+    activity: Option<String>,
+}
+
+fn session_name(slug: &str) -> String {
+    format!("bot-{slug}").chars().take(40).collect()
+}
+
+fn e<E: std::fmt::Display>(x: E) -> String {
+    format!("{x:#}")
+}
+
+#[tauri::command]
+pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
+    let terms = terminals(&st).await.unwrap_or_default();
+    let ws = Workspace::list(&home());
+    Ok(bots::list(&home())
+        .into_iter()
+        .map(|b| {
+            let w = ws.iter().find(|w| w.repo.to_string_lossy() == b.repo || std::path::Path::new(&b.repo).canonicalize().ok().as_deref() == Some(w.repo.as_path()));
+            let term = w.map(|w| terminal_name(&w.slug, &session_name(&b.slug)));
+            let t = term.as_ref().and_then(|t| terms.get(t));
+            BotInfo {
+                memory: std::fs::read_to_string(bots::dir(&home(), &b.slug).join("memory.md")).unwrap_or_default(),
+                workspace: w.map(|w| w.slug.clone()),
+                state: t.map(|t| t.0.clone()),
+                activity: t.and_then(|t| t.1.clone()),
+                terminal: term,
+                bot: b,
+            }
+        })
+        .collect())
+}
+
+/// create = true for New bot (refuses an existing name). Returns the slug.
+#[tauri::command]
+pub fn bot_save(bot: Bot, memory: Option<String>, create: bool) -> Result<String, String> {
+    if !std::path::Path::new(bot.repo.trim()).join(".git").exists() {
+        return Err(format!("Repo: {} is not a git repository.", bot.repo));
+    }
+    bots::save(&home(), &bot, memory.as_deref(), create).map_err(e)
+}
+
+#[tauri::command]
+pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
+    let name = session_name(&slug);
+    let s = if ws.registry().map_err(e)?.sessions.iter().any(|x| x.name == name && x.status == "active") {
+        ws.session(&name) // same own copy as last run
+    } else {
+        if ws.registry().map_err(e)?.sessions.iter().any(|x| x.name == name) {
+            return Err(format!("{} merged or discarded its last copy. Delete and recreate the bot to start fresh.", b.name));
+        }
+        ws.new_session(&name, &b.job).map_err(e)?
+    };
+    let term = terminal_name(&ws.slug, &name);
+    if let Ok(hc) = st.client().await {
+        let _ = hc.kill(&term).await; // a finished or lost run of this bot
+    }
+    let bdir = bots::dir(&home(), &slug);
+    let env = HashMap::from([
+        ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
+        ("RINNE_WORKSPACE".to_string(), ws.slug.clone()),
+        ("RINNE_SESSION".to_string(), name.clone()),
+        ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
+        ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
+        ("RINNE_WRITE_ALSO".to_string(), bdir.to_string_lossy().into_owned()),
+    ]);
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), ws.slug.clone()), ("session".to_string(), name.clone()), ("bot".to_string(), slug.clone())]);
+    let memory = bdir.join("memory.md");
+    let mut extra = vec![
+        "--append-system-prompt".to_string(),
+        format!(
+            "You are {}, a bot in Rinne. Role: {}. You work in your own copy of {}. Keep short notes for your next run in {} \
+             (you may edit that file; nothing else outside your copy). Anything that leaves your copy waits for the user's approval.\n\nYour notes so far:\n{}",
+            b.name, b.role, b.repo, memory.display(), std::fs::read_to_string(&memory).unwrap_or_default()
+        ),
+    ];
+    if !b.model.is_empty() {
+        extra.extend(["--model".to_string(), b.model.clone()]);
+    }
+    let mut deny = vec![];
+    if !b.tools.iter().any(|t| t == "shell") {
+        deny.push("Bash");
+    }
+    if !b.tools.iter().any(|t| t == "web") {
+        deny.extend(["WebFetch", "WebSearch"]);
+    }
+    if !deny.is_empty() {
+        extra.extend(["--disallowedTools".to_string(), deny.join(",")]);
+    }
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, Some(&b.job)).await?;
+    Ok(term)
+}
+
+#[tauri::command]
+pub async fn bot_stop(slug: String, st: State<'_, AppState>) -> Result<(), String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let ws = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)).map_err(e)?;
+    let hc = st.client().await?;
+    hc.kill(&terminal_name(&ws.slug, &session_name(&slug))).await.map_err(e)
+}
+
+/// Removes the bot's copy, branch, bot.md and memory.md. The UI confirms first.
+#[tauri::command]
+pub async fn bot_delete(slug: String, st: State<'_, AppState>) -> Result<(), String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    if let Ok(ws) = Workspace::open_or_create(&home(), std::path::Path::new(&b.repo)) {
+        let name = session_name(&slug);
+        if let Ok(hc) = st.client().await {
+            let _ = hc.kill(&terminal_name(&ws.slug, &name)).await;
+        }
+        if ws.registry().map(|r| r.sessions.iter().any(|x| x.name == name && x.status == "active")).unwrap_or(false) {
+            ws.discard(&name).map_err(e)?;
+        }
+    }
+    std::fs::remove_dir_all(bots::dir(&home(), &slug)).map_err(e)
+}

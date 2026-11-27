@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
+mod bots;
 mod gate;
 mod loops;
 mod sessions;
@@ -159,6 +160,11 @@ pub fn run() {
             loops::workflow_save,
             loops::loop_start,
             loops::loop_stop,
+            bots::bot_list,
+            bots::bot_save,
+            bots::bot_start,
+            bots::bot_stop,
+            bots::bot_delete,
             gate::gate_list,
             gate::gate_decide
         ])
