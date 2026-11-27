@@ -1,0 +1,296 @@
+//! Workspaces and sessions (spec §4). A workspace is one repo; each session works in its own copy (a git worktree
+//! on branch rinne/<name>). Registry: <home>/workspaces/<slug>/registry.json, written by Rinne only.
+//!   <home>/workspaces/<slug>/sessions/<name>/{copy/, inbox.jsonl, inbox.read, settings.json, mcp.json}
+//!   <home>/workspaces/<slug>/{messages.jsonl, escalations.jsonl}
+
+use crate::workflow::git;
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionRec {
+    pub name: String,
+    pub task: String,
+    pub created_ms: u128,
+    /// "active" | "merged" | "discarded"
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Registry {
+    pub repo: PathBuf,
+    pub base: String,
+    pub sessions: Vec<SessionRec>,
+}
+
+pub struct Session {
+    pub name: String,
+    pub copy: PathBuf,
+    pub dir: PathBuf,
+}
+
+#[derive(Debug)]
+pub enum MergeResult {
+    Merged { commits: usize },
+    NothingToMerge,
+    Conflict(Vec<String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    pub slug: String,
+    pub dir: PathBuf,
+    pub repo: PathBuf,
+    pub base: String,
+}
+
+/// Messages between the same two sessions before the thread goes to the user's Inbox (5 back-and-forths).
+const THREAD_LIMIT: usize = 10;
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+}
+
+pub fn valid_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || name.starts_with('-') {
+        bail!("Session names use lowercase letters, digits and dashes, like upload-bug.");
+    }
+    Ok(())
+}
+
+impl Workspace {
+    pub fn open_or_create(home: &Path, repo: &Path) -> Result<Workspace> {
+        let repo = repo.canonicalize().with_context(|| format!("{} not found", repo.display()))?;
+        let top = PathBuf::from(git(&repo, &["rev-parse", "--show-toplevel"]).context("not a git repository")?.trim());
+        let base = git(&top, &["symbolic-ref", "--short", "HEAD"]).context("the repo has no current branch")?.trim().to_owned();
+        let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+        for i in 1.. {
+            let slug = if i == 1 { name.clone() } else { format!("{name}-{i}") };
+            let dir = home.join("workspaces").join(&slug);
+            match Self::read_registry(&dir) {
+                Ok(r) if r.repo == top => return Ok(Workspace { slug, dir, repo: top, base: r.base }),
+                Ok(_) => continue,
+                Err(_) => {
+                    fs::create_dir_all(dir.join("sessions"))?;
+                    let ws = Workspace { slug, dir, repo: top.clone(), base: base.clone() };
+                    ws.write_registry(&Registry { repo: top, base, sessions: vec![] })?;
+                    return Ok(ws);
+                }
+            }
+        }
+        unreachable!()
+    }
+
+    pub fn list(home: &Path) -> Vec<Workspace> {
+        let mut out: Vec<Workspace> = fs::read_dir(home.join("workspaces"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let r = Self::read_registry(&e.path()).ok()?;
+                Some(Workspace { slug: e.file_name().to_string_lossy().into_owned(), dir: e.path(), repo: r.repo, base: r.base })
+            })
+            .collect();
+        out.sort_by(|a, b| a.slug.cmp(&b.slug));
+        out
+    }
+
+    pub fn open(home: &Path, slug: &str) -> Result<Workspace> {
+        let dir = home.join("workspaces").join(slug);
+        let r = Self::read_registry(&dir).with_context(|| format!("no workspace {slug}"))?;
+        Ok(Workspace { slug: slug.into(), dir, repo: r.repo, base: r.base })
+    }
+
+    fn read_registry(dir: &Path) -> Result<Registry> {
+        Ok(serde_json::from_slice(&fs::read(dir.join("registry.json"))?)?)
+    }
+
+    pub fn registry(&self) -> Result<Registry> {
+        Self::read_registry(&self.dir)
+    }
+
+    fn write_registry(&self, r: &Registry) -> Result<()> {
+        let tmp = self.dir.join("registry.json.tmp");
+        fs::write(&tmp, serde_json::to_vec_pretty(r)?)?;
+        fs::rename(tmp, self.dir.join("registry.json"))?;
+        Ok(())
+    }
+
+    pub fn session(&self, name: &str) -> Session {
+        let dir = self.dir.join("sessions").join(name);
+        Session { name: name.into(), copy: dir.join("copy"), dir }
+    }
+
+    pub fn active(&self) -> Result<Vec<SessionRec>> {
+        Ok(self.registry()?.sessions.into_iter().filter(|s| s.status == "active").collect())
+    }
+
+    pub fn new_session(&self, name: &str, task: &str) -> Result<Session> {
+        valid_name(name)?;
+        let mut reg = self.registry()?;
+        if reg.sessions.iter().any(|s| s.name == name) {
+            bail!("A session named {name} already exists in this workspace.");
+        }
+        let s = self.session(name);
+        fs::create_dir_all(&s.dir)?;
+        git(&self.repo, &["worktree", "add", "-q", "-b", &format!("rinne/{name}"), &s.copy.to_string_lossy(), &self.base])?;
+        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into() });
+        self.write_registry(&reg)?;
+        Ok(s)
+    }
+
+    fn set_status(&self, name: &str, status: &str) -> Result<()> {
+        let mut reg = self.registry()?;
+        if let Some(s) = reg.sessions.iter_mut().find(|s| s.name == name) {
+            s.status = status.into();
+        }
+        self.write_registry(&reg)
+    }
+
+    /// Files this session changed: uncommitted plus committed since it branched. Derived, never asked of the agent.
+    pub fn changes(&self, name: &str) -> Result<Vec<String>> {
+        let copy = self.session(name).copy;
+        let mut files: Vec<String> = git(&copy, &["status", "--porcelain", "-uall"])?.lines().filter_map(|l| l.get(3..)).map(|p| p.trim_matches('"').to_owned()).collect();
+        files.extend(git(&copy, &["diff", "--name-only", &format!("{}...HEAD", self.base)])?.lines().map(str::to_owned));
+        files.sort();
+        files.dedup();
+        Ok(files)
+    }
+
+    /// file -> active sessions that changed it (only files changed by 2+ sessions).
+    pub fn overlaps(&self) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut by_file: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for s in self.active()? {
+            for f in self.changes(&s.name).unwrap_or_default() {
+                by_file.entry(f).or_default().push(s.name.clone());
+            }
+        }
+        by_file.retain(|_, v| v.len() > 1);
+        Ok(by_file)
+    }
+
+    pub fn ahead(&self, name: &str) -> Result<usize> {
+        Ok(git(&self.session(name).copy, &["rev-list", "--count", &format!("{}..HEAD", self.base)])?.trim().parse()?)
+    }
+
+    /// Commit the session's work, replay it on top of the base branch, then fast-forward the base. Never forces.
+    pub fn merge(&self, name: &str) -> Result<MergeResult> {
+        let copy = self.session(name).copy;
+        if !git(&copy, &["status", "--porcelain"])?.trim().is_empty() {
+            git(&copy, &["add", "-A"])?;
+            git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
+        }
+        let ahead = self.ahead(name)?;
+        if ahead == 0 {
+            return Ok(MergeResult::NothingToMerge);
+        }
+        if git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
+            let files = git(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
+            git(&copy, &["rebase", "--abort"])?;
+            return Ok(MergeResult::Conflict(files));
+        }
+        let current = git(&self.repo, &["symbolic-ref", "--short", "HEAD"])?.trim().to_owned();
+        if current != self.base {
+            bail!("The repo has {current} checked out, not {}. Switch it back to {} to merge.", self.base, self.base);
+        }
+        git(&self.repo, &["merge", "-q", "--ff-only", &format!("rinne/{name}")])
+            .with_context(|| format!("{} has uncommitted changes in the way", self.base))?;
+        self.set_status(name, "merged")?;
+        Ok(MergeResult::Merged { commits: ahead })
+    }
+
+    /// Replay the session on the latest base without merging (after another session merged).
+    pub fn update_from_base(&self, name: &str) -> Result<MergeResult> {
+        let copy = self.session(name).copy;
+        if !git(&copy, &["status", "--porcelain"])?.trim().is_empty() {
+            git(&copy, &["add", "-A"])?;
+            git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
+        }
+        if git(&copy, &["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "rebase", "-q", &self.base]).is_err() {
+            let files = git(&copy, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
+            git(&copy, &["rebase", "--abort"])?;
+            return Ok(MergeResult::Conflict(files));
+        }
+        Ok(MergeResult::Merged { commits: self.ahead(name)? })
+    }
+
+    /// Remove the own copy and its branch. The caller confirms with the user first.
+    pub fn discard(&self, name: &str) -> Result<()> {
+        let s = self.session(name);
+        if s.copy.exists() {
+            git(&self.repo, &["worktree", "remove", "--force", &s.copy.to_string_lossy()])?;
+        }
+        let _ = git(&self.repo, &["branch", "-D", &format!("rinne/{name}")]);
+        self.set_status(name, "discarded")
+    }
+
+    /// SessionStart brief (A7): who else is here, what they work on, what they changed.
+    pub fn brief(&self, name: &str) -> Result<String> {
+        let others: Vec<SessionRec> = self.active()?.into_iter().filter(|s| s.name != name).collect();
+        let mut s = format!(
+            "Rinne: you are session '{name}' in {}, working in your own copy on branch rinne/{name}. Writes inside your copy \
+             need no approval; anything else waits for the user in Rinne.\n",
+            self.repo.display()
+        );
+        if others.is_empty() {
+            s += "No other sessions are working in this repo right now.\n";
+        } else {
+            s += "Other sessions in this repo:\n";
+            for o in &others {
+                let ch = self.changes(&o.name).unwrap_or_default();
+                s += &format!("- {}: {}{}\n", o.name, o.task, if ch.is_empty() { String::new() } else { format!(" (changed: {})", ch.join(", ")) });
+            }
+            s += "Message them with the message_session tool before you edit a file another session changed.\n";
+        }
+        Ok(s)
+    }
+
+    pub fn message(&self, from: &str, to: &str, text: &str) -> Result<()> {
+        if !self.active()?.iter().any(|s| s.name == to) {
+            bail!("No active session named {to}.");
+        }
+        let line = serde_json::json!({"from": from, "to": to, "text": text, "at_ms": now_ms()}).to_string() + "\n";
+        append(&self.session(to).dir.join("inbox.jsonl"), &line)?;
+        append(&self.dir.join("messages.jsonl"), &line)?;
+        let mut pair = [from, to];
+        pair.sort();
+        let n = fs::read_to_string(self.dir.join("messages.jsonl"))?
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| { let mut p = [v["from"].as_str().unwrap_or(""), v["to"].as_str().unwrap_or("")]; p.sort(); p == pair })
+            .count();
+        if n == THREAD_LIMIT {
+            append(&self.dir.join("escalations.jsonl"), &(serde_json::json!({"sessions": pair, "at_ms": now_ms(), "messages": n}).to_string() + "\n"))?;
+        }
+        Ok(())
+    }
+
+    /// UserPromptSubmit: unread messages for this session, once.
+    pub fn take_news(&self, name: &str) -> Result<String> {
+        let s = self.session(name);
+        let all = fs::read_to_string(s.dir.join("inbox.jsonl")).unwrap_or_default();
+        let lines: Vec<&str> = all.lines().collect();
+        let read: usize = fs::read_to_string(s.dir.join("inbox.read")).ok().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
+        let mut out = String::new();
+        for l in lines.iter().skip(read) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(l) {
+                out += &format!("Message from session {}: {}\n", v["from"].as_str().unwrap_or("?"), v["text"].as_str().unwrap_or(""));
+            }
+        }
+        fs::write(s.dir.join("inbox.read"), lines.len().to_string())?;
+        Ok(out)
+    }
+
+    pub fn escalations(&self) -> Result<Vec<serde_json::Value>> {
+        Ok(fs::read_to_string(self.dir.join("escalations.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+    }
+}
+
+fn append(p: &Path, line: &str) -> Result<()> {
+    fs::OpenOptions::new().create(true).append(true).open(p)?.write_all(line.as_bytes())?;
+    Ok(())
+}

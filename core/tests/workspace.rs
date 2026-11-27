@@ -1,0 +1,88 @@
+//! Sessions in own copies (spec §4), against a real temporary git repo.
+use rinne_core::workspace::{MergeResult, Workspace};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn repo(root: &Path) -> std::path::PathBuf {
+    let r = root.join("lantern");
+    fs::create_dir_all(&r).unwrap();
+    git(&r, &["init", "-q", "-b", "main"]);
+    fs::write(r.join("a.txt"), "one\n").unwrap();
+    fs::write(r.join("b.txt"), "two\n").unwrap();
+    git(&r, &["add", "-A"]);
+    git(&r, &["commit", "-q", "-m", "start"]);
+    r
+}
+
+#[test]
+fn sessions_get_own_copies_and_see_each_other() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    let a = ws.new_session("upload-bug", "Fix the upload").unwrap();
+    let b = ws.new_session("docs-fix", "Fix the docs").unwrap();
+    assert!(a.copy.join("a.txt").exists());
+    assert_eq!(git(&a.copy, &["branch", "--show-current"]).trim(), "rinne/upload-bug");
+    assert!(ws.new_session("upload-bug", "again").is_err(), "names are unique");
+    assert!(ws.new_session("../x", "bad").is_err());
+
+    fs::write(a.copy.join("a.txt"), "changed by a\n").unwrap();
+    fs::write(b.copy.join("a.txt"), "changed by b\n").unwrap();
+    assert_eq!(ws.changes("upload-bug").unwrap(), ["a.txt"]);
+    let o = ws.overlaps().unwrap();
+    assert_eq!(o.get("a.txt").map(|v| v.len()), Some(2));
+
+    let brief = ws.brief("upload-bug").unwrap();
+    assert!(brief.contains("docs-fix") && brief.contains("Fix the docs") && brief.contains("a.txt"));
+    assert!(!brief.contains("Fix the upload"), "a session's brief lists the others");
+}
+
+#[test]
+fn merge_back_replays_on_main_and_detects_conflicts() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let r = repo(t.path());
+    let ws = Workspace::open_or_create(&home, &r).unwrap();
+    let a = ws.new_session("one", "a").unwrap();
+    let b = ws.new_session("two", "b").unwrap();
+    fs::write(a.copy.join("a.txt"), "from one\n").unwrap();
+    fs::write(b.copy.join("a.txt"), "from two\n").unwrap();
+    assert_eq!(ws.ahead("one").unwrap(), 0);
+
+    assert!(matches!(ws.merge("one").unwrap(), MergeResult::Merged { .. }));
+    assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "from one\n");
+
+    match ws.merge("two").unwrap() {
+        MergeResult::Conflict(files) => assert_eq!(files, ["a.txt"]),
+        other => panic!("expected conflict, got {other:?}"),
+    }
+    // work is intact after the failed replay
+    assert_eq!(fs::read_to_string(b.copy.join("a.txt")).unwrap(), "from two\n");
+    assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "from one\n");
+}
+
+#[test]
+fn messages_land_in_the_peer_inbox_and_threads_escalate() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    ws.new_session("one", "a").unwrap();
+    ws.new_session("two", "b").unwrap();
+    assert!(ws.message("one", "nobody", "hi").is_err());
+    ws.message("one", "two", "I am editing a.txt").unwrap();
+    let news = ws.take_news("two").unwrap();
+    assert!(news.contains("one") && news.contains("I am editing a.txt"));
+    assert_eq!(ws.take_news("two").unwrap(), "", "read once");
+    for i in 0..5 {
+        ws.message("two", "one", &format!("reply {i}")).unwrap();
+        ws.message("one", "two", &format!("again {i}")).unwrap();
+    }
+    assert!(!ws.escalations().unwrap().is_empty(), "long threads go to the user");
+}

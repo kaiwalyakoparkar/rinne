@@ -3,3 +3,4 @@ pub mod runner;
 pub mod stats;
 pub mod vault;
 pub mod workflow;
+pub mod workspace;
