@@ -1,0 +1,38 @@
+# Rinne
+
+A macOS app that runs coding agents (Claude Code) in sessions with their own copies of your repo, holds every
+outside write for your approval, and tunes saved workflows in measured rounds. Spec: `tech-spec.md`; UI spec:
+`docs/ui-spec.md`; design canvas: https://claude.ai/artifact/PSYfZUWgKAi1e9Gn6dETZm
+
+## Build
+
+Needs: Rust (rustup), Node 22 + npm, Xcode command line tools, `hc` 0.1.22 (herdr-core) on PATH,
+`claude` (Claude Code), Python 3.10+.
+
+```sh
+cd app && npm install
+npm run tauri dev                      # builds helper bins (scripts/build-bins.sh), runs the app
+npm run tauri build -- --bundles app,dmg   # unsigned DMG in target/release/bundle/dmg/
+```
+
+## Test
+
+```sh
+cargo test --workspace                 # unit + integration; a fake `claude` plays recorded stream-json
+cd app && npm run build                # type-check + bundle the UI
+cargo test -p rinne-core --test real_claude -- --ignored --nocapture   # one real loop round (costs model calls)
+scripts/measure.sh                     # with the release app open: DMG size + memory footprint
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `engine/` | hc client (framed JSON-RPC), gate policy, `rinne-hook` (PreToolUse hook binary) |
+| `core/` | loop (runner, scorer, tuner walls, holdout), vault, workflows, workspaces/sessions, bots, drafts, `rinne-sessions` (MCP + awareness hooks) |
+| `app/src-tauri/` | Tauri commands: sessions, gate server, loops, bots, workflows, setup/connections |
+| `app/src/` | React UI: shell (title bar, rail, needs-you footer) and pages |
+| `defaults/issue-triage/` | example workflow: 60 invented issues, score code, instructions (`scripts/make-example.py`) |
+| `spike/` | feasibility scripts behind tech-spec §13 |
+
+Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is in the Keychain (service `Rinne`).

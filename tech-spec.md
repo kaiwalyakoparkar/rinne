@@ -286,5 +286,18 @@ another Claude Code session, with the user's global settings and plugins loaded,
 First real loop run (script, once): issue labelling, 40 training + 20 holdout cases, 3 runs per case, 1,440 runs.
 2 of 5 changes kept; holdout 0.70 → 0.83 (range +0.03 to +0.22). See the canvas Decisions board.
 
-Still open: overnight hold and app restart while a call is held; Tauri size and memory; Codex; a clean Mac; the
-worker cache (A19); session trace hooks; loop runs under usage limits.
+Built app checks (2026-11-27, branch `m1-shell`, release build):
+
+| Check | Result |
+|---|---|
+| Size and memory (T1) | DMG 7 MB (budget 40); own footprint 93 MB idle with the full UI (budget 150). `scripts/measure.sh` |
+| Sessions outlive the app and `kill -9` of hc (T2) | Pass, same pid |
+| Real `claude -p` loop round on the example | Pass after fix: `dontAsk` needs `--allowedTools` or the tuner cannot edit |
+| Real session: gate hook, SessionStart brief, sessions MCP message | Pass after fix: the prompt must follow `--` (`--mcp-config` is variadic) |
+| Gate with real CLI: deny honoured; app closed → deny | Pass |
+
+Notes: Claude Code asks "trust this folder?" once per new own copy (the user answers it in the session terminal).
+Session trace hooks were dropped: Save as workflow reads the CLI's own transcript instead.
+
+Still open: overnight hold and app restart while a call is held; Codex; a clean Mac; the worker cache (A19); loop
+runs under usage limits; the hand checks of the window in docs/m1-results.md.
