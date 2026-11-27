@@ -170,6 +170,8 @@ pub fn run() {
             session_write,
             session_detach,
             sessions::session_resume,
+            sessions::session_message,
+            sessions::session_pr,
             session_resize,
             session_kill,
             loops::workflow_list,

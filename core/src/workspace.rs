@@ -18,6 +18,9 @@ pub struct SessionRec {
     pub created_ms: u128,
     /// "active" | "merged" | "discarded"
     pub status: String,
+    /// Optional area of the repo this session works in, e.g. src/upload/ ("" = no track).
+    #[serde(default)]
+    pub track: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,9 +141,16 @@ impl Workspace {
         let s = self.session(name);
         fs::create_dir_all(&s.dir)?;
         git(&self.repo, &["worktree", "add", "-q", "-b", &format!("rinne/{name}"), &s.copy.to_string_lossy(), &self.base])?;
-        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into() });
+        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into(), track: String::new() });
         self.write_registry(&reg)?;
         Ok(s)
+    }
+
+    pub fn set_track(&self, name: &str, track: &str) -> Result<()> {
+        let mut reg = self.registry()?;
+        let s = reg.sessions.iter_mut().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("no session {name}"))?;
+        s.track = track.trim().into();
+        self.write_registry(&reg)
     }
 
     fn set_status(&self, name: &str, status: &str) -> Result<()> {
@@ -230,12 +240,17 @@ impl Workspace {
 
     /// SessionStart brief (A7): who else is here, what they work on, what they changed.
     pub fn brief(&self, name: &str) -> Result<String> {
-        let others: Vec<SessionRec> = self.active()?.into_iter().filter(|s| s.name != name).collect();
+        let all = self.active()?;
+        let others: Vec<SessionRec> = all.iter().filter(|s| s.name != name).cloned().collect();
+        let track = all.iter().find(|s| s.name == name).map(|s| s.track.clone()).unwrap_or_default();
         let mut s = format!(
             "Rinne: you are session '{name}' in {}, working in your own copy on branch rinne/{name}. Writes inside your copy \
              need no approval; anything else waits for the user in Rinne.\n",
             self.repo.display()
         );
+        if !track.is_empty() {
+            s += &format!("Your track: {track} — keep your changes inside it where you can.\n");
+        }
         if others.is_empty() {
             s += "No other sessions are working in this repo right now.\n";
         } else {
@@ -250,7 +265,7 @@ impl Workspace {
     }
 
     pub fn message(&self, from: &str, to: &str, text: &str) -> Result<()> {
-        if !self.active()?.iter().any(|s| s.name == to) {
+        if !self.active()?.iter().any(|s| s.name == to) || (from != "you" && valid_name(from).is_err()) {
             bail!("No active session named {to}.");
         }
         let line = serde_json::json!({"from": from, "to": to, "text": text, "at_ms": now_ms()}).to_string() + "\n";

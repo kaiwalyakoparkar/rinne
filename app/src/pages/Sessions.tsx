@@ -6,7 +6,7 @@ import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
 import { SaveWorkflow } from "./SaveWorkflow";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -36,6 +36,8 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
   const [confirming, setConfirming] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
+  const [newTrack, setNewTrack] = useState("");
+  const [msg, setMsg] = useState<Record<string, string>>({});
 
   const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => cur ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
@@ -111,10 +113,13 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
 
           {tab === "overview" && (
             <div className="main">
-              <section className="card card--list">
-                <div className="li"><h2>Sessions</h2><span className="small">Each in its own copy, on branch rinne/&lt;name&gt;</span></div>
-                {ws.sessions.length === 0 && <div className="li small">No sessions yet</div>}
-                {ws.sessions.map((s) => (
+              <span className="eyebrow">Tracks</span>
+              {ws.sessions.length === 0 && <section className="card card--list"><div className="li small">No sessions yet</div></section>}
+              {[...new Set(ws.sessions.map((s) => s.track))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b))).map((track) => (
+              <section key={track || "-"} className="card card--list">
+                <div className="li"><h2>{track ? <span className="mono" style={{ fontSize: 14, color: "var(--ink)" }}>{track}</span> : "Other sessions"}</h2><span className="small">{track ? "Sessions working in this part of the repo" : "Sessions not in a track"}</span>
+                  <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => { setNewTrack(track); setDialog(true); }}>+ Session</button></div>
+                {ws.sessions.filter((s) => s.track === track).map((s) => (
                   <a key={s.name} className="li" onClick={() => openPane(s.terminal)} style={{ textDecoration: "none", color: "var(--ink)" }}>
                     <span className="mono" style={{ color: "var(--ink)", fontSize: 13, minWidth: 140 }}>{s.name}</span>
                     <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.task || "—"}</span>
@@ -124,6 +129,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                   </a>
                 ))}
               </section>
+              ))}
             </div>
           )}
 
@@ -156,6 +162,14 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                         ? <div style={{ flex: 1, minHeight: 240, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
                         : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s?.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>Its own copy and branch are kept.</p>
                             {s && s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws.slug, name: s.name }).then(refresh).catch((e) => onError(String(e)))}>Resume</button>}</div>}
+                      {s && s.state === "live" && (
+                        <form className="row" style={{ padding: 8, borderTop: "1px solid var(--line)" }} onSubmit={async (e) => { e.preventDefault(); const t = (msg[s.name] ?? "").trim(); if (!t) return;
+                          const m = t.match(/^@([a-z0-9-]+)\s+(.*)$/s);
+                          try { if (m) await invoke("session_message", { slug: ws.slug, to: m[1], text: `From ${s.name} (sent by you): ${m[2]}` }); else await invoke("session_write", { id: term, data: t + "\r" }); setMsg({ ...msg, [s.name]: "" }); } catch (err) { onError(String(err)); } }}>
+                          <input className="input" style={{ flex: 1 }} aria-label={`Message ${s.name}`} placeholder={`Message ${s.name} or @mention a session`} value={msg[s.name] ?? ""} onChange={(e) => setMsg({ ...msg, [s.name]: e.target.value })} />
+                          <button className="btn btn--secondary btn--sm">Send</button>
+                        </form>
+                      )}
                     </div>
                   );
                 })}
@@ -168,7 +182,9 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
               {Object.entries(ws.overlaps).map(([f, ss]) => (
                 <div key={f} role="alert" className="card card--pad card--attn" style={{ gap: 8 }}>
                   <b><span className="mono" style={{ color: "var(--ink)", fontSize: 13 }}>{f}</span> is changed by {ss.join(" and ")}.</b>
-                  <span className="small">Whoever merges second is replayed on {ws.base} first, and may hit a conflict. Ask them to coordinate in their sessions.</span>
+                  <span className="small">Whoever merges second is replayed on {ws.base} first, and may hit a conflict.</span>
+                  {note === `sent:${f}` ? <span className="small" style={{ color: "var(--ok)" }}>Sent to both sessions.</span> :
+                    <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={async () => { try { for (const s of ss) await invoke("session_message", { slug: ws.slug, to: s, text: `${ss.filter((x) => x !== s).join(" and ")} also changed ${f}. Agree with them (message_session) who edits it, before you change it further.` }); setNote(`sent:${f}`); } catch (e) { onError(String(e)); } }}>Ask them to coordinate</button>}
                 </div>
               ))}
               <section className="card card--list">
@@ -218,6 +234,12 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
               </section>
               {merging && <div className="card card--pad" style={{ gap: 8 }}><b>Files {merging} changed</b><div className="trace">{(ws.sessions.find((x) => x.name === merging)?.changes ?? []).join("\n") || "(committed changes only)"}</div><span className="small">Merging commits everything in its own copy, replays it on {ws.base} and fast-forwards. Stop the session first if it is still working.</span></div>}
               {confirming && <p role="alert" className="small" style={{ color: "var(--danger)" }}>Discarding {confirming} deletes its own copy and branch rinne/{confirming}, with any work not merged into {ws.base}. This can’t be undone.</p>}
+              <section className="card card--pad">
+                <div className="row"><h2>Open a pull request instead</h2><span className="small">Pushes the session’s branch and opens a PR with the GitHub CLI. Nothing is pushed until you click.</span></div>
+                <div className="row" style={{ flexWrap: "wrap" }}>{ws.sessions.filter((s) => s.status === "active" && (s.ahead > 0 || s.changes.length > 0)).map((s) => (
+                  <button key={s.name} className="btn btn--secondary btn--sm" onClick={async () => { try { setNote(`Opening a pull request for ${s.name}…`); setNote(`Pull request: ${await invoke<string>("session_pr", { slug: ws.slug, name: s.name })}`); } catch (e) { setNote(""); onError(String(e)); } }}>Open pull request for {s.name}</button>
+                ))}{!ws.sessions.some((s) => s.status === "active" && (s.ahead > 0 || s.changes.length > 0)) && <span className="small">No session has changes yet.</span>}</div>
+              </section>
               <p className="small">Merging commits the session’s work, replays it on {ws.base} and fast-forwards. It never forces; a conflict leaves everything as it was.</p>
             </div>
           )}
@@ -225,20 +247,21 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
       )}
 
       {saving && ws && <SaveWorkflow slug={ws.slug} session={saving} onClose={() => setSaving(null)} onError={onError} />}
-      {dialog && ws && <NewSession ws={ws} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); openPane(t); }} onError={onError} />}
+      {dialog && ws && <NewSession ws={ws} track={newTrack} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); openPane(t); }} onError={onError} />}
     </div>
   );
 }
 
-function NewSession({ ws, onClose, onStarted, onError }: { ws: WsInfo; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
+function NewSession({ ws, track: initialTrack, onClose, onStarted, onError }: { ws: WsInfo; track: string; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
   const [name, setName] = useState("");
+  const [track, setTrack] = useState(initialTrack);
   const [task, setTask] = useState("");
   const [busy, setBusy] = useState(false);
   const peers = ws.sessions.filter((s) => s.status === "active").map((s) => s.name);
   const valid = /^[a-z0-9][a-z0-9-]{0,39}$/.test(name);
   async function start() {
     setBusy(true);
-    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
+    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task, track })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
   }
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="ns-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.metaKey && e.key === "Enter" && valid && task.trim()) start(); }}
@@ -247,6 +270,8 @@ function NewSession({ ws, onClose, onStarted, onError }: { ws: WsInfo; onClose: 
         <div className="row"><h2 id="ns-h">New session in {ws.slug}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         <label className="field">Name<input className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
           {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>Lowercase letters, digits and dashes.</span>}</label>
+        <label className="field">Track (optional)<input className="input mono" value={track} onChange={(e) => setTrack(e.target.value)} placeholder="src/upload/" list="tracks" />
+          <datalist id="tracks">{[...new Set(ws.sessions.map((s) => s.track).filter(Boolean))].map((t) => <option key={t} value={t} />)}</datalist></label>
         <label className="field">Agent<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>
         <label className="field">What should it work on?<textarea className="textarea" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Fix #451: crash when the cache folder is missing" /></label>
         <span className="small">{peers.length ? <>Sees {peers.length} other session{peers.length > 1 ? "s" : ""}: <span className="mono">{peers.join(" · ")}</span>. Can message them by name. Threads past 5 replies go to your Inbox.</> : "No other active sessions."}</span>

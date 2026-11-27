@@ -104,3 +104,16 @@ fn rinne_git_in_a_copy_never_runs_repo_configured_code() {
     ws.ahead("one").unwrap();
     assert!(!marker.exists(), "fsmonitor configured in the repo must not run");
 }
+
+#[test]
+fn tracks_scope_sessions_and_the_user_can_message_them() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    ws.new_session("one", "a").unwrap();
+    ws.set_track("one", "src/upload/").unwrap();
+    assert_eq!(ws.registry().unwrap().sessions[0].track, "src/upload/");
+    assert!(ws.brief("one").unwrap().contains("src/upload/"));
+    ws.message("you", "one", "Coordinate with two before editing a.txt").unwrap();
+    assert!(ws.take_news("one").unwrap().contains("Message from session you"));
+}

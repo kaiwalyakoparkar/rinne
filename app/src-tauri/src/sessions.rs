@@ -92,6 +92,7 @@ pub struct SessInfo {
     changes: Vec<String>,
     ahead: usize,
     copy: String,
+    track: String,
 }
 
 #[derive(Serialize)]
@@ -132,6 +133,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                     changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
                     ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
                     copy: ws.session(&s.name).copy.to_string_lossy().into_owned(),
+                    track: s.track.clone(),
                     terminal: term,
                 }
             }).collect();
@@ -154,10 +156,13 @@ pub fn workspace_add(repo: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn session_new(slug: String, name: String, task: String, st: State<'_, AppState>) -> Result<String, String> {
+pub async fn session_new(slug: String, name: String, task: String, track: Option<String>, st: State<'_, AppState>) -> Result<String, String> {
     valid_name(&name).map_err(|e| e.to_string())?;
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     let s = ws.new_session(&name, &task).map_err(|e| format!("{e:#}"))?;
+    if let Some(t) = track.filter(|t| !t.trim().is_empty()) {
+        ws.set_track(&name, &t).map_err(|e| format!("{e:#}"))?;
+    }
     let term = terminal_name(&slug, &name);
     let env = HashMap::from([
         ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
@@ -213,6 +218,37 @@ pub async fn session_resume(slug: String, name: String, st: State<'_, AppState>)
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
     start_claude(&st, &term, &s.dir, &s.copy, env, labels, &["--continue".to_string()], None).await?;
     Ok(term)
+}
+
+/// A message from you to a session; it reads it on its next turn.
+#[tauri::command(async)]
+pub fn session_message(slug: String, to: String, text: String) -> Result<(), String> {
+    Workspace::open(&home(), &slug).and_then(|ws| ws.message("you", &to, &text)).map_err(|e| format!("{e:#}"))
+}
+
+/// Push the session's branch and open a pull request with the GitHub CLI. Only ever runs on your click.
+#[tauri::command(async)]
+pub fn session_pr(slug: String, name: String) -> Result<String, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    let copy = ws.session(&name).copy;
+    let path = crate::loops::login_path().unwrap_or_default();
+    let run = |prog: &str, args: &[&str]| -> Result<String, String> {
+        let o = std::process::Command::new(prog).args(args).current_dir(&copy).env("PATH", &path).output().map_err(|e| format!("{prog}: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("{prog} {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&o.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let gh = crate::loops::which("gh").ok_or("The GitHub CLI (gh) is not installed. Install it and run `gh auth login`.")?;
+    let git = |a: &[&str]| { let mut v = vec!["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]; v.extend_from_slice(a); run("git", &v) };
+    if !git(&["status", "--porcelain"])?.is_empty() {
+        git(&["add", "-A"])?;
+        git(&["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
+    }
+    git(&["push", "-u", "origin", &format!("rinne/{name}")])?;
+    let task = ws.registry().ok().and_then(|r| r.sessions.into_iter().find(|s| s.name == name)).map(|s| s.task).unwrap_or_default();
+    let title = if task.is_empty() { format!("Work from session {name}") } else { task.lines().next().unwrap_or("").chars().take(70).collect() };
+    run(&gh.to_string_lossy(), &["pr", "create", "--head", &format!("rinne/{name}"), "--base", &ws.base, "--title", &title, "--body", &format!("Opened from Rinne session `{name}`.")])
 }
 
 /// Ends the session and removes its own copy and branch. The UI confirms first: unmerged work is lost.
