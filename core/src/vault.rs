@@ -8,15 +8,16 @@ use anyhow::{anyhow, Result};
 
 pub type VaultKey = [u8; 32];
 
+/// Keys and nonces come from the OS random source (not fastrand, which is not cryptographic).
 pub fn new_key() -> VaultKey {
     let mut k = [0u8; 32];
-    k.iter_mut().for_each(|b| *b = fastrand::u8(..));
+    getrandom::fill(&mut k).expect("OS random source");
     k
 }
 
 pub fn seal(key: &VaultKey, plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 12];
-    nonce.iter_mut().for_each(|b| *b = fastrand::u8(..));
+    getrandom::fill(&mut nonce).map_err(|e| anyhow!("vault: no randomness: {e}"))?;
     let c = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key));
     let mut out = nonce.to_vec();
     out.extend(c.encrypt(&Nonce::from(nonce), plain).map_err(|_| anyhow!("vault: seal failed"))?);

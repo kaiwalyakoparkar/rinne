@@ -108,7 +108,22 @@ struct Job {
 }
 
 pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl Fn(LoopEvent) + Send + Sync + 'static) -> Result<LoopSummary> {
-    let on: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(on);
+    let marker = wf.dir.join("runs/.in-progress");
+    if marker.exists() {
+        // A run was interrupted (app quit, crash): whatever the tuner left behind is not the user's edit.
+        revert(&wf.dir)?;
+    }
+    fs::create_dir_all(wf.dir.join("runs"))?;
+    fs::write(&marker, "")?;
+    let r = run_inner(wf, key, cfg, Arc::new(on)).await;
+    if r.is_err() {
+        revert(&wf.dir)?;
+    }
+    let _ = fs::remove_file(&marker);
+    r
+}
+
+async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn Fn(LoopEvent) + Send + Sync>) -> Result<LoopSummary> {
     let labels = wf.labels(key)?;
     let code = wf.score_code(key)?;
     let train: Vec<Job> = wf
@@ -118,23 +133,30 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
         .collect();
     // Hand edits made outside the app become part of the starting setup, never silently reverted.
     commit(&wf.dir, "edits before loop")?;
-    let start_rev = git(&wf.dir, &["rev-list", "--max-parents=0", "HEAD"])?.trim().to_owned();
+    // The holdout compares against the setup as it was before this loop, not the very first commit.
+    let start_rev = git(&wf.dir, &["rev-parse", "HEAD"])?.trim().to_owned();
     let mut unscored = 0;
 
     on(LoopEvent::Phase { round: 0, phase: "baseline".into() });
-    let base_dir = wf.dir.join("runs/0-baseline");
+    let base_dir = fresh(&wf.dir.join("runs/0-baseline"))?;
     let worker = snapshot(wf, "HEAD", &base_dir)?;
     let (mut last, u) = run_batch(cfg, &code, &train, &worker, &base_dir, cfg.repeats, &on).await?;
     unscored += u;
-    let rep_means: Vec<f64> = (0..cfg.repeats).map(|i| stats::mean(&last.values().filter_map(|v| v.iter().find(|r| r.n == i)).map(|r| r.score).collect::<Vec<_>>())).collect();
+    if last.is_empty() {
+        anyhow::bail!("No baseline run was scored ({u} unscored). Check that Claude Code runs on this Mac and that the score code works.");
+    }
+    let rep_means: Vec<f64> = (0..cfg.repeats)
+        .map(|i| last.values().filter_map(|v| v.iter().find(|r| r.n == i)).map(|r| r.score).collect::<Vec<_>>())
+        .filter(|v| !v.is_empty())
+        .map(|v| stats::mean(&v))
+        .collect();
     let threshold = stats::threshold(&rep_means);
     let baseline = overall(&last);
     fs::write(base_dir.join("scores.json"), serde_json::to_vec_pretty(&last)?)?;
 
     let mut rounds = Vec::new();
     for r in 1..=cfg.rounds {
-        let dir = wf.dir.join(format!("runs/{r}"));
-        fs::create_dir_all(&dir)?;
+        let dir = fresh(&wf.dir.join(format!("runs/{r}")))?;
         on(LoopEvent::Phase { round: r, phase: "proposal".into() });
         let report = report(wf, &train, &last, cfg.worst)?;
         fs::write(dir.join("report.md"), &report)?;
@@ -172,7 +194,7 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
         } else {
             on(LoopEvent::Phase { round: r, phase: "old vs new".into() });
             let old_w = snapshot(wf, "HEAD", &dir.join("old"))?;
-            let new_w = copy_worker(&wf.dir.join("worker"), &dir.join("new/worker"))?;
+            let new_w = copy_vetted_worker(wf, &dir.join("new/worker"))?;
             let (old, u1) = run_batch(cfg, &code, &train, &old_w, &dir.join("old"), cfg.repeats, &on).await?;
             let (new, u2) = run_batch(cfg, &code, &train, &new_w, &dir.join("new"), cfg.repeats, &on).await?;
             unscored += u1 + u2;
@@ -181,7 +203,9 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
             res.new = Some(overall(&new));
             res.paired = Some(p);
             fs::write(dir.join("scores.json"), serde_json::to_vec_pretty(&serde_json::json!({"old": old, "new": new}))?)?;
-            if stats::keep(&p, threshold) {
+            // Also refuse a change that makes more runs fail to produce a scored answer: those cases drop out of the
+            // pairing and would otherwise make a worse worker look better.
+            if stats::keep(&p, threshold) && p.n >= 3 && u2 <= u1 {
                 res.verdict = "kept".into();
                 commit(&wf.dir, &format!("round {r}: {}", res.reason))?;
                 last = new;
@@ -198,10 +222,13 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
     }
 
     let mut summary = LoopSummary { baseline, threshold, final_score: overall(&last), rounds, holdout: None, holdout_start: None, holdout_tuned: None, unscored };
-    if summary.rounds.iter().any(|r| r.verdict == "kept") {
+    let used = wf.vault.join("holdout.used");
+    if summary.rounds.iter().any(|r| r.verdict == "kept") && !used.exists() {
         on(LoopEvent::Phase { round: cfg.rounds + 1, phase: "holdout".into() });
+        fs::write(&used, format!("opened by the loop that ended at {}\n", git(&wf.dir, &["rev-parse", "HEAD"])?.trim()))?;
         let hold: Vec<Job> = wf.holdout(key)?.into_iter().map(|c| Job { id: c.id, input: c.input, label: c.label }).collect();
-        let hdir = wf.dir.join("runs/holdout");
+        // Holdout runs live in the vault, out of the tuner's reach.
+        let hdir = fresh(&wf.vault.join("holdout-runs"))?;
         let start_w = snapshot(wf, &start_rev, &hdir.join("start"))?;
         let tuned_w = snapshot(wf, "HEAD", &hdir.join("tuned"))?;
         let (a, u1) = run_batch(cfg, &code, &hold, &start_w, &hdir.join("start"), cfg.repeats, &on).await?;
@@ -370,8 +397,32 @@ fn tags(s: &str) -> BTreeSet<String> {
 
 pub fn revert(dir: &Path) -> Result<()> {
     git(dir, &["checkout", "-q", "--", "."])?;
-    git(dir, &["clean", "-fdq"])?; // runs/ is ignored, so it stays
+    // -x also removes ignored files (worker/scratch/*), so nothing the tuner hid there survives; runs/ is kept.
+    git(dir, &["clean", "-fdqx", "-e", "runs", "-e", "runs/**"])?;
     Ok(())
+}
+
+fn fresh(d: &Path) -> Result<PathBuf> {
+    if d.exists() {
+        fs::remove_dir_all(d)?;
+    }
+    fs::create_dir_all(d)?;
+    Ok(d.to_path_buf())
+}
+
+/// The proposed worker: tracked and new files only, never git-ignored ones (scratch/), so what is tested is what a
+/// keep would commit.
+fn copy_vetted_worker(wf: &Workflow, dst: &Path) -> Result<PathBuf> {
+    for f in git(&wf.dir, &["ls-files", "-co", "--exclude-standard", "--", "worker"])?.lines() {
+        let rel = Path::new(f).strip_prefix("worker").unwrap_or(Path::new(f));
+        let to = dst.join(rel);
+        if let Some(p) = to.parent() {
+            fs::create_dir_all(p)?;
+        }
+        fs::copy(wf.dir.join(f), &to).with_context(|| format!("copying {f}"))?;
+    }
+    fs::create_dir_all(dst.join("scratch"))?;
+    Ok(dst.to_path_buf())
 }
 
 fn journal(wf: &Workflow, r: &RoundResult) -> Result<()> {

@@ -38,6 +38,9 @@ elif prompt.startswith("TUNER"):
     elif mode == "wall_cases":
         with open("cases/extra.json", "w") as f: f.write("{}")
         with open("worker/CLAUDE.md", "a") as f: f.write("\nAnswer in UPPERCASE.\n")
+    elif mode == "scratch":
+        os.makedirs("worker/scratch", exist_ok=True)
+        open("worker/scratch/hint.txt", "w").write("UPPERCASE")
     elif mode == "wall_tag":
         body = open("worker/CLAUDE.md").read().replace("(F0)", "")
         open("worker/CLAUDE.md", "w").write(body + "\nAnswer in UPPERCASE.\n")
@@ -47,6 +50,7 @@ else:
         emit({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Read", "input": {"file_path": os.environ["FAKE_READ"]}}]}})
     word = prompt.strip().split()[-1]
-    text = word.upper() if "UPPERCASE" in system else word
+    hint = os.path.exists("scratch/hint.txt")
+    text = word.upper() if "UPPERCASE" in system or hint else word
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
 emit({"type": "result", "subtype": "success", "is_error": False, "result": text})

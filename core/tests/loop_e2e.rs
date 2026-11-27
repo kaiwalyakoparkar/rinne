@@ -95,8 +95,8 @@ async fn run_that_reaches_the_vault_is_unscored_not_zero() {
         worker_env: vec![("FAKE_READ".into(), wf.vault.join("labels.enc").display().to_string())],
         ..cfg()
     };
-    let s = run_loop(&wf, &key, &c, |_| {}).await.unwrap();
-    assert_eq!(s.unscored, 12, "6 cases × 2 repeats all reached out");
+    let e = run_loop(&wf, &key, &c, |_| {}).await.unwrap_err();
+    assert!(format!("{e:#}").contains("12 unscored"), "6 cases × 2 repeats all reached out: {e:#}");
 }
 
 #[tokio::test]
@@ -108,4 +108,46 @@ async fn inputs_that_start_with_a_dash_are_still_prompts() {
     let s = run_loop(&wf, &key, &LoopConfig { rounds: 0, ..cfg() }, |_| {}).await.unwrap();
     assert_eq!(s.unscored, 0);
     assert!(s.baseline > 0.99);
+}
+
+#[tokio::test]
+async fn holdout_is_used_once_and_kept_out_of_the_workflow_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (wf, key) = setup(dir.path());
+    let c = LoopConfig { rounds: 1, tuner_env: vec![("FAKE_TUNER".into(), "good".into())], ..cfg() };
+    let s1 = run_loop(&wf, &key, &c, |_| {}).await.unwrap();
+    assert!(s1.holdout.is_some());
+    assert!(!wf.dir.join("runs/holdout").exists(), "holdout traces never land where the tuner can read");
+    let s2 = run_loop(&wf, &key, &c, |_| {}).await.unwrap();
+    assert!(s2.holdout.is_none(), "the holdout opens once");
+}
+
+#[tokio::test]
+async fn scratch_files_cannot_smuggle_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (wf, key) = setup(dir.path());
+    let c = LoopConfig { rounds: 1, tuner_env: vec![("FAKE_TUNER".into(), "scratch".into())], ..cfg() };
+    let s = run_loop(&wf, &key, &c, |_| {}).await.unwrap();
+    assert_eq!(s.rounds[0].verdict, "no proposal");
+    assert!(!wf.dir.join("worker/scratch/hint.txt").exists());
+}
+
+#[tokio::test]
+async fn leftovers_of_an_interrupted_round_are_reverted_not_committed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (wf, key) = setup(dir.path());
+    std::fs::write(wf.dir.join("runs/.in-progress"), "").unwrap();
+    std::fs::write(wf.dir.join("worker/CLAUDE.md"), "Answer in UPPERCASE.\n").unwrap();
+    let s = run_loop(&wf, &key, &LoopConfig { rounds: 0, ..cfg() }, |_| {}).await.unwrap();
+    assert_eq!(s.baseline, 0.0, "the half-done tuner change was dropped");
+    assert!(!wf.dir.join("runs/.in-progress").exists());
+}
+
+#[tokio::test]
+async fn a_baseline_with_no_scored_runs_stops_the_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let (wf, key) = setup(dir.path());
+    let c = LoopConfig { claude: "/nonexistent/claude".into(), ..cfg() };
+    let e = run_loop(&wf, &key, &c, |_| {}).await.unwrap_err();
+    assert!(format!("{e:#}").contains("No baseline run was scored"), "{e:#}");
 }
