@@ -24,7 +24,7 @@ hc server 2.6 MB, `hc connect` 2.2 MB. One Claude Code session adds the `claude`
 | 3 | Session survives `kill -9` of the hc server | **pass** (engine level) | Same pid after the kill. UI "Connection lost" → Reconnect: **not yet checked by hand.** |
 | 4 | Flood (`yes`) keeps flowing, window responsive | **engine pass**, UI not yet checked | Contract test streams 1 MB past hc's 256 KiB window; fails without CREDIT. |
 | 5 | Missing `hc` shows a readable error | unit-level only | Message: "Rinne's terminal engine is missing: <path>". Not yet seen in the window. |
-| — | New session, typing in the window | **pass** (built-app self-test below); resize and Ctrl+C by hand still open | |
+| — | New session, typing in the window | **pass** (built-app self-test below: typing, window resize → terminal resize, Ctrl+C) | |
 
 ## Verdict
 
