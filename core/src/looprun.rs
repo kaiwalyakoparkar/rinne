@@ -112,6 +112,8 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
         .into_iter()
         .filter_map(|c| labels.get(&c.id).map(|l| Job { id: c.id, input: c.input, label: l.clone() }))
         .collect();
+    // Hand edits made outside the app become part of the starting setup, never silently reverted.
+    commit(&wf.dir, "edits before loop")?;
     let start_rev = git(&wf.dir, &["rev-list", "--max-parents=0", "HEAD"])?.trim().to_owned();
     let mut unscored = 0;
 

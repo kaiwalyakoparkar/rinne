@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
+mod loops;
+
 const HC_SESSION: &str = "rinne";
 
 struct AppState {
@@ -168,6 +170,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().resource_dir()?;
+            app.manage(loops::Loops::default());
             app.manage(AppState {
                 hc_bin: hc_bin(&dir),
                 hc: tokio::sync::Mutex::new(None),
@@ -181,7 +184,13 @@ pub fn run() {
             session_attach,
             session_write,
             session_resize,
-            session_kill
+            session_kill,
+            loops::workflow_list,
+            loops::workflow_create,
+            loops::workflow_read,
+            loops::workflow_save,
+            loops::loop_start,
+            loops::loop_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
