@@ -11,6 +11,7 @@ mod bots;
 mod gate;
 mod loops;
 mod sessions;
+mod setup;
 mod workflows;
 
 const HC_SESSION: &str = "rinne";
@@ -171,6 +172,14 @@ pub fn run() {
             bots::bot_start,
             bots::bot_stop,
             bots::bot_delete,
+            setup::env_check,
+            setup::settings_get,
+            setup::settings_set,
+            setup::example_add,
+            setup::connections_list,
+            setup::connections_save,
+            setup::connections_remove,
+            setup::quick_task,
             gate::gate_list,
             gate::gate_decide
         ])

@@ -1,0 +1,226 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { api, err, fmt, WorkflowInfo } from "../api";
+import { useNav } from "../shell/nav";
+import { icons } from "../shell/Shell";
+import { describe, usePending } from "./Inbox";
+
+type EnvCheck = { claude_found: boolean; claude_version: string | null; claude_signed_in: boolean; python_found: boolean; python_version: string | null; python_ok: boolean };
+type Server = { name: string; target: string; enabled: boolean; token_env: string; has_token: boolean };
+
+const Tile = ({ ch }: { ch: string }) => <span aria-hidden="true" style={{ flex: "none", width: 32, height: 32, borderRadius: 10, background: "var(--surface-3)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>{ch}</span>;
+const Ok = ({ yes, ok, no }: { yes: boolean; ok: string; no: string }) => <span className={`chip ${yes ? "chip--ok" : "chip--warn"}`}>{yes ? ok : no}</span>;
+
+function useEnv() {
+  const [env, setEnv] = useState<EnvCheck | null>(null);
+  const check = () => invoke<EnvCheck>("env_check").then(setEnv);
+  useEffect(() => { check(); }, []);
+  return [env, check] as const;
+}
+
+function AgentRows({ env, onRecheck }: { env: EnvCheck | null; onRecheck: () => void }) {
+  return (
+    <div className="card card--list">
+      <div className="li"><Tile ch="C" /><span style={{ flex: 1 }}><b>Claude Code</b><br /><span className="small">{!env ? "Checking…" : env.claude_found ? `Found on this Mac${env.claude_version ? ` · ${env.claude_version}` : ""}. Uses your own sign-in.` : "Not found. Install Claude Code, then check again."}</span></span>
+        {env && <Ok yes={env.claude_found && env.claude_signed_in} ok="Signed in" no={env.claude_found ? "Not signed in" : "Not found"} />}</div>
+      {env?.claude_found && !env.claude_signed_in && <div className="li small">Run <span className="mono">claude</span> in a terminal and sign in, then <a onClick={onRecheck}>check again</a>.</div>}
+      <div className="li"><Tile ch="X" /><span style={{ flex: 1 }}><b>Codex</b><br /><span className="small">Coming in a later version</span></span><span className="chip chip--neutral">Planned</span></div>
+      <div className="li"><Tile ch="Py" /><span style={{ flex: 1 }}><b>Python 3.10+</b><br /><span className="small">Runs score code for the loop.{env?.python_version ? ` Found ${env.python_version}.` : ""}</span></span>
+        {env && <Ok yes={env.python_ok} ok="Ready" no={env.python_found ? "Too old" : "Not found"} />}</div>
+    </div>
+  );
+}
+
+/** O1–O5 · Onboarding */
+export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (m: string) => void }) {
+  const go = useNav();
+  const [step, setStep] = useState(0);
+  const [env, recheck] = useEnv();
+  const [example, setExample] = useState(false);
+  const [servers, setServers] = useState(0);
+  useEffect(() => { invoke<Server[]>("connections_list").then((s) => setServers(s.length)).catch(() => {}); }, [step]);
+  async function addExample() {
+    try { await invoke("example_add"); setExample(true); } catch (e) { const m = String(e); if (m.includes("already exists")) setExample(true); else onError(m); }
+  }
+  async function finish(to: () => void) { await invoke("settings_set", { key: "onboarded", value: true }).catch(() => {}); onDone(); to(); }
+  const labels = ["Your AI", "Tools", "Example", "Done"];
+  if (step === 0) {
+    return (
+      <div className="main--centered"><div style={{ alignItems: "center", textAlign: "center", paddingTop: 80 }}>
+        <h1 style={{ fontSize: 40, lineHeight: 1.1, maxWidth: 640 }}>Turn good chats into workflows</h1>
+        <p className="sub" style={{ maxWidth: 520 }}>Run your coding agent in sessions. Save the chats that work, then make them better in measured rounds.</p>
+        <button className="btn btn--primary" onClick={() => setStep(1)}>Get started</button>
+        <span className="small">Takes about 2 minutes</span>
+      </div></div>
+    );
+  }
+  const next = step === 2 && servers === 0 ? ["Skip for now", "Add tools later in Connections"] : step === 3 && !example ? ["Skip for now", "Add it later from Harness"] : [step === 3 ? "Finish" : "Continue", ""];
+  return (
+    <div className="main--centered"><div>
+      <ol aria-label="Setup steps" className="row" style={{ listStyle: "none", padding: 0, margin: 0, gap: 16 }}>
+        {labels.map((l, i) => {
+          const n = i + 1, cur = n === step, done = n < step;
+          return <li key={l} aria-current={cur ? "step" : undefined} className="row" style={{ gap: 8, fontWeight: cur ? 600 : 500, color: cur || done ? "var(--ink)" : "var(--ink-4)" }}>
+            <span style={{ width: 22, height: 22, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: cur ? "var(--btn-bg)" : done ? "var(--ok-bg)" : "transparent", color: cur ? "var(--btn-fg)" : done ? "var(--ok)" : "var(--ink-4)", border: cur || done ? 0 : "1.5px solid var(--line-strong)" }}>{done ? "✓" : n}</span>{l}</li>;
+        })}
+      </ol>
+      {step === 1 && <><header className="titles stack" style={{ gap: 8 }}><h1>Connect your AI</h1><p className="sub">Rinne uses the agent already signed in on this Mac. We never see your token.</p></header><AgentRows env={env} onRecheck={recheck} /></>}
+      {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>Add tools</h1><p className="sub">Let the agent read and act beyond the chat. Every outside write waits for your approval.</p></header><ServerList onError={onError} onChange={setServers} /></>}
+      {step === 3 && (
+        <>
+          <header className="titles stack" style={{ gap: 8 }}><h1>Try the example workflow</h1><p className="sub">It runs on invented issues for a sample repository. Nothing gets posted.</p></header>
+          <div className="card card--pad">
+            <div className="row"><b style={{ fontSize: 16 }}>Issue triage</b><span className="mono">example/lantern</span>{example ? <span className="chip chip--ok" style={{ marginLeft: "auto" }}>Added</span> : <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={addExample}>Add example</button>}</div>
+            <p className="small">Suggests labels for a new issue.</p>
+            {example && <div className="stack small"><span className="mono">~/Rinne/workflows/issue-triage/</span><span>workflow.md · the steps, in plain words</span><span>Worker folder · instructions for the agent</span><span>60 sample issues · 40 to train on, 20 kept back as the holdout</span><span>Labels for each issue · sealed in the encrypted score vault</span></div>}
+          </div>
+        </>
+      )}
+      {step === 4 && (
+        <section className="empty card" style={{ padding: 48 }}>
+          <h1 style={{ color: "var(--ink)" }}>You’re all set</h1>
+          <p>{servers} tool server{servers === 1 ? "" : "s"} connected · {example ? "Issue triage added" : "No example yet"}</p>
+          <div className="row">
+            <button className="btn btn--primary" onClick={() => finish(() => go(example ? { page: "workflow", name: "issue-triage" } : { page: "home" }))}>{example ? "Tune the example" : "Open Rinne"}</button>
+            <button className="btn btn--secondary" onClick={() => finish(() => go({ page: "newbot" }))}>Create a bot</button>
+          </div>
+        </section>
+      )}
+      {step < 4 && (
+        <div className="row">
+          <button className="btn btn--ghost" onClick={() => setStep(step - 1)}>Back</button>
+          <span className="small" style={{ marginLeft: "auto" }}>{next[1]}</span>
+          <button className={`btn ${next[0] === "Skip for now" ? "btn--secondary" : "btn--primary"}`} onClick={() => setStep(step + 1)}>{next[0]}</button>
+        </div>
+      )}
+    </div></div>
+  );
+}
+
+function ServerList({ onError, onChange }: { onError: (m: string) => void; onChange?: (n: number) => void }) {
+  const [list, setList] = useState<Server[]>([]);
+  const [f, setF] = useState({ name: "", target: "", token_env: "", token: "" });
+  const load = () => invoke<Server[]>("connections_list").then((l) => { setList(l); onChange?.(l.length); });
+  useEffect(() => { load(); }, []);
+  const save = async (s: Server, token?: string) => { try { await invoke("connections_save", { server: s, token }); await load(); } catch (e) { onError(String(e)); } };
+  return (
+    <div className="card card--list">
+      {list.length === 0 && <div className="li small">No tool servers yet. Rinne’s own sessions server is always on.</div>}
+      {list.map((s) => (
+        <div key={s.name} className="li">
+          <Tile ch={s.name[0]?.toUpperCase() ?? "+"} />
+          <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><br /><span className="mono">{s.target}</span>{s.token_env && <span className="small"> · token {s.has_token ? "in Keychain" : "missing"} as {s.token_env}</span>}</span>
+          <button className="btn btn--ghost btn--sm" onClick={() => invoke("connections_remove", { name: s.name }).then(load).catch((e) => onError(String(e)))}>Remove</button>
+          <button role="switch" aria-checked={s.enabled} aria-label={s.name} onClick={() => save({ ...s, enabled: !s.enabled })}
+            style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: s.enabled ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
+            <span style={{ position: "absolute", top: 2, left: s.enabled ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
+          </button>
+        </div>
+      ))}
+      <div style={{ padding: 16, borderTop: "1px solid var(--line)", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+        <label className="field" style={{ width: 140 }}>Name<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="github" /></label>
+        <label className="field" style={{ flex: 1, minWidth: 220 }}>Add a tool server (MCP)<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="Command or URL" /></label>
+        <label className="field" style={{ width: 160 }}>Token env var<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>
+        <label className="field" style={{ width: 180 }}>Token (optional)<input className="input" type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></label>
+        <button className="btn btn--secondary" disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim(), has_token: false }, f.token); setF({ name: "", target: "", token_env: "", token: "" }); }}>Add server</button>
+        <span className="small" style={{ width: "100%" }}>Tokens go to your Keychain (service Rinne) and reach the server as an environment variable when a session starts. Never written to files or traces.</span>
+      </div>
+    </div>
+  );
+}
+
+/** C1 · Connections */
+export function Connections({ onError }: { onError: (m: string) => void }) {
+  const [env, recheck] = useEnv();
+  const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
+  useEffect(() => { api.workflowList().then(setWfs).catch(() => {}); }, []);
+  return (
+    <div className="main--centered"><div>
+      <header className="titles stack" style={{ gap: 8 }}><h1>Connections</h1><p className="sub">Connect once and every session and bot can use it. Tokens stay in your Keychain.</p></header>
+      <section className="stack"><div className="row"><h2>Agent CLIs</h2><span className="small">Each uses its own sign-in on this Mac. Rinne has no account.</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={recheck}>Check again</button></div><AgentRows env={env} onRecheck={recheck} /></section>
+      <section className="stack"><div className="row"><h2>Tools</h2><span className="small">Turn on what your agents can use. Applies to sessions started after the change.</span></div><ServerList onError={onError} /></section>
+      <section className="stack"><h2>Catalog</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+          {[["Agent CLIs", ["Claude Code", "Codex · planned"]], ["MCP servers", ["Sessions (bundled)"]], ["Workflows", wfs.map((w) => w.name)]].map(([n, items]) => (
+            <div key={n as string} className="card card--pad" style={{ gap: 8, padding: 16 }}><span className="eyebrow">{n} · {(items as string[]).length}</span>{(items as string[]).map((i) => <span key={i} className="small" style={{ color: "var(--ink-2)" }}>{i}</span>)}</div>
+          ))}
+        </div>
+      </section>
+    </div></div>
+  );
+}
+
+/** HM · Home */
+export function Home({ onError }: { onError: (m: string) => void }) {
+  const go = useNav();
+  const pending = usePending();
+  const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
+  const [ask, setAsk] = useState("");
+  const [route, setRoute] = useState<"workflow" | "quick" | "session">("quick");
+  const [wf, setWf] = useState("");
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.workflowList().then((l) => { setWfs(l); if (l[0]) { setWf(l[0].name); } }).catch(() => {}); }, []);
+  const first = wfs.length === 0 && pending.length === 0;
+  async function start() {
+    if (route === "workflow") return go({ page: "workflow", name: wf, tab: "run" });
+    if (route === "session") return go({ page: "sessions" });
+    setBusy(true); setAnswer(null);
+    try { setAnswer(await invoke<string>("quick_task", { prompt: ask })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
+  }
+  const ctx = route === "workflow" ? "asks before anything leaves its copy" : route === "quick" ? "replies here, no tools" : "works in its own copy of a repo";
+  return (
+    <div className="main--centered"><div>
+      <section className="stack" style={{ gap: 16 }}>
+        <h1>What do you need?</h1>
+        <form className="card card--pad" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); start(); }} onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") start(); }}>
+          <label className="field">Describe what you need<textarea className="textarea" rows={3} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Summarize issue #452 and suggest labels" /></label>
+          <div role="radiogroup" aria-label="What to start" className="row" style={{ flexWrap: "wrap" }}>
+            {wfs.length > 0 && <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "workflow"} onChange={() => setRoute("workflow")} />Workflow:
+              <select className="input" style={{ minHeight: 32 }} value={wf} onChange={(e) => { setWf(e.target.value); setRoute("workflow"); }}>{wfs.map((w) => <option key={w.name}>{w.name}</option>)}</select></label>}
+            <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "quick"} onChange={() => setRoute("quick")} />Quick task <span className="small">just an answer</span></label>
+            <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "session"} onChange={() => setRoute("session")} />Session <span className="small">edits a repo</span></label>
+          </div>
+          <div className="row"><span className="small">Uses your Claude Code sign-in · {ctx}</span><kbd style={{ marginLeft: "auto" }}>⌘↵</kbd>
+            <button className="btn btn--primary" disabled={busy || (route === "quick" && !ask.trim())}>{busy ? "Thinking…" : route === "workflow" ? "Run workflow" : route === "quick" ? "Start task" : "Start session"}</button></div>
+        </form>
+        {answer && (
+          <section className="card card--pad" style={{ gap: 12 }}>
+            <span className="eyebrow">Quick task</span>
+            <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{answer}</p>
+            <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => navigator.clipboard.writeText(answer).catch(() => {})}>Copy</button><button className="btn btn--ghost btn--sm" onClick={() => go({ page: "sessions" })}>Continue as a session</button></div>
+          </section>
+        )}
+      </section>
+      {first ? (
+        <section className="stack" style={{ gap: 16 }}>
+          <h2>Get started</h2>
+          <div className="grid2">
+            <div className="card card--pad"><b>Issue triage</b><p className="small">Labels for a new issue, tuned on 60 invented examples. Nothing posts.</p><a onClick={() => go({ page: "onboarding" })}>Add the example</a></div>
+            <div className="card card--pad"><b>Create a bot</b><p className="small">A teammate for a repeat job, like sorting new issues.</p><a onClick={() => go({ page: "newbot" })}>Set one up</a></div>
+          </div>
+          <div className="card empty"><h2 style={{ color: "var(--ink)" }}>Nothing waiting yet</h2><p>Approvals and finished runs show up here.</p></div>
+        </section>
+      ) : (
+        <>
+          <section className="card card--list">
+            <div className="li"><h2>Waiting for you</h2><span className="chip chip--neutral">{pending.length}</span><a style={{ marginLeft: "auto" }} onClick={() => go({ page: "inbox" })}>Open Inbox</a></div>
+            {pending.length === 0 && <div className="li small">Nothing needs you right now.</div>}
+            {[...new Set(pending.map((p) => p.session))].slice(0, 4).map((s) => {
+              const p = pending.find((x) => x.session === s)!;
+              return <a key={s} className="li" onClick={() => go({ page: "inbox", approve: s })} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>{describe(p).title}</b><br /><span className="small">{s}</span></span><b className="small">Review ›</b></a>;
+            })}
+          </section>
+          <section className="stack"><h2>Your workflows</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 }}>
+              {wfs.map((w) => <a key={w.name} className="card card--pad" style={{ textDecoration: "none", gap: 8 }} onClick={() => go({ page: "workflow", name: w.name })}><b>{w.name}</b><span className="small">{w.summary ? `Score ${fmt(w.summary.final_score)}` : w.has_cases ? "Not tuned" : "Needs labels"}</span></a>)}
+              <a className="card card--pad" style={{ textDecoration: "none", gap: 8, borderStyle: "dashed" }} onClick={() => go({ page: "sessions" })}><b className="row" style={{ gap: 6 }}>{icons.plus}New workflow</b><span className="small">Do it once in a session, then save it.</span></a>
+            </div>
+          </section>
+        </>
+      )}
+    </div></div>
+  );
+}
+
+export { err };

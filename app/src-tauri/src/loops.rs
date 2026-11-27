@@ -22,7 +22,7 @@ pub fn home() -> PathBuf {
     std::env::var_os("RINNE_HOME").map(PathBuf::from).unwrap_or_else(|| dirs::home_dir().expect("home dir").join("Rinne"))
 }
 
-fn vault_key() -> Result<VaultKey, String> {
+pub fn vault_key() -> Result<VaultKey, String> {
     let e = keyring::Entry::new("Rinne", "vault-key").map_err(|e| format!("Keychain: {e}"))?;
     match e.get_secret() {
         Ok(k) if k.len() == 32 => Ok(k.try_into().expect("32 bytes")),

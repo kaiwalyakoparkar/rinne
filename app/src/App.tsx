@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Connections, Home, Onboarding } from "./pages/Setup";
 import { api, WorkflowInfo } from "./api";
 import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { NavContext, Route } from "./shell/nav";
@@ -18,7 +20,8 @@ function loadTheme(): "light" | "dark" {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<Route>({ page: "harness" });
+  const [route, setRoute] = useState<Route>({ page: "home" });
+  useEffect(() => { invoke<{ onboarded?: boolean }>("settings_get").then((s) => { if (!s.onboarded) setRoute({ page: "onboarding" }); }).catch(() => {}); }, []);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState(loadTheme);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
@@ -35,8 +38,11 @@ export default function App() {
 
   const go = (r: Route) => { setError(""); setRoute(r); };
   const title = route.page === "workflow" ? `Harness · ${route.name}` : TITLES[route.page];
-  let page;
+  let page: React.ReactNode = null;
   switch (route.page) {
+    case "home": page = <Home onError={setError} />; break;
+    case "connections": page = <Connections onError={setError} />; break;
+    case "onboarding": page = <Onboarding onDone={() => setTick(tick + 1)} onError={setError} />; break;
     case "harness": page = <HarnessList onError={setError} />; break;
     case "newworkflow": page = <NewWorkflow onError={setError} />; break;
     case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
@@ -44,7 +50,16 @@ export default function App() {
     case "bots": page = <Bots bot={route.bot} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "sessions": page = <Sessions open={route.session} onError={setError} />; break;
-    default: page = <div className="main"><h1>{TITLES[route.page]}</h1></div>;
+  }
+  if (route.page === "onboarding") {
+    return (
+      <NavContext.Provider value={go}>
+        <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
+          <TitleBar title="Welcome to Rinne" />
+          <div className="content">{error && <div className="banner" role="alert">{error}</div>}<div className="scroll">{page}</div></div>
+        </div>
+      </NavContext.Provider>
+    );
   }
   return (
     <NavContext.Provider value={go}>

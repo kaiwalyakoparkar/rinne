@@ -40,8 +40,11 @@ pub fn session_settings(hook: &Path, sessions: &Path) -> Value {
     })
 }
 
+/// Rinne's sessions server plus the servers turned on in Connections.
 pub fn mcp_config(sessions: &Path, env: &HashMap<String, String>) -> Value {
-    json!({"mcpServers": {"sessions": {"command": sessions, "args": ["mcp"], "env": env}}})
+    let mut servers = crate::setup::mcp_servers();
+    servers.insert("sessions".into(), json!({"command": sessions, "args": ["mcp"], "env": env}));
+    json!({"mcpServers": servers})
 }
 
 pub fn terminal_name(slug: &str, name: &str) -> String {
