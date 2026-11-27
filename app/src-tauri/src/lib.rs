@@ -29,7 +29,7 @@ fn hc_session_for(rinne_home: Option<&str>) -> String {
     }
 }
 
-fn hc_session() -> String {
+pub(crate) fn hc_session() -> String {
     hc_session_for(std::env::var("RINNE_HOME").ok().as_deref())
 }
 
@@ -50,6 +50,10 @@ enum SessionEvent {
 }
 
 impl AppState {
+    pub(crate) fn hc_bin(&self) -> &std::path::Path {
+        &self.hc_bin
+    }
+
     pub(crate) async fn client(&self) -> Result<HcClient, String> {
         let mut hc = self.hc.lock().await;
         if let Some(c) = hc.as_ref().filter(|c| !c.is_dead()) {
@@ -239,6 +243,8 @@ pub fn run() {
             selftest::selftest_save_png,
             selftest::selftest_term_size,
             selftest::selftest_cases,
+            selftest::selftest_flood_session,
+            selftest::selftest_kill_hc,
             gate::gate_list,
             gate::gate_decide
         ])

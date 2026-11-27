@@ -148,7 +148,7 @@ export default function Sessions({ open, onError }: { open?: string; onError: (m
                   return (
                     <div key={term} className="card" style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
                       <div className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)" }}>
-                        <b className="mono" style={{ color: "var(--ink)", fontSize: 13 }}>{s?.name ?? term}</b>{s && stateChip(s, isWaiting(s))}
+                        <b className="mono" style={{ color: "var(--ink)", fontSize: 13, whiteSpace: "nowrap" }}>{s?.name ?? term}</b>{s && stateChip(s, isWaiting(s))}
                         {s && <button className="btn btn--ghost btn--sm" onClick={() => setSaving(s.name)}>Save as workflow</button>}
                         <span className="mono" title={s?.copy} style={{ marginLeft: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 240 }}>Claude Code · {s?.copy}</span>
                       </div>

@@ -95,3 +95,28 @@ pub fn selftest_cases() -> Result<String, String> {
     std::fs::write(&p, rows.join("\n")).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().into_owned())
 }
+
+/// A session in the self-test repo whose program floods output, to check the window stays responsive.
+#[tauri::command]
+pub async fn selftest_flood_session(st: tauri::State<'_, crate::AppState>) -> Result<String, String> {
+    if !enabled() { return Err("self-test is off".into()); }
+    let ws = rinne_core::workspace::Workspace::open_or_create(&home(), &home().join("selftest-repo")).map_err(|e| format!("{e:#}"))?;
+    let s = ws.new_session("flood", "flood output").map_err(|e| format!("{e:#}"))?;
+    let term = crate::sessions::terminal_name(&ws.slug, "flood");
+    let hc = st.client().await?;
+    let labels = std::collections::HashMap::from([("app".to_string(), "rinne".to_string())]);
+    hc.run(&term, &["/bin/sh".into(), "-c".into(), "yes RINNE-FLOOD | head -c 30000000; echo FLOOD-DONE; sleep 3600".into()], &s.copy, &labels, &std::collections::HashMap::new())
+        .await.map_err(|e| format!("{e:#}"))?;
+    Ok(term)
+}
+
+/// Kill -9 the hc server for this Rinne home (terminals survive it; the app must show "lost" and reconnect).
+#[tauri::command]
+pub fn selftest_kill_hc(st: tauri::State<'_, crate::AppState>) -> Result<u32, String> {
+    if !enabled() { return Err("self-test is off".into()); }
+    let o = Command::new(st.hc_bin()).args(["server", "status"]).env("HC_SESSION", crate::hc_session()).output().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).map_err(|e| e.to_string())?;
+    let pid = v["pid"].as_u64().ok_or("no hc server pid")? as u32;
+    Command::new("kill").args(["-9", &pid.to_string()]).status().map_err(|e| e.to_string())?;
+    Ok(pid)
+}

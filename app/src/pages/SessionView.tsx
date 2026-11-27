@@ -54,9 +54,12 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
       {lost && (
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)", color: "#fff",
-                      display: "flex", gap: 12, alignItems: "center", justifyContent: "center" }}>
-          The session ended, or Rinne lost its connection. <button className="btn btn--secondary btn--sm" onClick={attach}>Reconnect</button>
+        <div style={{ position: "absolute", inset: 0, background: "var(--ink-a18)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div role="alert" className="card card--pad" style={{ maxWidth: 320, gap: 12, alignItems: "flex-start" }}>
+            <b>Lost the terminal</b>
+            <span className="small">The session ended, or Rinne lost its connection. Your session keeps running if it was still working.</span>
+            <button className="btn btn--primary btn--sm" onClick={attach}>Reconnect</button>
+          </div>
         </div>
       )}
     </div>

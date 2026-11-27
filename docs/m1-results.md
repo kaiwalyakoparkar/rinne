@@ -21,8 +21,8 @@ hc server 2.6 MB, `hc connect` 2.2 MB. One Claude Code session adds the `claude`
 |---|---|---|---|
 | 1 | Claude starts when the app is launched by launchd (bare PATH) | **pass after fix** | `zsh -lc` did **not** find `claude` with an empty environment (PATH is set in `.zshrc`). Changed to `zsh -ilc`; session started on the hc server the app launched. |
 | 2 | Session survives app quit and reopen | **pass** | Same pid 74012 before quit, after quit, after reopen. |
-| 3 | Session survives `kill -9` of the hc server | **pass** (engine level) | Same pid after the kill. UI "Connection lost" → Reconnect: **not yet checked by hand.** |
-| 4 | Flood (`yes`) keeps flowing, window responsive | **engine pass**, UI not yet checked | Contract test streams 1 MB past hc's 256 KiB window; fails without CREDIT. |
+| 3 | Session survives `kill -9` of the hc server | **pass** | Same pid after the kill. In the built app: "Lost the terminal" shows, Reconnect resumes the stream (self-test). |
+| 4 | Flood (`yes`) keeps flowing, window responsive | **pass** | Contract test streams 1 MB past hc's 256 KiB window. In the built app a 30 MB flood: longest UI pause 127 ms, tab switch 304 ms (self-test). |
 | 5 | Missing `hc` shows a readable error | unit-level only | Message: "Rinne's terminal engine is missing: <path>". Not yet seen in the window. |
 | — | New session, typing in the window | **pass** (built-app self-test below: typing, window resize → terminal resize, Ctrl+C) | |
 
@@ -47,7 +47,7 @@ write `<RINNE_HOME>/selftest.json` and quit. It never accepts a prompt for the u
 question is checked, then cancelled) and never signs in, pushes or posts. Run with a fresh, short home:
 `open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app`
 
-All 17 steps pass:
+All 19 steps pass:
 
 | Step | Result |
 |---|---|
@@ -62,10 +62,12 @@ All 17 steps pass:
 | Resizing the window resizes the terminal in hc (92×34 → 58×20) | pass |
 | Ctrl+C typed in the app's terminal reaches Claude Code (it quits) | pass |
 | Resume a stopped session | pass |
+| Window stays responsive while a session floods 30 MB of output (longest pause 127 ms) | pass |
+| Kill -9 of the hc server: "Lost the terminal" shows; Reconnect resumes the session's stream | pass |
 | Outside write from the bundled hook waits in the Inbox; Approve releases it; hook receives allow | pass |
 | New bot: created and started; Pause and Stop | pass |
 | Connections: agent CLIs, GitHub, tools | pass |
 | Home | pass |
 
 Bugs the self-test found and fixed: terminal names colliding across Rinne homes (one hc instance per home now);
-Connections checks taking over 30 s (login PATH read once).
+Connections checks taking over 30 s (login PATH read once); the lost-connection overlay was unreadable in a narrow pane (now a card with a clear Reconnect).

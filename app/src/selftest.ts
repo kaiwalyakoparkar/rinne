@@ -185,6 +185,34 @@ export async function selftest() {
     key("Escape", { code: "Escape", keyCode: 27 } as KeyboardEventInit);
     await waitFor("session ends again", () => text().includes("This session"), 30000);
   });
+  await step("sessions: the window stays responsive while a session floods output", async () => {
+    await invoke<string>("selftest_flood_session");
+    await click("Overview");
+    await click("Open sessions");
+    await click("flood", 30000);
+    await waitFor("flood output", () => terminalText().includes("RINNE-FLOOD"), 30000);
+    let last = performance.now(), worst = 0;
+    const t = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; }, 100);
+    const t0 = performance.now();
+    await click("Overview");
+    await waitFor("overview", () => text().includes("TRACKS") || text().includes("Tracks"));
+    const tab = performance.now() - t0;
+    await click("Open sessions");
+    await sleep(4000);
+    clearInterval(t);
+    await shot("10a-flood");
+    if (worst > 1000) throw new Error(`UI froze for ${Math.round(worst)} ms`);
+    if (tab > 2000) throw new Error(`switching tabs took ${Math.round(tab)} ms`);
+    return `longest pause ${Math.round(worst)} ms; tab switch ${Math.round(tab)} ms`;
+  });
+  await step("sessions: connection lost shows, and Reconnect brings the session back", async () => {
+    const pid = await invoke<number>("selftest_kill_hc");
+    await waitFor("lost screen", () => text().includes("Lost the terminal"), 20000);
+    await shot("10b-lost");
+    await click("Reconnect");
+    await waitFor("reconnected", () => !text().includes("Lost the terminal") && /RINNE-FLOOD|FLOOD-DONE/.test(terminalText()), 30000);
+    return `killed hc ${pid}; reconnected`;
+  });
   await step("gate: an outside write waits in the Inbox and Approve releases it", async () => {
     await invoke("selftest_hook");
     await waitFor("Inbox badge", () => document.querySelector('[aria-label="1 waiting"]'), 15000);
