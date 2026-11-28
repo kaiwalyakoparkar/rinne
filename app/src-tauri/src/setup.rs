@@ -191,8 +191,25 @@ pub fn github_status() -> GitHub {
     c.args(["-c", "gh auth status 2>&1"]);
     if let Some(p) = crate::loops::login_path() { c.env("PATH", p); }
     let text = c.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let detail = text.lines().filter(|l| l.contains("Logged in") || l.contains("account")).map(|l| l.trim().trim_start_matches('✓').trim().to_owned()).collect::<Vec<_>>().join("\n");
+    let detail = gh_account(&text).map(|a| format!("Signed in as {a}")).unwrap_or_default();
     GitHub { installed: true, signed_in: text.contains("Logged in"), detail }
+}
+
+/// The account name from `gh auth status`: the active one when gh lists several ("Logged in to github.com account
+/// NAME (keyring)", then "- Active account: true"; older gh says "as NAME").
+fn gh_account(text: &str) -> Option<String> {
+    let mut first = None;
+    let mut last = None;
+    for l in text.lines() {
+        if let Some(i) = l.find("Logged in to") {
+            let rest = &l[i..];
+            last = rest.split_once(" account ").or_else(|| rest.split_once(" as ")).and_then(|(_, r)| r.split_whitespace().next()).map(str::to_owned);
+            first = first.or(last.clone());
+        } else if l.contains("Active account: true") && last.is_some() {
+            return last;
+        }
+    }
+    first
 }
 
 /// Opens `gh auth login` in a terminal the Connections screen shows; the GitHub CLI handles the sign-in.
@@ -222,4 +239,19 @@ pub fn project_context() -> Vec<Context> {
         files: ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md"].iter().filter(|f| w.repo.join(f).exists()).map(|f| f.to_string()).collect(),
         workspace: w.slug, repo: w.repo.to_string_lossy().into_owned(),
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gh_account;
+
+    #[test]
+    fn gh_account_picks_the_active_name_and_drops_the_rest() {
+        let one = "github.com\n  ✓ Logged in to github.com account kai (keyring)\n  - Active account: true\n  - Git operations protocol: https\n";
+        assert_eq!(gh_account(one).as_deref(), Some("kai"));
+        let two = "  ✓ Logged in to github.com account work (keyring)\n  - Active account: false\n  ✓ Logged in to github.com account kai (keyring)\n  - Active account: true\n";
+        assert_eq!(gh_account(two).as_deref(), Some("kai"));
+        assert_eq!(gh_account("  ✓ Logged in to github.com as old (oauth_token)\n").as_deref(), Some("old"));
+        assert_eq!(gh_account("You are not logged into any GitHub hosts.\n"), None);
+    }
 }

@@ -120,6 +120,7 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
 function ServerList({ onError, onChange }: { onError: (m: string) => void; onChange?: (n: number) => void }) {
   const [list, setList] = useState<Server[]>([]);
   const [f, setF] = useState({ name: "", target: "", token_env: "" });
+  const remote = /^https?:\/\//i.test(f.target.trim());
   const load = () => invoke<Server[]>("connections_list").then((l) => { setList(l); onChange?.(l.length); });
   useEffect(() => { load(); }, []);
   const save = async (s: Server) => { try { await invoke("connections_save", { server: s }); await load(); } catch (e) { onError(failed(`save ${s.name}`, e)); } };
@@ -140,9 +141,9 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
       <div style={{ padding: 16, borderTop: "1px solid var(--line)", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
         <label className="field" style={{ width: 140 }}>Name<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="github" /></label>
         <label className="field" style={{ flex: 1, minWidth: 220 }}>Command or URL (MCP server)<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="github-mcp-server stdio" /></label>
-        <label className="field" style={{ width: 160 }}>Token env var<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>
-        <button className="btn btn--secondary" style={{ flex: "none" }} disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>Add server</button>
-        <span className="small" style={{ width: "100%" }}>Rinne stores no tokens. If a server needs one, export it in your shell (e.g. in ~/.zshrc) and name the variable here; the session passes it to the server.</span>
+        {!remote && <label className="field" style={{ width: 200 }}>Token env var (optional)<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>}
+        <button className="btn btn--secondary" style={{ flex: "none" }} disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: remote ? "" : f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>Add server</button>
+        <span className="small" style={{ width: "100%" }}>{remote ? "Remote servers sign in through Claude Code (OAuth). No key needed here." : "Optional. Leave blank for servers that sign in with OAuth or need no key."}</span>
       </div>
     </div>
   );
@@ -258,9 +259,9 @@ function GitHubCard({ onError }: { onError: (m: string) => void }) {
   useEffect(() => { check(); }, []);
   return (
     <section className="stack">
-      <div className="row"><h2>GitHub</h2><span className="small">Used to open pull requests from Sessions. Signs in with the GitHub CLI; Rinne never sees the token.</span></div>
+      <div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>GitHub</h2><span className="small">Opens pull requests from Sessions through the GitHub CLI. Rinne never sees the token.</span></div>
       <div className="card card--list">
-        <div className="li"><Tile ch="G" logo="github" /><span style={{ flex: 1 }}><b>GitHub CLI</b><br /><span className="small" style={{ whiteSpace: "pre-wrap" }}>{!g ? "Checking…" : !g.installed ? "Not installed. Install gh, then check again." : g.signed_in ? g.detail : "Not signed in."}</span></span>
+        <div className="li"><Tile ch="G" logo="github" /><span style={{ flex: 1, minWidth: 0 }}><b>GitHub CLI</b><br /><span className="small">{!g ? "Checking…" : !g.installed ? "Not installed. Install gh, then check again." : g.signed_in ? g.detail || "Signed in" : "Not signed in."}</span></span>
           {g && <Ok yes={g.signed_in} ok="Signed in" no={g.installed ? "Not signed in" : "Not found"} />}
           {g?.installed && !g.signed_in && <button className="btn btn--secondary btn--sm" onClick={() => invoke<string>("github_login").then(setTerm).catch((e) => onError(String(e)))}>Sign in</button>}
           <button className="btn btn--ghost btn--sm" onClick={check}>Check again</button></div>
@@ -336,17 +337,11 @@ function TestNotice() {
   };
   if (state === "denied") return (
     <span className="row" style={{ flex: "none", gap: 8 }}>
-      <span className="chip chip--warn">Blocked by macOS</span>
+      <span className="chip chip--warn" title="No notification will show until you allow Rinne in System Settings → Notifications.">Blocked by macOS</span>
       <button className="btn btn--secondary btn--sm" onClick={() => invoke("notify_settings").catch(() => {})}>Open System Settings</button>
     </span>
   );
   return <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} disabled={state === "asking"} onClick={tryIt}>{state === "asking" ? "Answer the macOS prompt…" : "Try a notification"}</button>;
-}
-
-/** The plain-words line under the switch while macOS blocks Rinne's notifications. */
-function NoticeBlocked() {
-  const [state] = useNoticeState();
-  return state === "denied" ? <><br /><span className="small" style={{ color: "var(--warn)" }}>macOS is blocking Rinne's notifications, so none will show. In System Settings → Notifications → Rinne, turn on Allow notifications.</span></> : null;
 }
 
 function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
@@ -355,9 +350,9 @@ function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
   const toggle = () => { setOn(!on); invoke("settings_set", { key: "notify", value: !on }).catch((e) => onError(failed("save the setting", e))); };
   return (
     <section className="stack">
-      <div className="row"><h2>Notifications</h2><span className="small">Only while Rinne is in the background. The Dock icon always counts what needs you.</span></div>
+      <div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>Notifications</h2><span className="small">Only while Rinne is in the background. The Dock icon always counts what needs you.</span></div>
       <div className="card card--list">
-        <div className="li"><span style={{ flex: 1 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">An approval, a folder-trust question, or a session or bot that finished. No sounds.</span>{on && <NoticeBlocked />}</span>
+        <div className="li" style={{ gap: 16 }}><span style={{ flex: 1, minWidth: 0 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">Approvals, trust questions, and finished sessions or bots.</span></span>
           {on && <TestNotice />}
           <button role="switch" aria-checked={on} aria-label="Notifications" onClick={toggle}
             style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>

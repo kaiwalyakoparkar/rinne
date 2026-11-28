@@ -213,6 +213,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
             {s.track && <span className="sx-tag sx-trunc" title={`Track ${s.track}`}>{s.track}</span>}
             <span className="sx-agent" title="Claude Code" aria-label="Claude Code">✳</span>
             <span title={s.last_ms ? "Since its last activity" : "Since it started"}>{since(lastMs(s))}</span>
+            {s.task && <span className="sx-name sx-trunc">{s.name}</span>}
           </span>
         </button>
         {!on && shown.length > 0 && shown.length < 4 && s.status === "active" && (
@@ -227,8 +228,9 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
     return (
       <div key={term} className="sx-pane">
         <div className="sx-panehead">
-          <b className="sx-trunc" title={s ? title(s) : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? title(s) : term}</b>
-          <span className="mono sx-trunc sx-id" title={s ? `Claude Code · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>Claude Code · {s?.name ?? term}</span>
+          {(!s || s.task) && <b className="sx-trunc" title={s ? s.task : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? s.task : term}</b>}
+          {s && <button className="sx-name" title="Copy session name" onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
+          <span className="sx-trunc sx-id small" title={s ? `Claude Code · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>Claude Code</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
             {s && <button className="btn--icon" aria-label="Save as workflow" title="Save as workflow" onClick={() => setSaving(s.name)}>{icons.bookmark}</button>}
@@ -324,7 +326,6 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
             <div className="sx-body">
               <section className="sx-sessions" aria-label="Sessions">
                 <div className="sx-shead">
-                  <span className="eyebrow">Sessions</span>
                   <div className="seg sx-seg" role="tablist" aria-label="Group sessions by">
                     {([["time", "Time"], ["track", "Track"], ["state", "State"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>)}
                   </div>
@@ -461,11 +462,13 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
 
 function NewSession({ ws, track, onClose, onStarted, onError }: { ws: WsInfo; track: string; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
   const [name, setName] = useState("");
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = /^[a-z0-9][a-z0-9-]{0,39}$/.test(name);
   async function start() {
     setBusy(true);
-    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task: "", track })); } catch (e) { onError(failed("start the session", e)); } finally { setBusy(false); }
+    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task: "", track, model, effort })); } catch (e) { onError(failed("start the session", e)); } finally { setBusy(false); }
   }
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="ns-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && valid && !busy) start(); }}
@@ -474,6 +477,12 @@ function NewSession({ ws, track, onClose, onStarted, onError }: { ws: WsInfo; tr
         <div className="row"><h2 id="ns-h">New session in {ws.slug}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         <label className="field">Name<input className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
           {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>Lowercase letters, digits and dashes.</span>}</label>
+        <div className="row" style={{ gap: 12 }}>
+          <label className="field" style={{ flex: 1, minWidth: 0 }}>Model<select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
+            {[["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="field" style={{ flex: 1, minWidth: 0 }}>Effort<select className="input" value={effort} onChange={(e) => setEffort(e.target.value)}>
+            {["", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v} value={v}>{v || "Default"}</option>)}</select></label>
+        </div>
         {track && <span className="small">Track <span className="mono">{track}</span></span>}
         <label className="field">Agent<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>
         <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={busy || !valid} onClick={start}>Start session <kbd style={{ border: 0 }}>↵</kbd></button></div>

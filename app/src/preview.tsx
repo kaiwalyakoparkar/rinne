@@ -56,7 +56,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   ],
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }],
-  github_status: () => ({ installed: true, signed_in: true, detail: "Logged in to github.com account you" }),
+  github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
   project_context: () => [{ workspace: "lantern", repo: "/Users/you/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }],
 };
 // ?empty: a brand-new user with nothing set up yet.

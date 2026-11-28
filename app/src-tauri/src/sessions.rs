@@ -233,9 +233,32 @@ pub fn workspace_init(path: String) -> Result<String, String> {
     Workspace::open_or_create(&home(), &p).map(|w| w.slug).map_err(|e| format!("{e:#}"))
 }
 
+/// `--model` / `--effort` for Claude Code; "" leaves Claude Code's own default. These reach a shell line, so check them.
+fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
+    let mut a = vec![];
+    if !model.is_empty() {
+        if model.len() > 64 || !model.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
+            return Err(format!("Unknown model {model:?}."));
+        }
+        a.extend(["--model".to_string(), model.to_string()]);
+    }
+    if !effort.is_empty() {
+        if !["low", "medium", "high", "xhigh", "max"].contains(&effort) {
+            return Err(format!("Unknown effort {effort:?}."));
+        }
+        a.extend(["--effort".to_string(), effort.to_string()]);
+    }
+    Ok(a)
+}
+
+/// Where a session keeps the model/effort it was started with, so Resume starts it the same way.
+const ARGS_FILE: &str = "claude-args.json";
+
 #[tauri::command]
-pub async fn session_new(slug: String, name: String, task: String, track: Option<String>, st: State<'_, AppState>) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn session_new(slug: String, name: String, task: String, track: Option<String>, model: Option<String>, effort: Option<String>, st: State<'_, AppState>) -> Result<String, String> {
     valid_name(&name).map_err(|e| e.to_string())?;
+    let extra = model_args(model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""))?;
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     let s = ws.new_session(&name, &task).map_err(|e| format!("{e:#}"))?;
     if let Some(t) = track.filter(|t| !t.trim().is_empty()) {
@@ -250,7 +273,10 @@ pub async fn session_new(slug: String, name: String, task: String, track: Option
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &[], Some(&task)).await?;
+    if !extra.is_empty() {
+        let _ = std::fs::create_dir_all(&s.dir).and_then(|_| std::fs::write(s.dir.join(ARGS_FILE), serde_json::to_vec(&extra).unwrap()));
+    }
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, Some(&task)).await?;
     Ok(term)
 }
 
@@ -294,7 +320,12 @@ pub async fn session_resume(slug: String, name: String, st: State<'_, AppState>)
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &["--continue".to_string()], None).await?;
+    // Re-checked on the way back in: the file sits on disk and its words reach a shell line.
+    let saved: Vec<String> = std::fs::read(s.dir.join(ARGS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let get = |k: &str| saved.iter().position(|a| a == k).and_then(|i| saved.get(i + 1)).map(String::as_str).unwrap_or("");
+    let mut extra = model_args(get("--model"), get("--effort")).unwrap_or_default();
+    extra.push("--continue".to_string());
+    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, None).await?;
     Ok(term)
 }
 
@@ -364,6 +395,15 @@ mod tests {
         assert_eq!(trust_keys(screen), Some(&["down", "enter"][..]));
         assert_eq!(trust_keys(&screen.replace("❯ No", "  No").replace("  Yes, I", "❯ Yes, I")), Some(&["enter"][..]));
         assert_eq!(trust_keys(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"), None);
+    }
+
+    #[test]
+    fn model_and_effort_pass_only_when_set_and_valid() {
+        assert_eq!(model_args("", "").unwrap(), Vec::<String>::new());
+        assert_eq!(model_args("opus", "high").unwrap(), ["--model", "opus", "--effort", "high"]);
+        assert_eq!(model_args("claude-sonnet-4.5", "").unwrap(), ["--model", "claude-sonnet-4.5"]);
+        assert!(model_args("opus; rm -rf ~", "").is_err());
+        assert!(model_args("", "huge").is_err());
     }
 
     #[test]
