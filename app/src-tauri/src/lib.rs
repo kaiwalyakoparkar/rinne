@@ -379,7 +379,9 @@ pub fn run() {
             gate::gate_decide,
             gate::gate_status,
             sessions::terminal_states,
-            native::app_notify
+            native::app_notify,
+            native::notify_permission,
+            native::notify_settings
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -184,7 +184,7 @@ export default function App() {
   }
   return (
     <NavContext.Provider value={go}>
-      <div className="app" data-theme={theme}>
+      <div className="app" data-theme={theme} data-page={route.page}>
         <TitleBar title={title} />
         <Rail
           active={route.page}

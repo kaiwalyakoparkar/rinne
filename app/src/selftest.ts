@@ -157,6 +157,7 @@ export async function selftest() {
   const term = "selftest-repo--probe-one";
   await step("sessions: add a repo", async () => {
     await click("Sessions");
+    await click("New project");
     await fill("/path/to/repo", repo);
     await click("Add");
     await waitFor("project", () => text().includes("selftest-repo"));
@@ -216,8 +217,8 @@ export async function selftest() {
   await step("sessions: the window stays responsive while a session floods output", async () => {
     await invoke<string>("selftest_flood_session");
     await click("Overview");
-    await click("Open sessions");
-    await click("flood", 30000);
+    await click("Back to sessions");
+    await click(/^flood output/, 30000); // its row in the sessions list (title = its task)
     await waitFor("flood output", () => terminalText().includes("RINNE-FLOOD"), 30000);
     let last = performance.now(), worst = 0;
     const t = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; }, 100);
@@ -225,7 +226,7 @@ export async function selftest() {
     await click("Overview");
     await waitFor("overview", () => text().includes("TRACKS") || text().includes("Tracks"));
     const tab = performance.now() - t0;
-    await click("Open sessions");
+    await click("Back to sessions");
     await sleep(4000);
     clearInterval(t);
     await shot("10a-flood");
@@ -304,7 +305,8 @@ export async function selftest() {
       ["Inbox", () => click(/^Inbox/)],
       ["Bots", () => click("Bots"), "bots"],
       ["Sessions Overview", async () => { await click("Sessions"); await click("Overview"); }],
-      ["Open sessions", () => click("Open sessions")],
+      ["Sessions window", () => click("Back to sessions"), "sessions"],
+      ["Files", () => click("Files")],
       ["Git", () => click("Git"), "git"],
       ["Harness", () => click("Harness")],
       ["Rounds", async () => { await click("echo-probe"); await click(/Rounds$/); }],

@@ -45,7 +45,7 @@ check() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do if text | grep -qF "$2"; then echo "ok   $1"; return; fi; sleep 0.5; done
   echo "FAIL $1 (no \"$2\" on screen: $(text | cut -c1-160))"; fail=1
 }
-cmd 4; check "⌘4 opens Sessions" "Add a repo"
+cmd 4; check "⌘4 opens Sessions" "Add a project to start"
 cmd 3; check "⌘3 opens Bots" "No bots yet"
 cmd 6; check "⌘6 opens Connections" "Agent CLIs"
 cmd 1; check "⌘1 opens Home" "What do you need?"

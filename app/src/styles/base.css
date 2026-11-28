@@ -103,3 +103,78 @@ table.t .num { text-align: right; }
 .bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--btn-bg); }
 
+/* Narrow windows: the rail shrinks to icons. Labels stay in the DOM (visually hidden), so every rail button keeps its
+   name for screen readers and the self-test's text clicks; the title attribute is the tooltip. Every page at 1100 and
+   below; the Sessions page (three columns plus a terminal) already below 1366. The two blocks must stay identical. */
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 56px minmax(0, 1fr); }
+  .app .rail { padding: 16px 8px !important; gap: 16px !important; align-items: center; overflow-x: hidden !important; }
+  .app .rail .eyebrow, .app .rail-brand, .app .rail-you, .app .rail-note { display: none !important; }
+  .app .rail-item { justify-content: center; position: relative; padding: 0 !important; gap: 2px !important; width: 40px !important; min-height: 36px !important; }
+  .app .rail-item .chip { padding: 0 5px; font-size: 11px; }
+  .app .rail-label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .app .rail-foot { padding: 12px 0 0 !important; justify-content: center; }
+}
+@media (max-width: 1365px) {
+  .app[data-page="sessions"] { grid-template-columns: 56px minmax(0, 1fr); }
+  .app[data-page="sessions"] .rail { padding: 16px 8px !important; gap: 16px !important; align-items: center; overflow-x: hidden !important; }
+  .app[data-page="sessions"] .rail .eyebrow, .app[data-page="sessions"] .rail-brand, .app[data-page="sessions"] .rail-you, .app[data-page="sessions"] .rail-note { display: none !important; }
+  .app[data-page="sessions"] .rail-item { justify-content: center; position: relative; padding: 0 !important; gap: 2px !important; width: 40px !important; min-height: 36px !important; }
+  .app[data-page="sessions"] .rail-item .chip { padding: 0 5px; font-size: 11px; }
+  .app[data-page="sessions"] .rail-label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .app[data-page="sessions"] .rail-foot { padding: 12px 0 0 !important; justify-content: center; }
+}
+
+/* Sessions page: projects › sessions › session window (Sessions.tsx). */
+.sx { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.sx-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-weight: 700; letter-spacing: .02em; }
+.sx-search { width: 100%; min-width: 0; min-height: 32px; font-size: 13px; background: var(--surface); }
+.sx-projects { width: clamp(240px, 18vw, 280px); flex: none; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-right: 1px solid var(--line); background: var(--surface-2); min-height: 0; }
+.sx-projects--folded { width: 56px; padding: 12px 8px; align-items: center; }
+.sx-projlist { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
+.sx-projects--folded .sx-projlist { align-items: center; gap: 6px; }
+.sx-gh { display: block; padding: 12px 8px 6px; font-size: 11px; }
+.sx-fold { border: 0; background: transparent; cursor: pointer; text-align: left; }
+.sx-proj { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; position: relative; }
+.sx-proj[aria-current] { background: var(--surface); box-shadow: var(--elev), 0 0 0 1px var(--line); }
+.sx-proj--icon { width: 40px; padding: 4px; justify-content: center; }
+.sx-corner { position: absolute; top: 2px; right: 2px; box-shadow: 0 0 0 2px var(--surface-2); }
+.sx-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sx-text b { font-weight: 600; font-size: 14px; }
+.sx-meta { font-size: 12px; color: var(--ink-3); }
+.sx-side { flex: none; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.sx-side > .sx-meta { margin-top: auto; }
+.sx-count { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.sx-add { padding: 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
+.sx-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sx-top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); min-width: 0; }
+.sx-menu { position: absolute; right: 0; top: 38px; z-index: 6; padding: 4px; min-width: 180px; display: flex; flex-direction: column; }
+.sx-menu > button { justify-content: flex-start; color: var(--danger); }
+.sx-notes { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sx-body { flex: 1; min-height: 0; display: flex; }
+.sx-sessions { width: clamp(280px, 24vw, 360px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+.sx-shead { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 16px; }
+.sx-shead > .eyebrow { margin-right: auto; font-size: 11px; }
+.sx-seg > button { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.sx-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
+.sx-list .sx-gh { padding: 14px 8px 4px; }
+.sx-row { position: relative; border-radius: 10px; }
+.sx-row[aria-current] { background: var(--surface-3); }
+.sx-row:not([aria-current]):hover { background: var(--ink-a04); }
+.sx-rowbtn { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; }
+.sx-title { font-size: 14px; font-weight: 500; padding-right: 28px; max-width: 100%; }
+.sx-meta2 { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; overflow: hidden; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.sx-tag { flex: 0 1 auto; min-width: 0; max-width: 120px; padding: 0 6px; border-radius: 4px; background: var(--surface-4); color: var(--ink-2); font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 18px; }
+.sx-agent { color: var(--accent); font-size: 13px; line-height: 1; }
+.sx-beside { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; opacity: 0; }
+.sx-beside svg { width: 14px; height: 14px; }
+.sx-row:hover .sx-beside, .sx-row:focus-within .sx-beside, .sx-beside:focus-visible { opacity: 1; }
+.sx-progress { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.sx-window { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.sx-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
+@container (max-width: 480px) { .sx-panehead .sx-id { display: none; } }
+.sx-pane + .sx-pane { border-left: 1px solid var(--line); }
+.sx-panehead { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); min-width: 0; }
+.sx-panehead .btn--icon { width: 28px; height: 28px; }
+

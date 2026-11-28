@@ -25,6 +25,13 @@ export const icons = {
   lock: I(["M8 11V8a4 4 0 0 1 8 0v3"], <rect x="5" y="11" width="14" height="9" rx="2" />),
   alert: I(["M12 8v5M12 16h.01"], <circle cx="12" cy="12" r="9" />),
   bookmark: I(["M6 4h12v16l-6-4-6 4z"]),
+  back: I(["M15 6l-6 6 6 6"]),
+  panel: I(["M9 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
+  more: I(["M6 12h.01M12 12h.01M18 12h.01"]),
+  files: I(["M6 3h8l4 4v14H6z", "M14 3v4h4"]),
+  git: I(["M6 3v12M18 9a9 9 0 0 1-9 9"], <><circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" /></>),
+  beside: I(["M12 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
+  close: I(["M6 6l12 12M18 6L6 18"]),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
@@ -70,29 +77,29 @@ export function Rail(p: {
       {rows.map((r) => {
         const on = (p.active === page || (page === "workflow" && p.active === "workflow")) && p.activeItem === r.name;
         return (
-          <button key={r.name} style={{ ...item(on), fontSize: 13 }} aria-current={on ? "page" : undefined}
+          <button key={r.name} className="rail-item" title={r.label} style={{ ...item(on), fontSize: 13 }} aria-current={on ? "page" : undefined}
             onClick={() => go(page === "bots" ? { page: "bots", bot: r.name } : { page: "workflow", name: r.name })}>
             <span style={{ width: 18, display: "flex", justifyContent: "center" }}>
               <span className={`dot ${r.state === "running" ? "live-dot" : ""}`} title={r.state === "running" ? STATUS.working.label : r.state === "waiting" ? STATUS.needs.label : undefined}
                 style={{ background: r.state === "running" ? "var(--accent)" : r.state === "waiting" ? "var(--warn-dot)" : "var(--line-strong)" }} />
             </span>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</span>
-            {r.count ? <span className="chip chip--warn">{r.count}</span> : r.note ? <span style={{ fontSize: 12, color: "var(--ink-3)" }}>{r.note}</span> : null}
+            <span className="rail-label" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</span>
+            {r.count ? <span className="chip chip--warn">{r.count}</span> : r.note ? <span className="rail-note" style={{ fontSize: 12, color: "var(--ink-3)" }}>{r.note}</span> : null}
           </button>
         );
       })}
-      <button style={{ ...item(false), fontSize: 13, color: "var(--ink-3)" }} onClick={() => go(addRoute)}>{icons.plus}<span>{add}</span></button>
+      <button className="rail-item" title={add} style={{ ...item(false), fontSize: 13, color: "var(--ink-3)" }} onClick={() => go(addRoute)}>{icons.plus}<span className="rail-label">{add}</span></button>
     </div>
   );
   return (
-    <nav aria-label="Main" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
-      <button onClick={() => go({ page: "home" })} style={{ alignSelf: "flex-start", padding: "0 12px", border: 0, background: "transparent", cursor: "pointer", fontFamily: "Syne, Manrope, sans-serif", fontWeight: 800, fontSize: 16, letterSpacing: "-0.02em", color: "var(--ink)" }}>rinne</button>
+    <nav aria-label="Main" className="rail" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
+      <button className="rail-brand" onClick={() => go({ page: "home" })} style={{ alignSelf: "flex-start", padding: "0 12px", border: 0, background: "transparent", cursor: "pointer", fontFamily: "Syne, Manrope, sans-serif", fontWeight: 800, fontSize: 16, letterSpacing: "-0.02em", color: "var(--ink)" }}>rinne</button>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {nav.map(([key, label, icon, route], i) => {
           const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
           return (
-            <button key={key} style={item(on)} aria-current={on ? "page" : undefined} title={`${label} · ⌘${i + 1}`} onClick={() => go(route)}>
-              {icon}<span style={{ flex: 1 }}>{label}</span>
+            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={`${label} · ⌘${i + 1}`} onClick={() => go(route)}>
+              {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
               {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
             </button>
           );
@@ -100,9 +107,9 @@ export function Rail(p: {
       </div>
       {group("Bots", p.bots, "bots", "New bot", { page: "newbot" })}
       {group("Workflows", p.workflows, "workflow", "New workflow", { page: "newworkflow" })}
-      <div style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
-        <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <div className="rail-foot" style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
+        <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
+        <span className="rail-you" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <span style={{ fontSize: 13, fontWeight: 600 }}>You</span>
           {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
         </span>

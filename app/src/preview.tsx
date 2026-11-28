@@ -20,9 +20,24 @@ const sessions = [
   { name: "upload-bug", task: "Fix #451: crash when the cache folder is missing", status: "active", created_ms: now - 3600e3, terminal: "lantern--upload-bug", state: "live", activity: "working", changes: ["src/upload/chunk.ts", "src/config/defaults.ts"], ahead: 2, copy: "/Users/you/Rinne/workspaces/lantern/sessions/upload-bug/copy", track: "src/upload/" },
   { name: "docs-fix", task: "Update the config docs", status: "active", created_ms: now - 600e3, terminal: "lantern--docs-fix", state: "live", activity: "done", changes: ["docs/config.md", "src/config/defaults.ts"], ahead: 0, copy: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", track: "" },
   { name: "triage-1", task: "Issue triage: #452", status: "merged", created_ms: now - 86400e3, terminal: "lantern--triage-1", state: "finished", activity: null, changes: [], ahead: 0, copy: "", track: "" },
+  { name: "issue-triage-1", task: "issue-triage: #453 search fails when the file is over 2 GB", status: "active", created_ms: now - 2 * 86400e3, last_ms: now - 2 * 86400e3 + 900e3, terminal: "lantern--issue-triage-1", state: "live", activity: "done", changes: [], ahead: 0, copy: "/Users/you/Rinne/workspaces/lantern/sessions/issue-triage-1/copy", track: "" },
+  { name: "cache-retry", task: "Retry uploads when the cache is busy", status: "active", created_ms: now - 4 * 86400e3, last_ms: now - 3 * 86400e3, terminal: "lantern--cache-retry", state: null, activity: null, changes: ["src/upload/retry.ts"], ahead: 1, copy: "/Users/you/Rinne/workspaces/lantern/sessions/cache-retry/copy", track: "src/upload/" },
+  { name: "search-index", task: "", status: "active", created_ms: now - 18 * 86400e3, last_ms: now - 12 * 86400e3, terminal: "lantern--search-index", state: "finished", activity: null, changes: [], ahead: 3, copy: "/Users/you/Rinne/workspaces/lantern/sessions/search-index/copy", track: "src/search/" },
+  { name: "old-spike", task: "Spike: stream uploads in chunks", status: "merged", created_ms: now - 50 * 86400e3, last_ms: now - 45 * 86400e3, terminal: "lantern--old-spike", state: null, activity: null, changes: [], ahead: 0, copy: "", track: "src/upload/" },
+];
+const others = [
+  { slug: "harbor", repo: "/Users/you/code/harbor", base: "main", overlaps: {}, escalations: [], sessions: [
+    { name: "login-flow", task: "Add passkey sign-in", status: "active", created_ms: now - 7200e3, terminal: "harbor--login-flow", state: "live", activity: "working", changes: ["web/login.tsx"], ahead: 1, copy: "/Users/you/Rinne/workspaces/harbor/sessions/login-flow/copy", track: "web/" },
+    { name: "rate-limit", task: "Rate-limit the public API", status: "active", created_ms: now - 6 * 86400e3, terminal: "harbor--rate-limit", state: null, activity: null, changes: [], ahead: 0, copy: "/Users/you/Rinne/workspaces/harbor/sessions/rate-limit/copy", track: "api/" },
+  ] },
+  { slug: "ledger-api", repo: "/Users/you/code/ledger-api", base: "main", overlaps: {}, escalations: [], sessions: [] },
+  { slug: "old-site", repo: "/Users/you/code/old-site", base: "main", overlaps: {}, escalations: [], sessions: [
+    { name: "move-to-astro", task: "Move the site to Astro", status: "merged", created_ms: now - 40 * 86400e3, terminal: "old-site--move-to-astro", state: null, activity: null, changes: [], ahead: 0, copy: "", track: "" },
+  ] },
 ];
 const handlers: Record<string, (a: any) => unknown> = {
   settings_get: () => ({ onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"] }),
+  notify_permission: () => "allowed",
   workflow_list: () => [{ name: "issue-triage", cases: 40, has_cases: true, running: false, summary }, { name: "pr-type", cases: 0, has_cases: false, running: false, summary: null }],
   workflow_read: () => ({ has_cases: true, workflow: "# Issue triage\n\nInputs: {{Issue}}\n\n## Task\nSuggest labels for {{Issue}}\n\n## Steps\n1. Read the issue\n2. Pick labels (review stop)\n", instructions: "You label new GitHub issues for example/lantern.\nUse needs-repro only when the issue gives no steps, version or log. (F1)\n", failures: "# Failures\n\n- (F1) Added needs-repro to an issue with full steps and logs\n", journal: "", proposals: "# Proposals\n\n- R3: allow reading closed pull requests\n", summary, baseline: batch, rounds: rounds.map((r) => ({ round: r.round, scores: r.paired ? { old: batch, new: batch } : null })) }),
   workflow_labels: () => ({ training: Object.keys(batch).map((id) => ({ id, input: `Issue #${id}: search fails with error E339 when the file is over 2 GB`, label: ["bug"] })), holdout_count: 20, holdout_used: true }),
@@ -30,7 +45,8 @@ const handlers: Record<string, (a: any) => unknown> = {
   workflow_versions: () => [{ name: "v1", commit: "a1b2c3d", when: "2026-11-27T10:00:00+05:30" }, { name: "v2", commit: "e4f5a6b", when: "2026-11-27T12:00:00+05:30" }],
   workflow_inputs: () => ["Issue"],
   harness_overview: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
-  workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }],
+  workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
+  workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
   bot_list: () => [{ slug: "triage-bot", name: "Triage bot", role: "Sorts new issues", colour: "gold", repo: "/Users/you/code/lantern", model: "sonnet", tools: ["shell"], job: "When I ask, read new issues and suggest labels and a priority.", effort: "medium", pinned: true, memory: "Labels: bug, docs", workspace: "lantern", terminal: "lantern--bot-triage-bot", state: null, activity: null }],
   bot_thread: () => [

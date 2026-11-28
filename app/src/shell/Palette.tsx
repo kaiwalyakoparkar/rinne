@@ -47,6 +47,7 @@ const KEYS: [string, string][] = [
   ["⌘,", "Settings (Connections)"],
   ["⌘↵", "Submit: start a task on Home, create a bot, approve in Inbox"],
   ["↵ / ⇧↵", "In a bot chat: send / new line"],
+  ["↑ ↓ / ↵", "In the sessions list: move / open the session"],
   ["Esc", "Close a dialog"],
 ];
 

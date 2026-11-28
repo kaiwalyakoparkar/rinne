@@ -34,3 +34,7 @@ tauri-plugin-notification = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5" # already in the tree via tao; used to catch Dock Quit (native.rs)
+# Already in the tree too: ask macOS whether Rinne may show notifications, and ask the user (native.rs)
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }

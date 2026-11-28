@@ -46,6 +46,13 @@ pub fn latest_transcript(home: &Path, cwd: &Path) -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
+/// When Claude Code last wrote a transcript for `cwd` (ms since epoch): the session's last activity. One directory
+/// listing and a stat per file, no file contents read, so it is cheap enough for the 4 s session poll.
+pub fn last_activity_ms(home: &Path, cwd: &Path) -> Option<u128> {
+    let t = std::fs::metadata(latest_transcript(home, cwd)?).ok()?.modified().ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis())
+}
+
 fn human_text(v: &Value) -> Option<String> {
     if v["type"] != "user" || v["origin"]["kind"] != "human" {
         return None;
@@ -283,5 +290,20 @@ mod tests {
         let link = std::env::temp_dir().join("rinne-project-dir-link"); // reused across runs
         let _ = std::os::unix::fs::symlink(&real, &link);
         assert_eq!(project_dir(Path::new("/h"), &link), project_dir(Path::new("/h"), &real), "symlinked cwd resolves like Claude Code");
+    }
+
+    #[test]
+    fn last_activity_is_the_newest_transcript_time() {
+        let h = tempfile::tempdir().unwrap();
+        let cwd = Path::new("/no/such/copy");
+        assert_eq!(last_activity_ms(h.path(), cwd), None, "no transcript yet");
+        let dir = project_dir(h.path(), cwd);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        assert_eq!(last_activity_ms(h.path(), cwd), None, "only .jsonl files count");
+        let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        std::fs::write(dir.join("a.jsonl"), "{}\n").unwrap();
+        let t = last_activity_ms(h.path(), cwd).unwrap();
+        assert!(t + 2000 >= before && t <= before + 60_000, "{t} vs {before}");
     }
 }

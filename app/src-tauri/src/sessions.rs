@@ -94,6 +94,8 @@ pub struct SessInfo {
     ahead: usize,
     copy: String,
     track: String,
+    /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
+    last_ms: Option<u128>,
 }
 
 #[derive(Serialize)]
@@ -171,18 +173,21 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
     // git status for every active session: off the async runtime's threads.
     tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
+        let user_home = dirs::home_dir();
         for ws in Workspace::list(&home()) {
             let Ok(reg) = ws.registry() else { continue }; // one unreadable registry must not hide the rest
             let sessions = reg.sessions.iter().filter(|s| s.status != "discarded").map(|s| {
                 let term = terminal_name(&ws.slug, &s.name);
                 let t = terms.get(&term);
                 let active = s.status == "active";
+                let copy = ws.session(&s.name).copy;
                 SessInfo {
+                    last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
                     name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
                     state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
                     changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
                     ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
-                    copy: ws.session(&s.name).copy.to_string_lossy().into_owned(),
+                    copy: copy.to_string_lossy().into_owned(),
                     track: s.track.clone(),
                     terminal: term,
                 }

@@ -168,6 +168,88 @@ pub fn app_notify(app: AppHandle, title: String, body: String) -> Result<(), Str
     app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 
+/// Whether macOS lets Rinne show notifications: "allowed", "denied" or "unknown" (never asked). macOS asks only once:
+/// after Don't Allow, or after the prompt is closed with its ×, it stays "denied" and only System Settings can turn it
+/// back on. Sending meanwhile still returns ok, the banner is just dropped. With `ask` and "unknown", asks macOS and
+/// waits (up to two minutes) for the answer. An ad-hoc signed build is refused that request (UNErrorDomain 1) and
+/// reads back "unknown" even once allowed; its first notification is what shows the Allow prompt, so callers send on
+/// anything but "denied". "denied" is only seen when the bundle is signed as io.gravitee.rinne (tauri.conf.json).
+#[tauri::command]
+pub async fn notify_permission(ask: bool) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let mut status = mac::status().await;
+        if ask && status == "unknown" {
+            mac::ask().await;
+            status = mac::status().await;
+        }
+        status.into()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = ask;
+        "allowed".into()
+    }
+}
+
+/// Opens System Settings → Notifications at Rinne's entry.
+#[tauri::command]
+pub fn notify_settings(app: AppHandle) -> Result<(), String> {
+    let url = format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}", app.config().identifier);
+    std::process::Command::new("open").arg(url).status().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
+    use objc2_foundation::NSError;
+    use objc2_user_notifications::{UNAuthorizationOptions, UNAuthorizationStatus, UNNotificationSettings, UNUserNotificationCenter};
+    use std::ptr::NonNull;
+    use std::sync::Mutex;
+    use tokio::sync::oneshot;
+
+    /// UNUserNotificationCenter throws (and the app aborts) outside an .app bundle, as in `tauri dev`. The dev build
+    /// sends as Terminal anyway (tauri-plugin-notification), so there is nothing of Rinne's to ask about.
+    fn bundled() -> bool {
+        std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+    }
+
+    /// A sender a completion block can call (blocks are `Fn`); the first answer wins.
+    fn reply<T: 'static>() -> (impl Fn(T) + 'static, oneshot::Receiver<T>) {
+        let (tx, rx) = oneshot::channel();
+        let tx = Mutex::new(Some(tx));
+        (move |v| if let Some(tx) = tx.lock().unwrap().take() { let _ = tx.send(v); }, rx)
+    }
+
+    pub async fn status() -> &'static str {
+        if !bundled() {
+            return "allowed";
+        }
+        let (send, rx) = reply();
+        {
+            // Not Send: dropped before the await. The center copies the block.
+            let block = RcBlock::new(move |s: NonNull<UNNotificationSettings>| send(unsafe { s.as_ref() }.authorizationStatus()));
+            UNUserNotificationCenter::currentNotificationCenter().getNotificationSettingsWithCompletionHandler(&block);
+        }
+        match rx.await {
+            Ok(UNAuthorizationStatus::Denied) => "denied",
+            Ok(UNAuthorizationStatus::NotDetermined) | Err(_) => "unknown",
+            Ok(_) => "allowed", // authorized, provisional, ephemeral
+        }
+    }
+
+    pub async fn ask() {
+        let (send, rx) = reply();
+        {
+            let block = RcBlock::new(move |_: Bool, _: *mut NSError| send(()));
+            UNUserNotificationCenter::currentNotificationCenter()
+                .requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &block);
+        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -310,9 +310,43 @@ function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: 
   );
 }
 
-/** Sends one notification now: macOS asks the first time whether Rinne may show them. */
+/** macOS's answer for Rinne ("allowed", "denied", "unknown"), checked again whenever the window comes to the front. */
+function useNoticeState() {
+  const [state, setState] = useState("");
+  useEffect(() => {
+    const check = () => invoke<string>("notify_permission", { ask: false }).then(setState).catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, []);
+  return [state, setState] as const;
+}
+
+/** Asks macOS the first time (its own prompt), then sends one notification. macOS asks only once: when it blocks
+ *  Rinne, this says so and opens System Settings instead. */
 function TestNotice() {
-  return <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => invoke("app_notify", { title: "Rinne", body: "Notifications are on. Rinne tells you here when something needs you." }).catch(() => {})}>Try a notification</button>;
+  const [state, setState] = useNoticeState();
+  const tryIt = async () => {
+    setState("asking");
+    const s = await invoke<string>("notify_permission", { ask: true }).catch(() => "allowed");
+    setState(s);
+    // "unknown" sends too: an ad-hoc signed app may not ask through the modern API, and its first notification is
+    // what makes macOS show the Allow prompt.
+    if (s !== "denied") invoke("app_notify", { title: "Rinne", body: "Notifications are on. Rinne tells you here when something needs you." }).catch(() => {});
+  };
+  if (state === "denied") return (
+    <span className="row" style={{ flex: "none", gap: 8 }}>
+      <span className="chip chip--warn">Blocked by macOS</span>
+      <button className="btn btn--secondary btn--sm" onClick={() => invoke("notify_settings").catch(() => {})}>Open System Settings</button>
+    </span>
+  );
+  return <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} disabled={state === "asking"} onClick={tryIt}>{state === "asking" ? "Answer the macOS prompt…" : "Try a notification"}</button>;
+}
+
+/** The plain-words line under the switch while macOS blocks Rinne's notifications. */
+function NoticeBlocked() {
+  const [state] = useNoticeState();
+  return state === "denied" ? <><br /><span className="small" style={{ color: "var(--warn)" }}>macOS is blocking Rinne's notifications, so none will show. In System Settings → Notifications → Rinne, turn on Allow notifications.</span></> : null;
 }
 
 function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
@@ -323,7 +357,7 @@ function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
     <section className="stack">
       <div className="row"><h2>Notifications</h2><span className="small">Only while Rinne is in the background. The Dock icon always counts what needs you.</span></div>
       <div className="card card--list">
-        <div className="li"><span style={{ flex: 1 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">An approval, a folder-trust question, or a session or bot that finished. No sounds.</span></span>
+        <div className="li"><span style={{ flex: 1 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">An approval, a folder-trust question, or a session or bot that finished. No sounds.</span>{on && <NoticeBlocked />}</span>
           {on && <TestNotice />}
           <button role="switch" aria-checked={on} aria-label="Notifications" onClick={toggle}
             style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
