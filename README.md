@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="app/src-tauri/icons/rinne.svg" alt="Rinne logo" width="128" height="128">
+
 # 輪廻 Rinne
 
 **Run coding agents on your Mac. Approve every outside write yourself. Make your workflows better, one measured round at a time.**
