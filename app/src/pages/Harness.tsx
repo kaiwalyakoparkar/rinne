@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import type { Labels, Overview, Version } from "../api";
 import { invoke } from "@tauri-apps/api/core";
 import { ChooseButton } from "../pick";
-import { api, Batch, err, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
+import { api, Batch, count, err, failed, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
 import { answerReview, startLoop, stopLoop, useLive } from "./loopStore";
@@ -44,7 +44,7 @@ export function HarnessList({ onError }: { onError: (m: string) => void }) {
         {list && rows.length === 0 ? (
           <div className="empty">
             <h2 style={{ color: "var(--ink)" }}>{list.length ? "No workflows match" : "No workflows yet"}</h2>
-            <p>{list.length ? "Try another name." : "Bring past examples with the right answers, and the loop tunes a worker on them."}</p>
+            <p>{list.length ? "Try another name." : "Bring past examples with the right answers, and the loop tunes a worker on them. Press New workflow to start."}</p>
             {!list.length && <button className="btn btn--secondary" onClick={() => go({ page: "newworkflow" })}>New workflow</button>}
           </div>
         ) : (
@@ -92,7 +92,7 @@ export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
     try {
       await api.workflowCreate({ ...f, name: f.name.trim() });
       go({ page: "workflow", name: f.name.trim() });
-    } catch (e) { onError(err(e)); } finally { setBusy(false); }
+    } catch (e) { onError(failed("create the workflow", e)); } finally { setBusy(false); }
   }
   return (
     <div className="main--centered"><div>
@@ -146,7 +146,7 @@ export function WorkflowPage({ name, tab, onError }: { name: string; tab?: strin
   const running = !!live && !live.summary && !live.error;
   return (
     <div className="main">
-      <nav aria-label="Harness steps" className="card" style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 12px", overflowX: "auto", whiteSpace: "nowrap", fontSize: 13 }}>
+      <nav aria-label="Harness steps" className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "8px 12px", whiteSpace: "nowrap", fontSize: 13 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-3)", marginRight: 8 }}>{name}</span>
         {TABS.map(([k, label], i) => (
           <span key={k} className="row" style={{ gap: 4 }}>
@@ -193,7 +193,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
       <header className="header">
         <div className="titles">
           <h1>Rounds, rules and labels</h1>
-          <p className="sub">{running ? `Running · ${live!.phase}${live!.round ? ` · round ${live!.round}` : ""}` : s ? `Score ${fmt(s.final_score)} after ${s.rounds.length} rounds, from ${fmt(s.baseline)}.` : "Not run yet. The first run measures the baseline, then the tuner proposes one change per round."}</p>
+          <p className="sub">{running ? `Running · ${live!.phase === "waiting for your review" ? "needs you to review a change" : live!.phase}${live!.round ? ` · round ${live!.round}` : ""}` : s ? `Score ${fmt(s.final_score)} after ${count(s.rounds.length, "round")}, from ${fmt(s.baseline)}.` : "Not run yet. The first run measures the baseline, then the tuner proposes one change per round."}</p>
         </div>
         <div className="actions">
           {running ? <button className="btn btn--secondary" onClick={() => stopLoop(name)}>Stop</button>
@@ -203,7 +203,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
       {live?.error && <div className="card card--pad card--bad"><b>The loop stopped</b><span className="small">{live.error}</span></div>}
       {running && live!.review && (
         <section className="card card--pad card--attn">
-          <div className="row"><span className="eyebrow">Round {live!.review.round} · waiting for you</span></div>
+          <div className="row"><span className="eyebrow">Round {live!.review.round} · Needs you</span></div>
           <h2>The tuner proposes one change</h2>
           <div className="trace">{live!.review.diff || "(no diff)"}</div>
           <div className="grid2"><div className="stack" style={{ gap: 4 }}><b>Reason</b><span className="small">{live!.review.reason || "—"}</span></div><div className="stack" style={{ gap: 4 }}><b>Prediction</b><span className="small">{live!.review.predict || "—"}</span></div></div>
@@ -229,7 +229,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
             <label className="field">Tuner model<select className="input" value={cfg.tuner_model} onChange={(e) => setCfg({ ...cfg, tuner_model: e.target.value })}>{["sonnet", "opus", "haiku"].map((m) => <option key={m}>{m}</option>)}</select></label>
           </div>
           <label className="row" style={{ gap: 8, fontWeight: 500 }}><input type="checkbox" checked={cfg.review} onChange={(e) => setCfg({ ...cfg, review: e.target.checked })} />Ask me before testing each change (you can veto it)</label>
-          <span className="small">About {cases ? cases * cfg.repeats * (1 + 2 * cfg.rounds) : "cases × runs × (1 + 2 × rounds)"} worker runs plus {cfg.rounds} tuner calls, on your own Claude plan. The loop pauses nothing: it runs until done or stopped.</span>
+          <span className="small">About {cases ? cases * cfg.repeats * (1 + 2 * cfg.rounds) : "cases × runs × (1 + 2 × rounds)"} worker runs plus {count(cfg.rounds, "tuner call")}, on your own Claude plan. The loop pauses nothing: it runs until done or stopped.</span>
         </section>
       )}
       {bars.length > 0 && (
@@ -284,7 +284,7 @@ function Runs({ files }: { files: WorkflowFiles }) {
   return (
     <>
       <header className="header">
-        <div className="titles"><h1>Every run and its score</h1><p className="sub">Each run checked by your score code. {total} scored runs in {label}; unscored runs are left out, never counted as 0.</p></div>
+        <div className="titles"><h1>Every run and its score</h1><p className="sub">Each run checked by your score code. {count(total, "scored run")} in {label}; unscored runs are left out, never counted as 0.</p></div>
         <div className="actions">
           <select className="input" value={sel} onChange={(e) => setSel(Number(e.target.value))}>{sets.map(([l], i) => <option key={l} value={i}>{l}</option>)}</select>
         </div>
@@ -325,7 +325,7 @@ function Rules({ name, files, onError, onSaved }: { name: string; files: Workflo
   const [rule, setRule] = useState("");
   const tags = [...files.failures.matchAll(/\(F(\d+)\)|^F(\d+)\b/gm)].map((m) => Number(m[1] ?? m[2]));
   const next = (tags.length ? Math.max(...tags) : 0) + 1;
-  const save = (file: "failures" | "instructions", text: string) => api.workflowSave(name, file, text).then(onSaved).catch((e) => onError(err(e)));
+  const save = (file: "failures" | "instructions", text: string) => api.workflowSave(name, file, text).then(onSaved).catch((e) => onError(failed(`save ${file}`, e)));
   async function addRule() {
     const f = `${fail.trimEnd()}\n- (F${next}) ${rule.trim()}\n`;
     setFail(f);
@@ -387,7 +387,7 @@ function Final({ summary: s, running }: { summary: WorkflowFiles["summary"]; run
         <p className="sub">The newest cases, sealed in the vault. Neither agent has seen them. The loop opens them once, after its last round, and only if a change was kept.</p>
         <div className="row" style={{ gap: 24 }}>
           <span>Training score <b>{fmt(s?.final_score)}</b></span>
-          <span>{s ? `${s.rounds.length} rounds · ${s.rounds.filter((r) => r.verdict === "kept").length} kept` : "No rounds yet"}</span>
+          <span>{s ? `${count(s.rounds.length, "round")} · ${s.rounds.filter((r) => r.verdict === "kept").length} kept` : "No rounds yet"}</span>
         </div>
         <span className="row small" style={{ color: "var(--warn)" }}>{icons.lock}{running ? "Runs at the end of the current loop." : s ? "No change was kept, so there was nothing to check." : "Opens once and can’t be undone."}</span>
       </section>
@@ -423,7 +423,7 @@ function Run({ name, files, onError }: { name: string; files: WorkflowFiles; onE
   async function run() {
     setBusy(true);
     try { const term = await api.workflowRun(name, slug, inputs.map((i) => [i, values[i] ?? ""])); setActive({ slug, session: term.split("--").slice(1).join("--"), term, label: inputs.map((i) => values[i]).join(", ") }); }
-    catch (e) { onError(err(e)); } finally { setBusy(false); }
+    catch (e) { onError(failed(`run ${name}`, e)); } finally { setBusy(false); }
   }
   if (active) return <Running name={name} run={active} onBack={() => setActive(null)} onError={onError} />;
   return (
@@ -451,7 +451,7 @@ function AddCases({ name, onError, onDone }: { name: string; onError: (m: string
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
-    try { await api.workflowAddCases({ name, ...f }); onDone(); } catch (e) { onError(err(e)); } finally { setBusy(false); }
+    try { await api.workflowAddCases({ name, ...f }); onDone(); } catch (e) { onError(failed("seal the cases", e)); } finally { setBusy(false); }
   }
   return (
     <>
@@ -483,7 +483,7 @@ function OverviewCard() {
       <section className="card card--pad">
         <div className="stack" style={{ gap: 4 }}><h2>Patterns across workflows</h2><span className="small">Checks that fail most in each workflow’s latest runs. Counted by code; the tuner sees these names, never labels.</span></div>
         {o.patterns.slice(0, 5).map(([check, wfs, n]) => (
-          <div key={check} className="row"><b style={{ flex: 1 }}>{check}</b><span className="small">{n} failed runs · {wfs.join(", ")}</span></div>
+          <div key={check} className="row"><b style={{ flex: 1 }}>{check}</b><span className="small">{count(n, "failed run")} · {wfs.join(", ")}</span></div>
         ))}
         {!o.patterns.length && <span className="small">No failed checks yet.</span>}
       </section>
@@ -569,7 +569,7 @@ function ScoreTab({ name, onError }: { name: string; onError: (m: string) => voi
 
 function Versions({ name, onError }: { name: string; onError: (m: string) => void }) {
   const [v, setV] = useState<Version[]>([]);
-  const [note, setNote] = useState("");
+  const [using, setUsing] = useState("");
   const load = () => api.versions(name).then(setV).catch((e) => onError(err(e)));
   useEffect(() => { load(); }, [name]);
   if (!v.length) return null;
@@ -580,10 +580,11 @@ function Versions({ name, onError }: { name: string; onError: (m: string) => voi
         <div key={x.name} className="li">
           <b style={{ minWidth: 40 }}>{x.name}</b>
           <span className="small" style={{ flex: 1 }}>{i === 0 ? "Before the first loop" : `After loop ${i}`} · {x.when.slice(0, 16).replace("T", " ")} · <span className="mono">{x.commit}</span></span>
-          <button className="btn btn--secondary btn--sm" onClick={() => api.useVersion(name, x.name).then(() => setNote(`Now using ${x.name}.`)).catch((e) => onError(err(e)))}>Use {x.name}</button>
+          {using === x.name ? <span className="chip chip--ok">In use</span>
+            : <button className="btn btn--secondary btn--sm" onClick={() => api.useVersion(name, x.name).then(() => setUsing(x.name)).catch((e) => onError(err(e)))}>Use {x.name}</button>}
         </div>
       ))}
-      {note && <div className="li small">{note}</div>}
+      {using && <div className="li small">Now using {using}.</div>}
     </section>
   );
 }

@@ -62,7 +62,7 @@ pub fn settings_get() -> Value {
     fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_set(key: String, value: Value) -> Result<(), String> {
     let mut s = settings_get();
     s[key] = value;
@@ -129,7 +129,7 @@ pub fn connections_save(server: Server) -> Result<(), String> {
     fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn connections_remove(name: String) -> Result<(), String> {
     let mut all = servers();
     all.retain(|s| s.name != name);

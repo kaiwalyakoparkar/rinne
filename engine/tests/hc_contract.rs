@@ -70,6 +70,7 @@ async fn run_attach_type_resize_flood_kill() -> anyhow::Result<()> {
     hc.kill(&t.address).await?;
     let left = hc.list().await?;
     assert!(!left.iter().any(|x| x.address == t.address || x.address == y.address));
+    hc.stop_server().await?; // no hc server left behind by the test
     Ok(())
 }
 

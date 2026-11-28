@@ -56,9 +56,11 @@ pub fn selftest_read_hook_answer() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn selftest_report(app: AppHandle, report: serde_json::Value) -> Result<(), String> {
+pub async fn selftest_report(app: AppHandle, report: serde_json::Value, st: tauri::State<'_, crate::AppState>) -> Result<(), String> {
     if !enabled() { return Err("self-test is off".into()); }
     std::fs::write(home().join("selftest.json"), serde_json::to_vec_pretty(&report).unwrap()).map_err(|e| e.to_string())?;
+    // The test's throwaway home: stop its hc server and the sessions in it, so no daemon outlives the run.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), st.stop_hc_if_idle(true)).await;
     app.exit(0);
     Ok(())
 }

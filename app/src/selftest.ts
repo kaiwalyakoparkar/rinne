@@ -1,10 +1,12 @@
 // In-app self-test (only when the app is started with RINNE_SELFTEST=1): drives the real UI by DOM events against
 // the real backend, hc and Claude Code, saves pictures of each screen, then reports to <RINNE_HOME>/selftest.json and
-// quits. Never accepts a prompt on the user's behalf: Claude Code's folder-trust question is only checked for, then
-// cancelled (Ctrl+C or Escape). Never signs in, pushes or posts anything.
+// quits. Claude Code's folder-trust question is answered Yes only for the bot's copy of the throwaway self-test repo
+// (by clicking Rinne's own "Trust and continue" card); the session steps only check the card shows, then cancel.
+// Never signs in, pushes or posts anything.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { toPng } from "html-to-image";
+import { liveTerms } from "./pages/SessionView";
 
 type Step = { step: string; ok: boolean; detail: string };
 const steps: Step[] = [];
@@ -48,25 +50,31 @@ async function fillLabel(label: string, value: string) {
   setValue(el, value);
   await sleep(150);
 }
-const terminalText = () => [...document.querySelectorAll(".xterm-rows")].map((r) => (r as HTMLElement).innerText).join("\n");
+/** What each open terminal shows, from its buffer, not its drawn rows: those wait for animation frames, which stop
+ * while the window is covered by another app (that made "flood output" and "reconnected" time out). */
+const terminalText = () => [...liveTerms].map((t) => { const b = t.buffer.active; return Array.from({ length: t.rows }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? "").join("\n"); }).join("\n");
 function key(k: string, opts: KeyboardEventInit = {}) {
   const ta = document.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
   if (!ta) throw new Error("no terminal input");
   ta.focus();
   ta.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...opts }));
 }
+/** Fails after `ms` instead of waiting forever, so a stuck call becomes a failed step and the report still gets written. */
+function within<T>(what: string, p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(`timed out after ${Math.round(ms / 1000)} s: ${what}`)), ms))]);
+}
 async function shot(name: string) {
   try {
-    const url = await toPng(document.body, { pixelRatio: 1, cacheBust: true });
+    const url = await within(`picture ${name}`, toPng(document.body, { pixelRatio: 1, cacheBust: true }), 20000);
     shots.push(await invoke<string>("selftest_save_png", { name, dataUrl: url }));
   } catch (e) {
     shots.push(`${name}: picture failed: ${e}`);
   }
 }
 
-async function step(name: string, f: () => Promise<string | void>) {
+async function step(name: string, f: () => Promise<string | void>, ms = 420000) {
   try {
-    const d = await f();
+    const d = await within(`step "${name}"`, f(), ms);
     steps.push({ step: name, ok: true, detail: d ?? "" });
   } catch (e) {
     steps.push({ step: name, ok: false, detail: `${e}\n--- screen ---\n${text().slice(0, 900)}` });
@@ -158,8 +166,18 @@ export async function selftest() {
     await fill("upload-bug", "probe-one");
     await click(/^Start session/);
     const t = await waitFor("Claude Code in the terminal", () => { const s = terminalText(); return /trust|Claude Code|Welcome/i.test(s) ? s : null; }, 90000);
+    let fits = "";
+    if (/trust this folder/i.test(terminalText())) {
+      await waitFor("trust card in the session pane", () => button("Trust and continue"), 15000);
+      const card = document.querySelector(".trust-card")!, pane = card.parentElement!.parentElement!, grid = pane.parentElement!;
+      await sleep(1500); // let the terminal fit and any scrollbar settle
+      const r = (e: Element) => e.getBoundingClientRect().right;
+      if (r(card) > r(pane) + 1 || r(pane) > grid.getBoundingClientRect().left + grid.clientWidth + 1 || grid.scrollWidth > grid.clientWidth + 1) throw new Error(`the trust card does not fit its pane (card ${r(card)}, pane ${r(pane)}, grid ${grid.clientWidth}/${grid.scrollWidth})`);
+      await waitFor("Needs you footer lists the session's trust question", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes("probe-one") && f.textContent.includes("asks to trust its folder")), 10000);
+      fits = "trust card fits its pane and the session counts as Needs you; ";
+    }
     await shot("09-session");
-    return t.split("\n").map((l) => l.trim()).filter(Boolean).slice(1, 4).join(" | ");
+    return fits + t.split("\n").map((l) => l.trim()).filter(Boolean).slice(1, 4).join(" | ");
   });
   await step("sessions: resizing the window resizes the terminal", async () => {
     const before = await invoke<[number, number]>("selftest_term_size", { term });
@@ -172,7 +190,7 @@ export async function selftest() {
     return `${before.join("×")} → ${after.join("×")}`;
   });
   await step("sessions: Open in Terminal attaches the same session outside Rinne", async () => {
-    await waitFor("Open in Terminal button", () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Open in Terminal"));
+    await waitFor("Open in Terminal button", () => button("Open in Terminal"));
     const f = await invoke<string>("session_terminal", { id: term });
     if (!f.endsWith(".command")) throw new Error(f);
     return f;
@@ -186,7 +204,12 @@ export async function selftest() {
   });
   await step("sessions: Resume a stopped session", async () => {
     await click("Resume");
-    await waitFor("Claude Code again", () => /trust|Claude Code|Welcome/i.test(terminalText()), 90000);
+    // Was flaky: Escape went out as soon as any of these words showed, while Claude Code was still drawing and not
+    // yet reading keys, and was lost. Wait for the question's last line, which it draws once it reads keys.
+    await waitFor("Claude Code asks again", () => /Esc to cancel/i.test(terminalText()), 90000);
+    // Resume hands the keyboard to the terminal by itself: you can type at once.
+    await waitFor("terminal has focus after Resume", () => document.activeElement?.classList.contains("xterm-helper-textarea"), 5000);
+    await sleep(300);
     key("Escape", { code: "Escape", keyCode: 27 } as KeyboardEventInit);
     await waitFor("session ends again", () => text().includes("This session"), 30000);
   });
@@ -220,7 +243,8 @@ export async function selftest() {
   });
   await step("gate: an outside write waits in the Inbox and Approve releases it", async () => {
     await invoke("selftest_hook");
-    await waitFor("Inbox badge", () => document.querySelector('[aria-label="1 waiting"]'), 15000);
+    const badge = () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0); // the rail's Inbox count
+    await waitFor("Inbox badge", () => badge() === 1, 15000);
     await click(/^Inbox/);
     await click(/Review ›$/);
     await waitFor("approval card", () => text().includes("git push origin rinne/probe"));
@@ -237,21 +261,79 @@ export async function selftest() {
     }
     throw new Error("hook never got an answer");
   });
-  await step("bots: create and start a bot; Pause and Stop it", async () => {
+  await step("bots: create and start a bot; it asks to trust its copy, a message is refused, Trust and continue, it replies; Stop it", async () => {
     await click("New bot");
     await fill("e.g. Triage bot", "Probe bot");
     await fill("/path/to/repo", repo);
     await fill("e.g. When I ask, read new issues and suggest labels and a priority.", "Say hello in one word.");
     await click(/^Create and start/);
     await waitFor("bot running", () => button("Pause") || button("Stop"), 60000);
-    await waitFor("bot chat composer", () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Probe bot"]:not([disabled])'), 90000);
+    const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Probe bot"]');
+    await waitFor("bot chat composer", composer, 90000);
     if (document.querySelector(".xterm")) throw new Error("bot page shows a raw terminal, not the chat");
+    const slug = (await invoke<{ slug: string; name: string }[]>("bot_list")).find((b) => b.name === "Probe bot")!.slug;
+    await waitFor("trust card", () => button("Trust and continue"), 60000);
+    await shot("11a-bot-trust");
+    if (!composer()!.disabled) throw new Error("composer is enabled while the trust question is up");
+    if (![...document.querySelectorAll(".chip")].some((c) => c.textContent === "Needs you")) throw new Error("bot is not shown as Needs you while the trust question is up");
+    // The rail and the Needs you footer poll every 4 s.
+    await waitFor("Needs you footer lists the trust question", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes("asks to trust its folder")), 10000);
+    await waitFor("Inbox badge counts the trust question", () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0) >= 1, 10000);
+    const refused = await invoke("bot_say", { slug, text: "hello?" }).then(() => "sent", (e) => String(e));
+    if (!/trust its folder/.test(refused)) throw new Error(`a message was typed into the trust question: ${refused}`);
+    await click("Trust and continue");
+    // Cleared at once on the click, not on the next 4 s poll.
+    await waitFor("Needs you cleared right after Trust and continue", () => ![...document.querySelectorAll("footer")].some((f) => /Probe bot\s*asks to trust its folder/.test(f.textContent ?? "")), 1500);
+    const thread = () => within("bot_thread", invoke<{ kind: string; text: string }[]>("bot_thread", { slug }), 10000);
+    let reply = "";
+    const end = Date.now() + 180000;
+    while (!reply && Date.now() < end) { reply = (await thread()).find((i) => i.kind === "bot")?.text ?? ""; if (!reply) await sleep(1000); }
+    if (!reply) throw new Error("the bot never replied after Trust and continue (bot_thread found no reply)");
+    await waitFor("composer enabled after trust", () => composer() && !composer()!.disabled, 15000);
+    await waitFor("reply in the chat", () => text().includes(reply.trim().split("\n")[0].slice(0, 40)), 15000);
     await shot("11-bot");
     if (button("Pause")) await click("Pause");
     await click("Stop");
     await waitFor("bot stopped", () => button(/^(Restart|Start)$/), 30000);
     if (document.querySelector(".banner")) throw new Error(`error shown: ${document.querySelector(".banner")!.textContent}`);
-    return "started, paused, stopped";
+    return `refused while asking: ${refused.slice(0, 60)}…; trusted; replied “${reply.trim().slice(0, 60)}”; stopped`;
+  });
+  await step("layout: no sideways scroll or clipped buttons at 960, 1100 and 1440 wide", async () => {
+    const stops: [string, () => Promise<void>, string?][] = [
+      ["Home", () => click("Home")],
+      ["Inbox", () => click(/^Inbox/)],
+      ["Bots", () => click("Bots"), "bots"],
+      ["Sessions Overview", async () => { await click("Sessions"); await click("Overview"); }],
+      ["Open sessions", () => click("Open sessions")],
+      ["Git", () => click("Git"), "git"],
+      ["Harness", () => click("Harness")],
+      ["Rounds", async () => { await click("echo-probe"); await click(/Rounds$/); }],
+      ["Final check", () => click(/Final check$/)],
+      ["Connections", () => click("Connections")],
+    ];
+    const bad: string[] = [];
+    try {
+      for (const [w, h] of [[960, 640], [1100, 720], [1440, 900]]) {
+        await getCurrentWindow().setSize(new LogicalSize(w, h));
+        await sleep(800);
+        for (const [name, go, pic] of stops) {
+          await go();
+          await waitFor("page loaded", () => !text().includes("Loading…") && !text().includes("Checking…"), 15000).catch(() => {});
+          await sleep(400);
+          const de = document.documentElement;
+          if (de.scrollWidth > innerWidth) bad.push(`${w}: ${name} scrolls sideways (${de.scrollWidth} > ${innerWidth})`);
+          for (const b of document.querySelectorAll<HTMLElement>("button")) {
+            if (b.clientWidth && b.scrollWidth > b.clientWidth + 1) bad.push(`${w}: ${name} clips button “${b.innerText.trim().slice(0, 40) || b.getAttribute("aria-label")}” (${b.scrollWidth} > ${b.clientWidth})`);
+          }
+          if (pic) await shot(`14-${w}-${pic}`);
+        }
+      }
+    } finally {
+      await getCurrentWindow().setSize(new LogicalSize(1280, 860));
+      await sleep(800);
+    }
+    if (bad.length) throw new Error(bad.join("\n"));
+    return `${stops.length} pages × 3 sizes fit`;
   });
   await step("connections: agents, GitHub and tools", async () => {
     await click("Connections");

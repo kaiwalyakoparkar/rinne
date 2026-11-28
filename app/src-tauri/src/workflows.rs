@@ -35,7 +35,7 @@ pub fn workflow_save_draft(draft: Draft) -> Result<String, String> {
     Ok(name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_inputs(name: String) -> Result<Vec<String>, String> {
     let wf = Workflow::open(&home(), &name).map_err(e)?;
     Ok(draft::parse(&std::fs::read_to_string(wf.dir.join("workflow.md")).map_err(e)?).inputs)

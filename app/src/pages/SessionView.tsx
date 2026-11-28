@@ -7,11 +7,37 @@ import "@xterm/xterm/css/xterm.css";
 type SessionEvent = { type: "Data"; b64: string } | { type: "Closed" };
 const decode = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 
+/** Claude Code's "trust this folder?" question for a new copy (activity "trust"), answered Yes only on this click. */
+export function TrustCard({ id, copy, onError }: { id: string; copy: string; onError: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div role="alert" className="card card--attn card--pad trust-card" style={{ gap: 8, alignItems: "flex-start" }}>
+      <b>Claude Code asks whether to trust this folder</b>
+      <span className="mono small" style={{ wordBreak: "break-all" }}>{copy}</span>
+      <span className="small">This is Rinne's own copy of the repo you added, so Claude Code has not seen it before. Trusting it lets Claude Code read, edit and run files there.</span>
+      {/* App.tsx clears the "needs you" counts on this event, without waiting for its next poll. */}
+      <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => { setBusy(true); invoke("session_trust", { id }).then(() => window.dispatchEvent(new CustomEvent("rinne-trusted", { detail: id })), (e) => { setBusy(false); onError(String(e)); }); }}>{busy ? "Continuing…" : "Trust and continue"}</button>
+    </div>
+  );
+}
+
+/** Open terminals. The self-test reads their screens from here: xterm draws on animation frames, which macOS pauses
+ * while the window is covered, so the drawn rows can lag behind what the terminal holds. */
+export const liveTerms = new Set<Terminal>();
+
 export default function SessionView({ id, onError }: { id: string; onError: (msg: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [lost, setLost] = useState(false);
+
+  /** Type here at once after opening, Resume, Reconnect or Trust and continue: take focus unless you are in a field
+   * or a dialog (the palette, New session…). A click on a button leaves focus on that button, so that counts as free. */
+  const focusIfFree = () => {
+    const a = document.activeElement;
+    const free = !a || a === document.body || a.tagName === "BUTTON" || a.tagName === "A" || !!host.current?.contains(a);
+    if (free && !a?.closest?.("[role=dialog]") && !document.querySelector("[role=dialog]")) term.current?.focus();
+  };
 
   async function attach() {
     const t = term.current!;
@@ -24,6 +50,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     try {
       await invoke("session_attach", { id, cols: t.cols, rows: t.rows, onEvent: ch });
       setLost(false);
+      focusIfFree();
     } catch (e) {
       setLost(true);
       onError(String(e));
@@ -36,6 +63,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     t.loadAddon(f);
     t.open(host.current!);
     term.current = t;
+    liveTerms.add(t);
     fit.current = f;
     t.onData((data) => invoke("session_write", { id, data }).catch((e) => onError(String(e))));
     const ro = new ResizeObserver(() => {
@@ -44,9 +72,13 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     });
     ro.observe(host.current!);
     attach();
+    const trusted = (e: Event) => { if ((e as CustomEvent<string>).detail === id) focusIfFree(); };
+    window.addEventListener("rinne-trusted", trusted);
     return () => {
+      window.removeEventListener("rinne-trusted", trusted);
       ro.disconnect();
       invoke("session_detach", { id }).catch(() => {});
+      liveTerms.delete(t);
       t.dispose(); // leaves the session running
     };
   }, [id]);

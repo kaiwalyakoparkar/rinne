@@ -1,14 +1,22 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Component, ReactNode, useEffect, useRef, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Connections, Home, Onboarding } from "./pages/Setup";
 import { api, who, WorkflowInfo } from "./api";
 import { Attention, Rail, TitleBar } from "./shell/Shell";
-import { NavContext, Route } from "./shell/nav";
+import { Ask, NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
-import { Bots, NewBot, listBots, BotInfo, botState } from "./pages/Bots";
+import { Bots, NewBot, listBots, BotInfo, botStatus } from "./pages/Bots";
+import { listWorkspaces, WsInfo } from "./pages/Sessions";
+import { Cmd, Palette, Shortcuts } from "./shell/Palette";
 import { useRunning, useFinished } from "./pages/loopStore";
+import { STATUS } from "./status";
 import { Approval, Inbox, usePending } from "./pages/Inbox";
+
+/** ⌘1–⌘6, in rail order. */
+const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "connections" }];
 
 const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
@@ -19,10 +27,31 @@ function loadTheme(): "light" | "dark" {
   try { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
 }
 
+/** A render error shows here instead of blanking the window; the rail stays usable. Keyed by route, so moving on resets it. */
+class ErrorBoundary extends Component<{ children: ReactNode; onHome: () => void }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="main--centered" style={{ flex: 1 }}><div>
+        <section className="card card--pad card--bad" role="alert">
+          <h2>Something went wrong on this page</h2>
+          <p className="small">The rest of Rinne still works. Your sessions and bots keep running.</p>
+          <div className="trace" style={{ maxHeight: 200 }}>{String(this.state.error.message || this.state.error)}</div>
+          <div className="row"><button className="btn btn--primary" onClick={() => this.setState({ error: null })}>Try again</button><button className="btn btn--secondary" onClick={() => { this.setState({ error: null }); this.props.onHome(); }}>Go Home</button></div>
+        </section>
+      </div></div>
+    );
+  }
+}
+
 export default function App() {
   const [route, setRoute] = useState<Route>({ page: "home" });
   useEffect(() => { invoke<{ onboarded?: boolean }>("settings_get").then((s) => { if (!s.onboarded) setRoute({ page: "onboarding" }); }).catch(() => {}); }, []);
-  const [error, setError] = useState("");
+  const [error, setErrorText] = useState("");
+  // Every page's errors come through here: drop the OS's "(os error 2)" tail, the words before it say it.
+  const setError = (m: string) => setErrorText(m.replace(/\s*\(os error \d+\)/g, ""));
   const [theme, setTheme] = useState(loadTheme);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
@@ -34,29 +63,121 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("theme", theme); } catch {} }, [theme]);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, [route, running.length]);
+  // Every terminal's (name, state, activity), for trust questions and "finished" notices. Bots and sessions alike.
+  const [terms, setTerms] = useState<[string, string, string | null][]>([]);
+  const poll = () => { listBots().then(setBots).catch(() => {}); invoke<[string, string, string | null][]>("terminal_states").then((t) => setTerms(t.filter(([n]) => n.includes("--")))).catch(() => {}); };
   useEffect(() => { listBots().then(setBots).catch(() => {}); }, [route, tick, pending.length]);
+  useEffect(() => { poll(); const t = setInterval(poll, 4000); return () => clearInterval(t); }, []);
+  // "Trust and continue" was clicked: stop counting it now, before the next poll sees Claude Code move on.
+  const [trusted, setTrusted] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const f = (e: Event) => { setTrusted((t) => ({ ...t, [(e as CustomEvent<string>).detail]: Date.now() })); setTimeout(poll, 800); };
+    window.addEventListener("rinne-trusted", f);
+    return () => window.removeEventListener("rinne-trusted", f);
+  }, []);
+  const justTrusted = (term: string | null) => !!term && Date.now() - (trusted[term] ?? 0) < 15000;
+  // Sessions and bots whose Claude Code asks whether to trust their new copy: they need you too.
+  const asks: Ask[] = terms.filter(([n, s, a]) => s === "live" && a === "trust" && !waiting.includes(n) && !justTrusted(n)).map(([n]) => {
+    const b = bots.find((x) => x.terminal === n);
+    return b ? { term: n, name: b.name, route: { page: "bots", bot: b.slug } } : { term: n, name: who(n), route: { page: "sessions", session: n } };
+  });
+  const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
+
+  // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
+  const notify = (term: string, body: string) => { if (isTauri() && !document.hasFocus()) invoke("app_notify", { title: nameOf(term), body }).catch(() => {}); };
+  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...asks.map((a) => `Asks to trust its folder|${a.term}`)];
+  const seenNeeds = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
+    if (seenNeeds.current) for (const k of needs) if (!seenNeeds.current.includes(k)) { const i = k.indexOf("|"); notify(k.slice(i + 1), k.slice(0, i)); }
+    seenNeeds.current = needs;
+  }, [needs.join(",")]);
+  const seenActivity = useRef<Record<string, string | null>>({});
+  useEffect(() => {
+    const now: Record<string, string | null> = Object.fromEntries(terms.map(([n, s, a]) => [n, s === "live" ? a : s]));
+    for (const n in now) if (seenActivity.current[n] === "working" && (now[n] === "done" || now[n] === "finished")) notify(n, "Finished");
+    seenActivity.current = now;
+  }, [terms]);
 
   const go = (r: Route) => { setError(""); setRoute(r); };
+  const [sheet, setSheet] = useState<"palette" | "keys" | null>(null);
+  const [wss, setWss] = useState<WsInfo[]>([]);
+  useEffect(() => { if (sheet === "palette") listWorkspaces().then(setWss).catch(() => {}); }, [sheet]);
+  const [gateOff, setGateOff] = useState<string | null>(null);
+  useEffect(() => { invoke<string | null>("gate_status").then(setGateOff).catch(() => {}); }, []);
+  const [reload, setReload] = useState(0);
+
+  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘6, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
+  // sends "menu"; this key handler only runs in the browser preview, so nothing fires twice.
+  const onMenu = useRef<(id: string) => void>(() => {});
+  onMenu.current = (id: string) => {
+    const n = Number(id.replace("go-", ""));
+    if (id.startsWith("go-") && n >= 1 && n <= PAGES.length) { setSheet(null); go(PAGES[n - 1]); }
+    else if (id === "palette") setSheet((s) => (s === "palette" ? null : "palette"));
+    else if (id === "keys") setSheet((s) => (s === "keys" ? null : "keys"));
+    else if (id === "new-session") { setSheet(null); go({ page: "sessions", create: true }); }
+    else if (id === "new-bot") { setSheet(null); go({ page: "newbot" }); }
+    else if (id === "new-workflow") { setSheet(null); go({ page: "newworkflow" }); }
+    else if (id === "settings") { setSheet(null); go({ page: "connections" }); }
+    else if (id === "welcome") { setSheet(null); go({ page: "onboarding" }); }
+    else if (id === "theme") setTheme((t) => (t === "light" ? "dark" : "light"));
+  };
+  useEffect(() => {
+    if (!isTauri()) return;
+    const un = listen<string>("menu", (e) => onMenu.current(e.payload));
+    return () => { un.then((f) => f()); };
+  }, []);
+  useEffect(() => {
+    if (isTauri()) return;
+    const k = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.ctrlKey || e.altKey || route.page === "onboarding") return;
+      if ((e.target as Element | null)?.closest?.(".xterm")) return; // a focused terminal keeps its keys
+      const n = Number(e.key), key = e.key.toLowerCase();
+      const id = n >= 1 && n <= PAGES.length ? `go-${n}` : key === "k" ? "palette" : key === "/" ? "keys" : key === "," ? "settings" : key === "n" && !document.querySelector("[role=dialog]") ? "new-session" : "";
+      if (id) { e.preventDefault(); onMenu.current(id); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [route.page]);
+  const cmds: Cmd[] = [
+    ...PAGES.map((r, i) => ({ group: `Page · ⌘${i + 1}`, label: TITLES[r.page], run: () => go(r) })),
+    { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
+    { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
+    { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
+    { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: () => setTheme(theme === "light" ? "dark" : "light") },
+    { group: "Action", label: "Keyboard shortcuts", run: () => setTimeout(() => setSheet("keys")) },
+    { group: "Action", label: "Show the welcome again", run: () => go({ page: "onboarding" }) },
+    ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: `Session · ${w.slug}`, label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
+    ...bots.map((b) => ({ group: "Bot", label: b.name, run: () => go({ page: "bots", bot: b.slug }) })),
+    ...workflows.map((w) => ({ group: "Workflow", label: w.name, run: () => go({ page: "workflow", name: w.name }) })),
+  ];
+  const small = { color: "inherit", minHeight: 24, padding: "0 8px" };
+  const banner = <>
+    {gateOff && <div className="banner banner--warn" role="alert"><b>Approvals are off:</b> {gateOff} Until then, anything a session or bot tries to send outside its own copy is refused.</div>}
+    {error && <div className="banner row" role="alert" style={{ gap: 8 }}><span style={{ flex: 1, minWidth: 0 }}>{error}</span>
+      {/terminal engine/.test(error) && <button className="btn btn--ghost btn--sm" style={small} onClick={() => { setError(""); setReload((r) => r + 1); }}>Retry</button>}
+      <button className="btn btn--ghost btn--sm" style={small} aria-label="Dismiss" onClick={() => setError("")}>✕</button></div>}
+  </>;
   const title = route.page === "workflow" ? `Harness · ${route.name}` : TITLES[route.page];
   let page: React.ReactNode = null;
   switch (route.page) {
-    case "home": page = <Home onError={setError} />; break;
+    case "home": page = <Home asks={asks} onError={setError} />; break;
     case "connections": page = <Connections onError={setError} />; break;
     case "onboarding": page = <Onboarding onDone={() => setTick(tick + 1)} onError={setError} />; break;
     case "harness": page = <HarnessList onError={setError} />; break;
     case "newworkflow": page = <NewWorkflow onError={setError} />; break;
     case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
-    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
+    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
-    case "sessions": page = <Sessions open={route.session} onError={setError} />; break;
+    case "sessions": page = <Sessions open={route.session} create={route.create} onError={setError} />; break;
   }
   if (route.page === "onboarding") {
     return (
       <NavContext.Provider value={go}>
         <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
           <TitleBar title="Welcome to Rinne" />
-          <div className="content">{error && <div className="banner" role="alert">{error}</div>}<div className="scroll">{page}</div></div>
+          <div className="content">{banner}<div className="scroll"><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div></div>
         </div>
       </NavContext.Provider>
     );
@@ -68,20 +189,22 @@ export default function App() {
         <Rail
           active={route.page}
           activeItem={route.page === "workflow" ? route.name : route.page === "bots" ? route.bot : undefined}
-          inboxCount={waiting.length}
-          bots={bots.map((b) => { const st = botState(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "running" ? "running" : st === "waiting" ? "waiting" : "idle", note: st === "running" ? "Running" : undefined, count: st === "waiting" ? pending.filter((p) => p.session === b.terminal).length : undefined }; })}
-          workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? "Running" : undefined }))}
+          inboxCount={needs.length}
+          bots={bots.map((b) => { const st = justTrusted(b.terminal) && b.activity === "trust" ? "working" : botStatus(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "working" ? "running" : st === "needs" ? "waiting" : "idle", note: st === "working" || st === "finished" ? STATUS[st].label : undefined, count: st === "needs" ? Math.max(1, pending.filter((p) => p.session === b.terminal).length) : undefined }; })}
+          workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? STATUS.working.label : undefined }))}
           theme={theme}
           onTheme={() => setTheme(theme === "light" ? "dark" : "light")}
         />
         <div className="content">
-          {error && <div className="banner" role="alert">{error}</div>}
-          <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}>{page}</div>
+          {banner}
+          <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div>
           <Attention
-            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> is waiting on you</>, route: { page: "inbox", approve: s } }))}
+            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> wants your approval</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> asks to trust its folder</>, route: a.route })))}
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
+        {sheet === "palette" && <Palette cmds={cmds} onClose={() => setSheet(null)} />}
+        {sheet === "keys" && <Shortcuts onClose={() => setSheet(null)} />}
       </div>
     </NavContext.Provider>
   );

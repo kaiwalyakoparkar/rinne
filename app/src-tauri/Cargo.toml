@@ -27,4 +27,10 @@ rinne-core = { version = "0.1.0", path = "../../core" }
 dirs = "7.0.0"
 base64 = "0.23.1"
 tauri-plugin-dialog = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
 
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5" # already in the tree via tao; used to catch Dock Quit (native.rs)

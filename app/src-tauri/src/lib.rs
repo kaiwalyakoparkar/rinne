@@ -10,6 +10,7 @@ use tauri::{Manager, State};
 mod bots;
 mod gate;
 mod loops;
+mod native;
 mod selftest;
 mod sessions;
 mod setup;
@@ -40,6 +41,8 @@ pub(crate) struct AppState {
     hc: tokio::sync::Mutex<Option<HcClient>>,
     /// "<window label>|<terminal>" -> attached channel: the same session can be open in several windows.
     attached: std::sync::Mutex<HashMap<String, u32>>,
+    /// Set on quit once hc is being stopped: nothing may start it again (the wake loop would reconnect).
+    quitting: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Serialize)]
@@ -61,19 +64,34 @@ impl AppState {
 
     pub(crate) async fn client(&self) -> Result<HcClient, String> {
         let mut hc = self.hc.lock().await;
+        if self.quitting.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("Rinne is quitting.".into());
+        }
         if let Some(c) = hc.as_ref().filter(|c| !c.is_dead()) {
             return Ok(c.clone());
         }
         self.attached.lock().unwrap().clear();
         if !self.hc_bin.is_file() {
-            return Err(format!("Rinne's terminal engine is missing: {}", self.hc_bin.display()));
+            return Err(format!("Could not reach the terminal engine: it is missing from this copy of Rinne ({}). Reinstall Rinne.", self.hc_bin.display()));
         }
         let c = tokio::time::timeout(std::time::Duration::from_secs(10), HcClient::connect(&self.hc_bin, &hc_session()))
             .await
-            .map_err(|_| "Rinne's terminal engine did not answer within 10 seconds.".to_string())?
-            .map_err(|e| format!("{e:#}"))?;
+            .map_err(|_| "Could not reach the terminal engine: it did not answer within 10 seconds. Try again.".to_string())?
+            .map_err(|e| format!("Could not reach the terminal engine. Try again; if it keeps failing, quit and reopen Rinne. ({e:#})"))?;
         *hc = Some(c.clone());
         Ok(c)
+    }
+
+    /// On quit: stop this home's hc server when no terminal is live, so nothing is left running for nothing. Live
+    /// sessions keep running after quit by design. `always`: the self-test's throwaway home.
+    pub(crate) async fn stop_hc_if_idle(&self, always: bool) {
+        if self.quitting.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return; // already stopped (the self-test stops it before it quits)
+        }
+        let Some(hc) = self.hc.lock().await.clone().filter(|c| !c.is_dead()) else { return };
+        if always || hc.list().await.is_ok_and(|l| l.is_empty()) {
+            let _ = hc.stop_server().await;
+        }
     }
 
     /// Turn an engine error into a UI message; drop a dead connection so the next command reconnects.
@@ -83,10 +101,21 @@ impl AppState {
             *self.hc.lock().await = None;
             self.attached.lock().unwrap().clear();
         }
-        msg
+        plain(&msg)
     }
 }
 
+/// hc's words in plain ones; hc's own text stays in brackets for a bug report.
+fn plain(msg: &str) -> String {
+    if msg.contains("hc connection lost") {
+        return "Could not reach the terminal engine: the connection was lost. Try again; Rinne reconnects by itself.".into();
+    }
+    match msg.find("hc error: ") {
+        Some(i) if msg[i..].contains("not found") => format!("That session is not running any more. ({})", &msg[i + 10..]),
+        Some(i) => format!("The terminal engine could not do that. ({})", &msg[i + 10..]),
+        None => msg.into(),
+    }
+}
 #[tauri::command]
 async fn session_attach(
     id: String,
@@ -130,7 +159,7 @@ fn channel_of(st: &AppState, w: &tauri::Window, id: &str) -> Result<u32, String>
 }
 
 /// Open a session in Terminal.app, attached through hc: the same live session, outside Rinne.
-#[tauri::command]
+#[tauri::command(async)]
 fn session_terminal(id: String, st: State<'_, AppState>) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     let dir = loops::home().join("terminals");
@@ -197,9 +226,35 @@ fn hc_bin(resource_dir: &Path) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let mut b = tauri::Builder::default();
+    // One Rinne per data folder: opening it again focuses the open window. A separate RINNE_HOME (the self-test,
+    // a second data folder) is its own app with its own hc and gate, so it skips this and runs alongside.
+    if std::env::var_os("RINNE_HOME").is_none() && !selftest::enabled() {
+        b = b.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }));
+    }
+    // The self-test sizes its own window and must not overwrite the size you left Rinne at.
+    if !selftest::enabled() {
+        b = b.plugin(tauri_plugin_window_state::Builder::default().build());
+    }
+    b.plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .menu(native::menu)
+        .on_menu_event(|app, ev| native::on_menu(app, ev.id().as_ref()))
         .on_window_event(|w, ev| {
+            // Mac apps keep running with the window closed: hide it (red button, ⌘W) and the Dock icon brings the
+            // same page back (RunEvent::Reopen below). Quit is ⌘Q.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                if w.label() == "main" {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
+            }
             // A closed window stops its streams; the sessions keep running.
             if let tauri::WindowEvent::Destroyed = ev {
                 let st = w.state::<AppState>();
@@ -213,10 +268,21 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            native::route_terminate(app.handle());
             let dir = app.path().resource_dir()?;
             app.manage(loops::Loops::default());
             let gate = std::sync::Arc::new(gate::Gate::default());
-            gate::serve(app.handle().clone(), std::sync::Arc::clone(&gate), &loops::home().join("gate.sock"))?;
+            // Not fatal: without the gate, outside writes are denied (the hook fails closed); the app opens and says so.
+            let off = gate::serve(app.handle().clone(), std::sync::Arc::clone(&gate), &loops::home().join("gate.sock")).err().map(|e| {
+                eprintln!("rinne: approvals gate not started: {e}");
+                if e.kind() == std::io::ErrorKind::AddrInUse {
+                    "another Rinne is already open on this data folder. Quit it, then reopen Rinne.".to_string()
+                } else {
+                    format!("Rinne could not open its approvals socket ({e}). Quit and reopen Rinne.")
+                }
+            });
+            app.manage(gate::GateStatus(off));
             app.manage(gate);
             app.manage(AppState {
                 hook_bin: dir.join("bin/rinne-hook"),
@@ -224,7 +290,16 @@ pub fn run() {
                 hc_bin: hc_bin(&dir),
                 hc: tokio::sync::Mutex::new(None),
                 attached: std::sync::Mutex::new(HashMap::new()),
+                quitting: Default::default(),
             });
+            // The self-test must stay on screen: macOS pauses drawing and slows timers in a covered window or one on
+            // another Space, which made its pictures time out and its timing checks fail while you used the Mac.
+            if selftest::enabled() {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_always_on_top(true);
+                    let _ = w.set_visible_on_all_workspaces(true);
+                }
+            }
             sessions::wake_on_messages(app.handle().clone());
             Ok(())
         })
@@ -244,6 +319,7 @@ pub fn run() {
             sessions::workspace_detach,
             sessions::workspace_init,
             sessions::session_pr,
+            sessions::session_trust,
             session_resize,
             session_kill,
             loops::workflow_list,
@@ -300,10 +376,33 @@ pub fn run() {
             selftest::selftest_kill_hc,
             selftest::selftest_views,
             gate::gate_list,
-            gate::gate_decide
+            gate::gate_decide,
+            gate::gate_status,
+            sessions::terminal_states,
+            native::app_notify
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, ev| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = ev {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+            if let tauri::RunEvent::Exit = ev {
+                // Off the main thread and bounded by a plain clock: a stuck hc must never keep Rinne from quitting
+                // (tokio timers stop firing once Tauri is exiting, so a tokio timeout here did not bound it).
+                let (app, (tx, rx)) = (app.clone(), std::sync::mpsc::channel());
+                std::thread::spawn(move || {
+                    tauri::async_runtime::block_on(app.state::<AppState>().stop_hc_if_idle(selftest::enabled()));
+                    let _ = tx.send(());
+                });
+                let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
+            }
+        });
 }
 
 #[cfg(test)]
@@ -323,5 +422,13 @@ mod tests {
         assert!(a.starts_with("rinne-") && a.len() == 14, "{a}");
         assert_eq!(a, hc_session_for(Some("/tmp/rst5")));
         assert_ne!(a, hc_session_for(Some("/tmp/rst6")));
+    }
+
+    #[test]
+    fn engine_errors_read_as_plain_words() {
+        assert!(plain("hc connection lost").starts_with("Could not reach the terminal engine"));
+        assert_eq!(plain("hc error: terminal x not found"), "That session is not running any more. (terminal x not found)");
+        assert_eq!(plain("terminal.send: hc error: bad keys"), "The terminal engine could not do that. (bad keys)");
+        assert_eq!(plain("Repo is not a git repository"), "Repo is not a git repository");
     }
 }

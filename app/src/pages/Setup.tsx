@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, err, fmt, who, WorkflowInfo } from "../api";
-import { useNav } from "../shell/nav";
+import { api, count, err, failed, fmt, who, WorkflowInfo } from "../api";
+import { Ask, useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { describe, usePending } from "./Inbox";
+import { StatusChip } from "../status";
 import SessionView from "./SessionView";
 import claudeLogo from "../assets/claude-code.svg";
 
@@ -86,6 +87,7 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
         </>
       )}
       {step === 4 && (
+        <>
         <section className="empty card" style={{ padding: 48 }}>
           <h1 style={{ color: "var(--ink)" }}>You’re all set</h1>
           <p>{servers} tool server{servers === 1 ? "" : "s"} connected · {example ? "Issue triage added" : "No example yet"}</p>
@@ -94,6 +96,15 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
             <button className="btn btn--secondary" onClick={() => finish(() => go({ page: "newbot" }))}>Create a bot</button>
           </div>
         </section>
+        <section className="card card--pad" style={{ gap: 12 }}>
+          <h2>How Rinne tells you</h2>
+          <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Own copy</span><span className="small">Each session and bot works in its own copy of your repo, on its own branch. Your files stay as they are until you merge.</span></div>
+          <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Inbox</span><span className="small">Anything that leaves the copy, like a push, a comment or a pull request, waits in the Inbox for your OK.</span></div>
+          <div className="row" style={{ alignItems: "flex-start" }}><StatusChip s="needs" /><span className="small">Marks whatever is waiting for you, in the rail, the lists and the bar at the bottom. Then come Finished, Working and Idle.</span></div>
+          <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Mac</span><span className="small" style={{ flex: 1 }}>While Rinne is in the background, the Dock icon counts what needs you and a notification says when something needs you or finishes. No sounds. Turn notifications off in Connections.</span><TestNotice /></div>
+          <span className="small">Press <kbd>⌘K</kbd> to jump anywhere and <kbd>⌘/</kbd> for all shortcuts.</span>
+        </section>
+        </>
       )}
       {step < 4 && (
         <div className="row">
@@ -111,10 +122,10 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
   const [f, setF] = useState({ name: "", target: "", token_env: "" });
   const load = () => invoke<Server[]>("connections_list").then((l) => { setList(l); onChange?.(l.length); });
   useEffect(() => { load(); }, []);
-  const save = async (s: Server) => { try { await invoke("connections_save", { server: s }); await load(); } catch (e) { onError(String(e)); } };
+  const save = async (s: Server) => { try { await invoke("connections_save", { server: s }); await load(); } catch (e) { onError(failed(`save ${s.name}`, e)); } };
   return (
     <div className="card card--list">
-      {list.length === 0 && <div className="li small">No tool servers yet. Rinne’s own sessions server is always on.</div>}
+      {list.length === 0 && <div className="li small">No tool servers yet. Add one below with Add server. Rinne’s own sessions server is always on.</div>}
       {list.map((s) => (
         <div key={s.name} className="li">
           <Tile ch={s.name[0]?.toUpperCase() ?? "+"} logo={/github/i.test(s.name + s.target) ? "github" : undefined} />
@@ -128,9 +139,9 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
       ))}
       <div style={{ padding: 16, borderTop: "1px solid var(--line)", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
         <label className="field" style={{ width: 140 }}>Name<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="github" /></label>
-        <label className="field" style={{ flex: 1, minWidth: 220 }}>Add a tool server (MCP)<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="Command or URL" /></label>
+        <label className="field" style={{ flex: 1, minWidth: 220 }}>Command or URL (MCP server)<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="github-mcp-server stdio" /></label>
         <label className="field" style={{ width: 160 }}>Token env var<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>
-        <button className="btn btn--secondary" disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>Add server</button>
+        <button className="btn btn--secondary" style={{ flex: "none" }} disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>Add server</button>
         <span className="small" style={{ width: "100%" }}>Rinne stores no tokens. If a server needs one, export it in your shell (e.g. in ~/.zshrc) and name the variable here; the session passes it to the server.</span>
       </div>
     </div>
@@ -139,6 +150,7 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
 
 /** C1 · Connections */
 export function Connections({ onError }: { onError: (m: string) => void }) {
+  const go = useNav();
   const [env, recheck] = useEnv();
   const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
   useEffect(() => { api.workflowList().then(setWfs).catch(() => {}); }, []);
@@ -149,7 +161,9 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
       <GitHubCard onError={onError} />
       <section className="stack"><div className="row"><h2>Tools</h2><span className="small">Turn on what your agents can use. Applies to sessions started after the change.</span></div><ServerList onError={onError} /></section>
       <ContextCard />
+      <NoticeSwitch onError={onError} />
       <WorkflowSwitches wfs={wfs} onError={onError} />
+      <p className="small">New here? <a onClick={() => go({ page: "onboarding" })}>Show the welcome again</a> · <kbd>⌘K</kbd> jumps anywhere · <kbd>⌘/</kbd> lists the shortcuts</p>
       <section className="stack"><h2>Catalog</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
           {[["Agent CLIs", ["Claude Code", "Codex · planned"]], ["MCP servers", ["Sessions (bundled)"]], ["Workflows", wfs.map((w) => w.name)]].map(([n, items]) => (
@@ -162,7 +176,7 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
 }
 
 /** HM · Home */
-export function Home({ onError }: { onError: (m: string) => void }) {
+export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => void }) {
   const go = useNav();
   const pending = usePending();
   const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
@@ -172,12 +186,12 @@ export function Home({ onError }: { onError: (m: string) => void }) {
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.workflowList().then((l) => { setWfs(l); if (l[0]) { setWf(l[0].name); } }).catch(() => {}); }, []);
-  const first = wfs.length === 0 && pending.length === 0;
+  const first = wfs.length === 0 && pending.length === 0 && asks.length === 0;
   async function start() {
     if (route === "workflow") return go({ page: "workflow", name: wf, tab: "run" });
     if (route === "session") return go({ page: "sessions" });
     setBusy(true); setAnswer(null);
-    try { setAnswer(await invoke<string>("quick_task", { prompt: ask })); } catch (e) { onError(String(e)); } finally { setBusy(false); }
+    try { setAnswer(await invoke<string>("quick_task", { prompt: ask })); } catch (e) { onError(failed("run the quick task", e)); } finally { setBusy(false); }
   }
   const ctx = route === "workflow" ? "asks before anything leaves its copy" : route === "quick" ? "replies here, no tools" : "works in its own copy of a repo";
   return (
@@ -207,16 +221,17 @@ export function Home({ onError }: { onError: (m: string) => void }) {
         <section className="stack" style={{ gap: 16 }}>
           <h2>Get started</h2>
           <div className="grid2">
-            <div className="card card--pad"><b>Issue triage</b><p className="small">Labels for a new issue, tuned on 60 invented examples. Nothing posts.</p><a onClick={() => go({ page: "onboarding" })}>Add the example</a></div>
+            <div className="card card--pad"><b>Issue triage</b><p className="small">Labels for a new issue, tuned on 60 invented examples. Nothing posts.</p><a onClick={() => invoke("example_add").catch((e) => { if (!String(e).includes("already exists")) throw e; }).then(() => go({ page: "workflow", name: "issue-triage" })).catch((e) => onError(String(e)))}>Add the example</a></div>
             <div className="card card--pad"><b>Create a bot</b><p className="small">A teammate for a repeat job, like sorting new issues.</p><a onClick={() => go({ page: "newbot" })}>Set one up</a></div>
           </div>
-          <div className="card empty"><h2 style={{ color: "var(--ink)" }}>Nothing waiting yet</h2><p>Approvals and finished runs show up here.</p></div>
+          <div className="card empty"><h2 style={{ color: "var(--ink)" }}>Nothing needs you yet</h2><p>Approvals and finished runs show up here. Start with a Quick task above, or Set one up for a bot.</p></div>
         </section>
       ) : (
         <>
           <section className="card card--list">
-            <div className="li"><h2>Waiting for you</h2><span className="chip chip--neutral">{pending.length}</span><a style={{ marginLeft: "auto" }} onClick={() => go({ page: "inbox" })}>Open Inbox</a></div>
-            {pending.length === 0 && <div className="li small">Nothing needs you right now.</div>}
+            <div className="li"><h2>Needs you</h2><span className="chip chip--neutral">{new Set(pending.map((p) => p.session)).size + asks.length}</span><a style={{ marginLeft: "auto" }} onClick={() => go({ page: "inbox" })}>Open Inbox</a></div>
+            {pending.length === 0 && asks.length === 0 && <div className="li small">Nothing needs you right now.</div>}
+            {asks.slice(0, 4).map((a) => <a key={a.term} className="li" onClick={() => go(a.route)} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>Claude Code asks whether to trust this folder</b><br /><span className="small">{a.name}</span></span><b className="small">Answer ›</b></a>)}
             {[...new Set(pending.map((p) => p.session))].slice(0, 4).map((s) => {
               const p = pending.find((x) => x.session === s)!;
               return <a key={s} className="li" onClick={() => go({ page: "inbox", approve: s })} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>{describe(p).title}</b><br /><span className="small">{who(s)}</span></span><b className="small">Review ›</b></a>;
@@ -224,7 +239,7 @@ export function Home({ onError }: { onError: (m: string) => void }) {
           </section>
           <section className="stack"><h2>Your workflows</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 }}>
-              {wfs.map((w) => <a key={w.name} className="card card--pad" style={{ textDecoration: "none", gap: 8 }} onClick={() => go({ page: "workflow", name: w.name })}><b>{w.name}</b><span className="small">{w.summary ? `Score ${fmt(w.summary.final_score)}` : w.has_cases ? "Not tuned" : "Needs labels"}</span></a>)}
+              {wfs.map((w) => <a key={w.name} className="card card--pad" style={{ textDecoration: "none", gap: 8 }} onClick={() => go({ page: "workflow", name: w.name })}><b>{w.name}</b><span className="small">{w.summary ? `Score ${fmt(w.summary.final_score)} · ${w.summary.rounds.filter((r) => r.verdict === "kept").length} of ${count(w.summary.rounds.length, "round")} kept` : w.has_cases ? "Not tuned yet" : "Needs labels"}</span></a>)}
               <a className="card card--pad" style={{ textDecoration: "none", gap: 8, borderStyle: "dashed" }} onClick={() => go({ page: "sessions" })}><b className="row" style={{ gap: 6 }}>{icons.plus}New workflow</b><span className="small">Do it once in a session, then save it.</span></a>
             </div>
           </section>
@@ -290,6 +305,30 @@ function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: 
               <span style={{ position: "absolute", top: 2, left: on.includes(w.name) ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
             </button></div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+/** Sends one notification now: macOS asks the first time whether Rinne may show them. */
+function TestNotice() {
+  return <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => invoke("app_notify", { title: "Rinne", body: "Notifications are on. Rinne tells you here when something needs you." }).catch(() => {})}>Try a notification</button>;
+}
+
+function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { invoke<{ notify?: boolean }>("settings_get").then((s) => setOn(s.notify !== false)).catch(() => {}); }, []);
+  const toggle = () => { setOn(!on); invoke("settings_set", { key: "notify", value: !on }).catch((e) => onError(failed("save the setting", e))); };
+  return (
+    <section className="stack">
+      <div className="row"><h2>Notifications</h2><span className="small">Only while Rinne is in the background. The Dock icon always counts what needs you.</span></div>
+      <div className="card card--list">
+        <div className="li"><span style={{ flex: 1 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">An approval, a folder-trust question, or a session or bot that finished. No sounds.</span></span>
+          {on && <TestNotice />}
+          <button role="switch" aria-checked={on} aria-label="Notifications" onClick={toggle}
+            style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
+            <span style={{ position: "absolute", top: 2, left: on ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
+          </button></div>
       </div>
     </section>
   );

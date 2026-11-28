@@ -70,7 +70,7 @@ fn read_json(p: PathBuf) -> Option<Value> {
     fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, String> {
     let dir = home().join("workflows");
     let mut out = Vec::new();
@@ -115,7 +115,7 @@ pub fn workflow_add_cases(name: String, score_py: String, cases_path: String, ho
     wf.add_cases(&score_py, &read_rows(&cases_path)?, holdout, &vault_key()?).map_err(s)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_read(name: String) -> Result<WorkflowFiles, String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     let r = |p: &str| fs::read_to_string(wf.dir.join(p)).unwrap_or_default();
@@ -146,7 +146,7 @@ fn continue_round(rounds: &mut Vec<Value>, n: usize) {
 }
 
 /// Save one of the files the user may edit by hand, and commit it so the loop starts from it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workflow_save(name: String, file: String, text: String, loops: State<'_, Loops>) -> Result<(), String> {
     if loops.running.lock().unwrap().get(&name).is_some_and(|h| !h.inner().is_finished()) {
         return Err(format!("{name} is running. Stop the loop before editing its files."));

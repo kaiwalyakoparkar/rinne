@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { err, who } from "../api";
+import { err, failed, who } from "../api";
 import { icons } from "../shell/Shell";
-import { Route, useNav } from "../shell/nav";
+import { Ask, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
+import { since } from "../status";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
 
@@ -37,10 +38,10 @@ export function describe(p: Pending): { kind: string; title: string; body: strin
   }
 }
 
-const ago = (ms: number) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : `${Math.round(m / 60)}h ago`; };
+const ago = (ms: number) => `waiting ${since(ms)}`;
 
 /** I1 · Inbox */
-export function Inbox({ finished }: { finished: { title: string; sub: string; route: Route }[] }) {
+export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: string; sub: string; route: Route }[] }) {
   const go = useNav();
   const items = usePending();
   const sessions = [...new Set(items.map((p) => p.session))];
@@ -57,7 +58,7 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
       <span style={{ fontWeight: 600, color: "var(--ink-2)" }}>{cta} ›</span>
     </a>
   );
-  if (!items.length && !finished.length && !conflicts.length) {
+  if (!items.length && !asks.length && !finished.length && !conflicts.length) {
     return (
       <div className="main">
         <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">Nothing needs you right now.</p></div></header>
@@ -67,7 +68,7 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">{items.length + conflicts.length} need you · {finished.length} finished</p></div></header>
+      <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">{sessions.length + asks.length + conflicts.length} need you · {finished.length} finished</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
           <div className="li"><h2>Approvals · {items.length}</h2><span className="small">Nothing leaves your own copy until you approve</span></div>
@@ -76,6 +77,12 @@ export function Inbox({ finished }: { finished: { title: string; sub: string; ro
             const d = describe(mine[0]);
             return row(s, "var(--warn-dot)", mine.length > 1 ? `${d.title} and ${mine.length - 1} more` : d.title, `${who(s)} · ${ago(mine[0].since_ms)}`, "Review", () => go({ page: "inbox", approve: s } as Route));
           })}
+        </section>
+      )}
+      {asks.length > 0 && (
+        <section className="card card--list">
+          <div className="li"><h2>Questions · {asks.length}</h2><span className="small">Claude Code asks once before it works in a new copy</span></div>
+          {asks.map((a) => row(a.term, "var(--warn-dot)", `${a.name} asks to trust its folder`, "Answer it on its screen with Trust and continue", "Answer", () => go(a.route)))}
         </section>
       )}
       {conflicts.length > 0 && (
@@ -114,10 +121,10 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
     try {
       for (const p of items) await decide(p, skip[p.id] ? "deny" : "allow");
       setDone(chosen.length ? `Approved ${chosen.length} call${chosen.length > 1 ? "s" : ""}` : "Nothing was approved");
-    } catch (e) { onError(err(e)); }
+    } catch (e) { onError(failed("send your decision", e)); }
   }
   async function denyAll() {
-    try { for (const p of items) await decide(p, "deny"); setDone("Denied"); } catch (e) { onError(err(e)); }
+    try { for (const p of items) await decide(p, "deny"); setDone("Denied"); } catch (e) { onError(failed("deny the calls", e)); }
   }
   async function saveEdit(p: Pending) {
     try {
@@ -140,8 +147,8 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
       <div className="main--centered"><div>
         <section className="empty">
           <div style={{ width: 64, height: 64, borderRadius: "50%", background: "var(--accent)", color: "var(--btn-fg)", display: "flex", alignItems: "center", justifyContent: "center" }}>{icons.check}</div>
-          <h1 style={{ color: "var(--ink)" }}>{done ?? "Nothing waiting"}</h1>
-          <p>{done ? `${who(session)} carries on.` : "This session has no calls waiting for you."}</p>
+          <h1 style={{ color: "var(--ink)" }}>{done ?? "Nothing needs you"}</h1>
+          <p>{done ? `${who(session)} carries on.` : "This session has no calls for you to approve."}</p>
           <div className="row"><button className="btn btn--primary" onClick={() => go({ page: "sessions", session })}>Open {who(session)}</button><button className="btn btn--secondary" onClick={() => go({ page: "inbox" })}>Back to Inbox</button></div>
         </section>
       </div></div>

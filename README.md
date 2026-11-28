@@ -116,6 +116,10 @@ open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/m
 ```
 
 Use a fresh, short `RINNE_HOME`: unix socket paths are limited to about 104 bytes.
+Rinne runs once per data folder: opening it again focuses the open window. An app started with `RINNE_HOME` set
+(the self-test, a second data folder) skips that check and runs alongside. The self-test also leaves the saved window
+size alone and never shows notifications. Its window floats on top and on every Space for its minute or so: macOS
+pauses drawing in a covered window, which made runs flaky while the Mac was in use.
 
 ## 🗂️ Layout
 

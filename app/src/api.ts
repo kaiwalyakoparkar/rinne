@@ -54,5 +54,9 @@ export const fmt = (x: number | null | undefined) => (x == null ? "—" : x.toFi
 export const fmtSigned = (x: number) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2);
 export const range = (p: Paired) => `likely range ${fmtSigned(p.lo)} to ${fmtSigned(p.hi)}`;
 export const err = (e: unknown) => String(e);
+/** Error banner text for a failed action: "Could not start the bot. <reason>". */
+export const failed = (what: string, e: unknown) => `Could not ${what}. ${String(e).replace(/^Error:\s*/, "")}`;
+/** "1 round", "3 rounds". */
+export const count = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
 /** Gate items are keyed workspace--session; people read "session · workspace". */
 export const who = (key: string) => { const i = key.indexOf("--"); return i < 0 ? key : `${key.slice(i + 2)} · ${key.slice(0, i)}`; };

@@ -4,9 +4,12 @@ import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { describe, Pending, usePending } from "./Inbox";
 import { ChooseButton } from "../pick";
+import { agentStatus, byStatus, Status, STATUS, StatusChip } from "../status";
+import { failed } from "../api";
+import { TrustCard } from "./SessionView";
 
 export type Bot = { slug: string; name: string; role: string; colour: string; repo: string; model: string; tools: string[]; job: string; effort: string; pinned: boolean };
-export type BotInfo = Bot & { memory: string; workspace: string | null; terminal: string | null; state: string | null; activity: string | null };
+export type BotInfo = Bot & { memory: string; workspace: string | null; terminal: string | null; state: string | null; activity: string | null; copy: string | null };
 
 export const listBots = () => invoke<BotInfo[]>("bot_list");
 const COLOURS: Record<string, [string, string]> = {
@@ -19,10 +22,8 @@ export function Avatar({ b, size = 32 }: { b: Bot; size?: number }) {
   return <span aria-hidden="true" style={{ flex: "none", width: size, height: size, borderRadius: "50%", background: bg, color: fg, fontWeight: 700, fontSize: size / 2.6, display: "flex", alignItems: "center", justifyContent: "center" }}>{initials(b.name)}</span>;
 }
 
-export const botState = (b: BotInfo, waiting: boolean): "running" | "waiting" | "done" | "stopped" | "idle" =>
-  waiting ? "waiting" : b.state === "live" ? (b.activity === "done" ? "done" : "running") : b.state === "finished" ? "done" : b.state === "lost" ? "stopped" : "idle";
-
-const chip = { running: <span className="chip chip--neutral"><span className="dot live-dot" style={{ background: "var(--accent)" }} />Running</span>, waiting: <span className="chip chip--warn">Waiting for you</span>, done: <span className="chip chip--ok">Done</span>, stopped: <span className="chip chip--danger">Stopped</span>, idle: <span className="chip chip--neutral">Idle</span> };
+export const botStatus = (b: BotInfo, waiting: boolean): Status => agentStatus(b.state, b.activity, waiting, b.state != null);
+const ACTION: Record<string, string> = { bot_start: "start the bot", bot_stop: "stop the bot", bot_pause: "interrupt the bot", bot_resume: "resume the bot", bot_delete: "delete the bot" };
 
 /** B1–B7 · Bots */
 export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: string) => void; onChanged: () => void }) {
@@ -34,6 +35,7 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
   const [view, setView] = useState<"chat" | "settings">("chat");
   const refresh = () => listBots().then(setList).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
+  useEffect(() => { const f = () => setTimeout(refresh, 800); window.addEventListener("rinne-trusted", f); return () => window.removeEventListener("rinne-trusted", f); }, []);
   useEffect(() => setView("chat"), [bot]);
 
   const waitingFor = (b: BotInfo) => pending.filter((p) => !!b.terminal && p.session === b.terminal);
@@ -41,55 +43,58 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
     return (
       <div className="main--centered"><div><section className="card empty" style={{ padding: 64 }}>
         <h1 style={{ color: "var(--ink)" }}>No bots yet</h1>
-        <p>A bot does one repeat job in its own copy of your repo, and asks before anything leaves it.</p>
+        <p>A bot does one repeat job in its own copy of your repo, and asks before anything leaves it. Press Create your first bot to set one up.</p>
         <button className="btn btn--primary" onClick={() => go({ page: "newbot" })}>Create your first bot</button>
       </section></div></div>
     );
   }
-  const shown = (list ?? []).filter((b) => b.name.toLowerCase().includes(q.toLowerCase()) && (!onlyWaiting || waitingFor(b).length));
+  const st = (b: BotInfo) => botStatus(b, waitingFor(b).length > 0);
+  const shown = (list ?? []).filter((b) => b.name.toLowerCase().includes(q.toLowerCase()) && (!onlyWaiting || st(b) === "needs")).sort(byStatus(st));
   const sel = (list ?? []).find((b) => b.slug === bot) ?? (list ?? [])[0];
-  const nWaiting = (list ?? []).filter((b) => waitingFor(b).length).length;
+  const nWaiting = (list ?? []).filter((b) => st(b) === "needs").length;
 
   async function call(cmd: string) {
-    try { const t = await invoke<string | null>(cmd, { slug: sel!.slug }); await refresh(); onChanged(); return t; } catch (e) { onError(String(e)); }
+    try { const t = await invoke<string | null>(cmd, { slug: sel!.slug }); await refresh(); onChanged(); return t; } catch (e) { onError(failed(ACTION[cmd] ?? cmd, e)); }
   }
   return (
-    <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+    <div style={{ display: "flex", flex: 1, minHeight: 0, minWidth: 0 }}>
       <aside style={{ width: 300, flex: "none", borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column", minHeight: 0, background: "var(--surface-2)" }}>
         <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="row"><input className="input" style={{ flex: 1 }} type="search" placeholder="Search bots" value={q} onChange={(e) => setQ(e.target.value)} />
             <button className="btn--icon" aria-label="New bot" onClick={() => go({ page: "newbot" })}>{icons.plus}</button></div>
           <div className="seg" role="tablist">
             <button role="tab" aria-selected={!onlyWaiting} onClick={() => setOnlyWaiting(false)}>All</button>
-            <button role="tab" aria-selected={onlyWaiting} onClick={() => setOnlyWaiting(true)}>Waiting {nWaiting}</button>
+            <button role="tab" aria-selected={onlyWaiting} onClick={() => setOnlyWaiting(true)}>{STATUS.needs.label} {nWaiting}</button>
           </div>
         </div>
         <div style={{ overflow: "auto", flex: 1 }}>
-          {onlyWaiting && !shown.length && <p className="small" style={{ padding: 16 }}>Nothing is waiting for you.</p>}
+          {onlyWaiting && !shown.length && <p className="small" style={{ padding: 16 }}>Nothing needs you.</p>}
           {shown.map((b) => {
-            const st = botState(b, waitingFor(b).length > 0);
+            const s = st(b);
             return (
               <button key={b.slug} onClick={() => go({ page: "bots", bot: b.slug })} style={{ display: "flex", gap: 12, width: "100%", padding: "12px 16px", border: 0, borderTop: "1px solid var(--line)", textAlign: "left", cursor: "pointer", background: b.slug === sel?.slug ? "var(--surface)" : "transparent", color: "var(--ink)" }}>
                 <Avatar b={b} />
                 <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span className="row" style={{ gap: 8 }}><b style={{ fontWeight: 600 }}>{b.name}</b><span className="small" style={{ marginLeft: "auto" }}>{st === "idle" ? "" : st}</span></span>
-                  <span className="small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: st === "waiting" ? "var(--warn)" : undefined }}>{st === "waiting" ? describe(waitingFor(b)[0]).title : b.role || b.job}</span>
+                  <span className="row" style={{ gap: 8 }}><b style={{ fontWeight: 600 }}>{b.name}</b><span className="small" style={{ marginLeft: "auto", color: s === "needs" ? "var(--warn)" : undefined }}>{s === "idle" || s === "new" ? "" : STATUS[s].label}</span></span>
+                  <span className="small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: s === "needs" ? "var(--warn)" : undefined }}>{s === "needs" ? (waitingFor(b)[0] ? describe(waitingFor(b)[0]).title : "Asks to trust its folder") : b.role || b.job}</span>
                 </span>
               </button>
             );
           })}
         </div>
       </aside>
+      {!list && <div className="main" style={{ flex: 1 }}><p className="sub">Loading bots…</p></div>}
       {sel && (view === "settings"
         ? <BotSettings b={sel} onError={onError} onDone={() => { setView("chat"); refresh(); onChanged(); }} onDelete={async () => { await call("bot_delete"); go({ page: "bots" }); }} />
         : (
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
             <header className="row" style={{ padding: "16px 24px", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
-              <Avatar b={sel} size={40} />
-              <div style={{ display: "flex", flexDirection: "column" }}><b style={{ fontSize: 16 }}>{sel.name}</b><span className="small">{sel.role}</span></div>
-              {chip[botState(sel, waitingFor(sel).length > 0)]}
-              <span style={{ marginLeft: "auto" }} />
-              <span className="chip chip--neutral">Claude Code · {sel.model || "default"}</span>
+              <div className="row" style={{ minWidth: 0 }}>
+                <Avatar b={sel} size={40} />
+                <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}><b style={{ fontSize: 16 }}>{sel.name}</b><span className="small">{sel.role ? `${sel.role} · ` : ""}Claude Code · {sel.model || "default model"}</span></div>
+                <StatusChip s={st(sel)} live />
+              </div>
+              <div className="row" style={{ marginLeft: "auto", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
               <button className="btn btn--ghost btn--sm" aria-pressed={sel.pinned} style={{ color: sel.pinned ? "var(--warn)" : undefined }} onClick={() => invoke("bot_save", { bot: { ...sel, pinned: !sel.pinned }, memory: null, create: false }).then(refresh).catch((e) => onError(String(e)))}>{sel.pinned ? "Unpin" : "Pin"}</button>
               {sel.state === "live" && sel.activity === "working" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_pause")}>Pause</button>}
               {sel.state === "live" && sel.activity === "done" && <button className="btn btn--ghost btn--sm" onClick={() => call("bot_resume")}>Resume</button>}
@@ -97,9 +102,10 @@ export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: s
                 ? <button className="btn btn--secondary btn--sm" onClick={() => call("bot_stop")}>Stop</button>
                 : <button className="btn btn--primary btn--sm" onClick={() => call("bot_start")}>{sel.state ? "Restart" : "Start"}</button>}
               {sel.workspace && <button className="btn btn--ghost btn--sm" onClick={() => go({ page: "sessions", session: sel.terminal ?? undefined })}>Open session</button>}
-              <button className="btn--icon" aria-label="Bot settings" onClick={() => setView("settings")}>⚙</button>
+              <button className="btn--icon" aria-label="Bot settings" title="Bot settings" onClick={() => setView("settings")}>⚙</button>
+              </div>
             </header>
-            <Thread b={sel} waiting={waitingFor(sel)} onError={onError} onStart={() => call("bot_start")} />
+            <Thread b={sel} waiting={waitingFor(sel)} onError={onError} onStart={() => call("bot_start")} onInterrupt={() => call("bot_pause")} />
           </div>
         ))}
     </div>
@@ -110,28 +116,31 @@ type Item = { kind: "user" | "bot" | "progress"; text: string; at: string };
 const day = (at: string) => { const d = new Date(at); if (isNaN(+d)) return ""; const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const today = new Date().toDateString(); const y = new Date(Date.now() - 864e5).toDateString(); return `${d.toDateString() === today ? "Today" : d.toDateString() === y ? "Yesterday" : d.toLocaleDateString()} ${t}`; };
 
 /** Chat thread + composer (B1–B5). The thread is the bot's Claude Code transcript; the composer types into its session. */
-function Thread({ b, waiting, onError, onStart }: { b: BotInfo; waiting: Pending[]; onError: (m: string) => void; onStart: () => void }) {
+function Thread({ b, waiting, onError, onStart, onInterrupt }: { b: BotInfo; waiting: Pending[]; onError: (m: string) => void; onStart: () => void; onInterrupt: () => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const live = b.state === "live";
+  const asking = live && b.activity === "trust"; // Claude Code's folder-trust question is on screen
   useEffect(() => {
     let on = true;
     const load = () => invoke<Item[]>("bot_thread", { slug: b.slug }).then((t) => on && setItems((cur) => (cur.length === t.length && cur[cur.length - 1]?.text === t[t.length - 1]?.text ? cur : t))).catch(() => {});
     load(); const t = setInterval(load, 2000);
     return () => { on = false; clearInterval(t); };
   }, [b.slug]);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [items.length, waiting.length]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and React treats a returned value as cleanup.
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items.length, waiting.length]);
   async function send() {
     const t = text.trim(); if (!t) return;
-    try { await invoke("bot_say", { slug: b.slug, text: t }); setText(""); setItems((cur) => [...cur, { kind: "user", text: t, at: new Date().toISOString() }]); } catch (e) { onError(String(e)); }
+    try { await invoke("bot_say", { slug: b.slug, text: t }); setText(""); setItems((cur) => [...cur, { kind: "user", text: t, at: new Date().toISOString() }]); } catch (e) { onError(failed(`send to ${b.name}`, e)); }
   }
   let lastDay = "";
   return (
     <>
       <div className="scroll" style={{ flex: 1, minHeight: 0, background: "var(--canvas)" }}>
         <div style={{ maxWidth: 760, margin: "0 auto", padding: "24px", display: "flex", flexDirection: "column", gap: 16 }}>
-          {!items.length && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{live ? "Starting…" : b.state ? "This run has ended" : "Not started yet"}</h2><p style={{ maxWidth: 520 }}>{b.job}</p>{!live && <button className="btn btn--primary" onClick={onStart}>{b.state ? "Restart" : "Start"}</button>}</div>}
+          {asking && b.terminal && <TrustCard id={b.terminal} copy={b.copy ?? ""} onError={onError} />}
+          {!items.length && !asking && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{live ? "Starting…" : b.state ? "This run has ended" : "Not started yet"}</h2><p style={{ maxWidth: 520 }}>{b.job}</p>{!live && <button className="btn btn--primary" onClick={onStart}>{b.state ? "Restart" : "Start"}</button>}</div>}
           {items.map((it, i) => {
             const d = day(it.at).split(" ")[0]; const div = d && d !== lastDay; if (div) lastDay = d;
             const prev = items[i - 1];
@@ -150,9 +159,12 @@ function Thread({ b, waiting, onError, onStart }: { b: BotInfo; waiting: Pending
         </div>
       </div>
       <form className="row" style={{ padding: "12px 24px", borderTop: "1px solid var(--line)", background: "var(--surface)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea className="textarea" rows={1} style={{ flex: 1, resize: "none", minHeight: 40 }} aria-label={`Message ${b.name}`} placeholder={live ? `Message ${b.name}` : `Start ${b.name} to message it`} disabled={!live} value={text} onChange={(e) => setText(e.target.value)}
+        <textarea className="textarea" rows={1} style={{ flex: 1, resize: "none", minHeight: 40 }} aria-label={`Message ${b.name}`} title="Enter to send · Shift+Enter for a new line" placeholder={asking ? "Answer the trust question above first" : live ? `Message ${b.name}` : `Start ${b.name} to message it`} disabled={!live || asking} value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || !e.shiftKey)) { e.preventDefault(); send(); } }} />
-        <button className={`btn btn--sm ${waiting.length ? "btn--secondary" : "btn--primary"}`} disabled={!live || !text.trim()} aria-label="Send">Send <kbd style={{ border: 0 }}>↵</kbd></button>
+        {!live && items.length > 0 && <button type="button" className="btn btn--primary btn--sm" onClick={onStart}>{b.state ? "Restart" : "Start"}</button>}
+        {live && b.activity === "working" && !text.trim()
+          ? <button type="button" className="btn btn--secondary btn--sm" title="Interrupt what it is doing now. It keeps its session; type to carry on." onClick={onInterrupt}>Interrupt</button>
+          : <button className={`btn btn--sm ${waiting.length ? "btn--secondary" : "btn--primary"}`} disabled={!live || asking || !text.trim()} aria-label="Send" title="Enter to send · Shift+Enter for a new line">Send <kbd style={{ border: 0 }}>↵</kbd></button>}
       </form>
     </>
   );
@@ -164,7 +176,7 @@ function ApprovalCard({ p, onError }: { p: Pending; onError: (m: string) => void
   const decide = (action: "allow" | "deny") => invoke("gate_decide", { id: p.id, action }).catch((e) => onError(String(e)));
   return (
     <div className="card card--pad card--attn" style={{ gap: 8 }}>
-      <span className="eyebrow">Waiting for you</span>
+      <span className="eyebrow">{STATUS.needs.label}</span>
       <b>{d.title}</b>
       <div className="trace" style={{ maxHeight: 120 }}>{d.body}</div>
       <div className="row"><button className="btn btn--primary btn--sm" onClick={() => decide("allow")}>Approve</button><button className="btn btn--secondary btn--sm" onClick={() => go({ page: "inbox", approve: p.session })}>Edit</button><button className="btn btn--ghost btn--sm" onClick={() => decide("deny")}>Deny</button></div>
@@ -220,7 +232,7 @@ function BotSettings({ b, onError, onDone, onDelete }: { b: BotInfo; onError: (m
   const [memory, setMemory] = useState(b.memory);
   const [sure, setSure] = useState(false);
   const [notGit, setNotGit] = useState<string | null>(null);
-  async function save() { setNotGit(null); try { await invoke("bot_save", { bot: f, memory: memory === b.memory ? null : memory, create: false }); onDone(); } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(String(e)); } }
+  async function save() { setNotGit(null); try { await invoke("bot_save", { bot: f, memory: memory === b.memory ? null : memory, create: false }); onDone(); } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(failed("save the bot", e)); } }
   return (
     <div className="scroll" style={{ flex: 1 }}><div className="main--centered"><div>
       <header className="row"><Avatar b={f} size={48} /><div className="stack" style={{ gap: 4 }}><h1>{f.name || "Bot"}</h1><span className="mono">~/Rinne/bots/{b.slug}</span></div></header>
@@ -252,7 +264,7 @@ export function NewBot({ onError, onChanged }: { onError: (m: string) => void; o
       await invoke("bot_start", { slug });
       onChanged();
       go({ page: "bots", bot: slug });
-    } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(String(e)); } finally { setBusy(false); }
+    } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(failed("create the bot", e)); } finally { setBusy(false); }
   }
   return (
     <div className="main--centered" onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") create(); }}><div>

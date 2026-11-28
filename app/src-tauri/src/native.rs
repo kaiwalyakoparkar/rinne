@@ -1,0 +1,181 @@
+//! Mac app parts: the menu bar, Quit while sessions run, and system notifications.
+//! Menu items with a shortcut own that shortcut in the app; the UI's own key handler only acts in the browser preview.
+
+use crate::AppState;
+use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_notification::NotificationExt;
+
+pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let it = |id: &str, text: &str, keys: &str| -> tauri::Result<MenuItem<Wry>> {
+        let b = MenuItemBuilder::with_id(id, text);
+        if keys.is_empty() { b } else { b.accelerator(keys) }.build(app)
+    };
+    let about = AboutMetadata { name: Some("Rinne".into()), version: Some(app.package_info().version.to_string()), ..Default::default() };
+    let rinne = SubmenuBuilder::new(app, "Rinne")
+        .about(Some(about))
+        .separator()
+        .item(&it("settings", "Settings…", "CmdOrCtrl+,")?)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&it("quit", "Quit Rinne", "CmdOrCtrl+Q")?)
+        .build()?;
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&it("new-session", "New Session", "CmdOrCtrl+N")?)
+        .item(&it("new-bot", "New Bot", "")?)
+        .item(&it("new-workflow", "New Workflow", "")?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&it("theme", "Toggle Theme", "")?)
+        .item(&it("palette", "Command Palette", "CmdOrCtrl+K")?)
+        .separator()
+        .fullscreen()
+        .build()?;
+    let mut go = SubmenuBuilder::new(app, "Go");
+    for (i, page) in ["Home", "Inbox", "Bots", "Sessions", "Harness", "Connections"].iter().enumerate() {
+        go = go.item(&it(&format!("go-{}", i + 1), page, &format!("CmdOrCtrl+{}", i + 1))?);
+    }
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?;
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&it("keys", "Keyboard Shortcuts", "CmdOrCtrl+/")?)
+        .item(&it("welcome", "Show Welcome", "")?)
+        .build()?;
+    #[cfg(target_os = "macos")]
+    {
+        window.set_as_windows_menu_for_nsapp()?;
+        help.set_as_help_menu_for_nsapp()?;
+    }
+    MenuBuilder::new(app).items(&[&rinne, &file, &edit, &view, &go.build()?, &window, &help]).build()
+}
+
+/// A menu click: the UI acts on the "menu" event (App.tsx). Quit is handled here so it works even if the page is stuck.
+pub fn on_menu(app: &AppHandle, id: &str) {
+    if id == "quit" {
+        return quit(app.clone());
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit("menu", id);
+}
+
+/// Set while the Quit alert is up: a second Quit then quits at once, so Quit is never a no-op.
+static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Quit from outside the menu (Dock icon's Quit, an AppleScript `quit`, logout) arrives as `-[NSApp terminate:]`,
+/// which Tauri never surfaces: no RunEvent::ExitRequested, the app just ends. Our own `app.exit` stops the run loop
+/// instead and never comes here, so the menu path and the self-test's exit are not asked twice. tao's delegate has no
+/// `applicationShouldTerminate:`, so we add one that sends the request through the same `quit` as ⌘Q.
+#[cfg(target_os = "macos")]
+pub fn route_terminate(app: &AppHandle) {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        // NSApplicationTerminateReply: 0 cancel, 1 now. Logout/restart/shutdown must never wait on a sheet.
+        if system_quit(quit_reason()) {
+            return 1;
+        }
+        match APP.get() {
+            Some(app) => { quit(app.clone()); 0 }
+            None => 1,
+        }
+    }
+    let _ = APP.set(app.clone());
+    let Some(cls) = AnyClass::get(c"TaoAppDelegateParent") else { return eprintln!("rinne: no app delegate class") };
+    let f: extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize = should_terminate;
+    // SAFETY: the signature matches the "Q@:@" encoding (NSUInteger return, self, _cmd, sender).
+    unsafe {
+        objc2::ffi::class_addMethod(cls as *const _ as *mut _, objc2::sel!(applicationShouldTerminate:), std::mem::transmute::<_, Imp>(f), c"Q@:@".as_ptr());
+    }
+}
+
+/// keyAEQuitReason ('why?') of the Apple Event that asked us to quit; 0 when there is none (the Dock sends a plain quit).
+#[cfg(target_os = "macos")]
+fn quit_reason() -> u32 {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let mgr: *mut AnyObject = msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+        let ev: *mut AnyObject = if mgr.is_null() { mgr } else { msg_send![mgr, currentAppleEvent] };
+        if ev.is_null() {
+            return 0;
+        }
+        let why: *mut AnyObject = msg_send![ev, attributeDescriptorForKeyword: u32::from_be_bytes(*b"why?")];
+        if why.is_null() { 0 } else { msg_send![why, enumCodeValue] }
+    }
+}
+
+/// Log out, restart or shut down (asked or confirmed): the Mac is quitting everything, so Rinne quits without a sheet.
+fn system_quit(reason: u32) -> bool {
+    [b"logo", b"rlgo", b"rrst", b"rest", b"rsdn", b"shut"].iter().any(|c| u32::from_be_bytes(**c) == reason)
+}
+
+/// Live sessions keep running after quit (hc holds them). Say so once, in an alert on the window, before quitting.
+fn quit(app: AppHandle) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if ASKING.swap(true, SeqCst) {
+        return app.exit(0);
+    }
+    tauri::async_runtime::spawn(async move {
+        let st = app.state::<AppState>();
+        let connected = st.hc.lock().await.as_ref().is_some_and(|c| !c.is_dead()); // never start hc just to count
+        let live = if connected && !crate::selftest::enabled() {
+            match tokio::time::timeout(std::time::Duration::from_secs(2), crate::sessions::terminals(&st)).await {
+                Ok(Ok(t)) => t.iter().filter(|(name, (state, _))| name.contains("--") && state == "live").count(),
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        // The alert is a sheet on the window. Without a parent, rfd shows a CFUserNotification from another process
+        // instead, which did not appear at all: Quit then did nothing.
+        let Some(win) = app.get_webview_window("main").filter(|_| live > 0) else { return app.exit(0) };
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        let text = if live == 1 {
+            "1 session keeps running in the background. Reopen Rinne to see it.".to_string()
+        } else {
+            format!("{live} sessions keep running in the background. Reopen Rinne to see them.")
+        };
+        let a = app.clone();
+        app.dialog()
+            .message(text)
+            .title("Quit Rinne?")
+            .parent(&win)
+            .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Cancel".into()))
+            .show(move |ok| if ok { a.exit(0) } else { ASKING.store(false, SeqCst) });
+    });
+}
+
+/// A macOS notification. Off in Connections (settings "notify": false) and in the self-test, which must not pop up
+/// on the desktop. The UI calls this only while the window is not focused. Off the main thread (async), so the
+/// notification library's macOS setup never runs on the UI thread.
+#[tauri::command(async)]
+pub fn app_notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    if crate::selftest::enabled() || crate::setup::settings_get()["notify"] == false {
+        return Ok(());
+    }
+    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_logout_restart_shutdown_skip_the_quit_sheet() {
+        for c in [b"logo", b"rlgo", b"rrst", b"rest", b"rsdn", b"shut"] {
+            assert!(super::system_quit(u32::from_be_bytes(*c)), "{}", String::from_utf8_lossy(c));
+        }
+        assert!(!super::system_quit(0)); // Dock Quit, AppleScript quit: no reason, ask as ⌘Q does
+        assert!(!super::system_quit(u32::from_be_bytes(*b"quia")));
+    }
+}

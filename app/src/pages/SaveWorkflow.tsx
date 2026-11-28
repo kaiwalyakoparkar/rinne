@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNav } from "../shell/nav";
+import { failed } from "../api";
 
 type Step = { text: string; review: boolean };
 type Input = { was: string; name: string };
@@ -25,7 +26,7 @@ export function SaveWorkflow({ slug, session, onClose, onError }: { slug: string
       const name = await invoke<string>("workflow_save_draft", { draft: { ...d, inputs: d!.inputs.filter((i) => i.was.trim()) } });
       onClose();
       go({ page: "workflow", name, tab: "run" });
-    } catch (e) { onError(String(e)); } finally { setBusy(false); }
+    } catch (e) { onError(failed("save the workflow", e)); } finally { setBusy(false); }
   }
   return (
     <aside role="dialog" aria-modal="true" aria-labelledby="sw-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.metaKey && e.key === "s" && !missing) { e.preventDefault(); save(); } }}

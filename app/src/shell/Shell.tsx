@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { Route, useNav } from "./nav";
+import { STATUS } from "../status";
 
 const I = (d: string[], extra?: ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
@@ -23,6 +24,7 @@ export const icons = {
   arrow: I(["M5 12h14M13 6l6 6-6 6"]),
   lock: I(["M8 11V8a4 4 0 0 1 8 0v3"], <rect x="5" y="11" width="14" height="9" rx="2" />),
   alert: I(["M12 8v5M12 16h.01"], <circle cx="12" cy="12" r="9" />),
+  bookmark: I(["M6 4h12v16l-6-4-6 4z"]),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
@@ -71,7 +73,7 @@ export function Rail(p: {
           <button key={r.name} style={{ ...item(on), fontSize: 13 }} aria-current={on ? "page" : undefined}
             onClick={() => go(page === "bots" ? { page: "bots", bot: r.name } : { page: "workflow", name: r.name })}>
             <span style={{ width: 18, display: "flex", justifyContent: "center" }}>
-              <span className={`dot ${r.state === "running" ? "live-dot" : ""}`} title={r.state === "running" ? "Running" : r.state === "waiting" ? "Waiting for you" : undefined}
+              <span className={`dot ${r.state === "running" ? "live-dot" : ""}`} title={r.state === "running" ? STATUS.working.label : r.state === "waiting" ? STATUS.needs.label : undefined}
                 style={{ background: r.state === "running" ? "var(--accent)" : r.state === "waiting" ? "var(--warn-dot)" : "var(--line-strong)" }} />
             </span>
             <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</span>
@@ -86,12 +88,12 @@ export function Rail(p: {
     <nav aria-label="Main" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
       <button onClick={() => go({ page: "home" })} style={{ alignSelf: "flex-start", padding: "0 12px", border: 0, background: "transparent", cursor: "pointer", fontFamily: "Syne, Manrope, sans-serif", fontWeight: 800, fontSize: 16, letterSpacing: "-0.02em", color: "var(--ink)" }}>rinne</button>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {nav.map(([key, label, icon, route]) => {
+        {nav.map(([key, label, icon, route], i) => {
           const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
           return (
-            <button key={key} style={item(on)} aria-current={on ? "page" : undefined} onClick={() => go(route)}>
+            <button key={key} style={item(on)} aria-current={on ? "page" : undefined} title={`${label} · ⌘${i + 1}`} onClick={() => go(route)}>
               {icon}<span style={{ flex: 1 }}>{label}</span>
-              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} waiting`}>{p.inboxCount}</span>}
+              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
             </button>
           );
         })}

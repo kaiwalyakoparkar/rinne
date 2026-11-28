@@ -87,11 +87,19 @@ table.t { width: 100%; border-collapse: collapse; }
 table.t th { text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-3); padding: 12px 16px; }
 table.t td { padding: 12px 16px; border-top: 1px solid var(--line); }
 table.t .num { text-align: right; }
+/* Narrow windows: each row of a .t--stack table becomes two lines (facts, then actions) instead of scrolling sideways. */
+@media (max-width: 1439px) {
+  table.t--stack thead, table.t--stack .t-wide { display: none; }
+  table.t--stack tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  table.t--stack td { padding: 0; border: 0; }
+  table.t--stack td[data-label]::after { content: " " attr(data-label); color: var(--ink-3); }
+  table.t--stack td.t-actions { flex-basis: 100%; }
+  table.t--stack td.t-actions:empty { display: none; }
+}
 .trace { font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.8; color: var(--ink-2); white-space: pre-wrap; padding: 12px 16px; border-radius: 10px; background: var(--surface-2); overflow: auto; max-height: 420px; }
 .banner { padding: 8px 16px; background: var(--danger-bg); color: var(--danger); font-weight: 600; font-size: 13px; }
+.banner--warn { background: var(--warn-bg); color: var(--warn); font-weight: 500; }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 24px; color: var(--ink-3); }
 .bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--btn-bg); }
 
-nav[aria-label="Harness steps"] { scrollbar-width: none; }
-nav[aria-label="Harness steps"]::-webkit-scrollbar { display: none; }

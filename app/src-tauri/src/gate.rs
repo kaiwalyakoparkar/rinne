@@ -42,7 +42,11 @@ impl Gate {
 }
 
 pub fn serve(app: AppHandle, gate: Arc<Gate>, sock: &Path) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(sock); // stale socket from a previous run
+    // A socket that still answers belongs to another Rinne on this home: leave it working. Otherwise it is stale.
+    if std::os::unix::net::UnixStream::connect(sock).is_ok() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, format!("another Rinne already serves {}", sock.display())));
+    }
+    let _ = std::fs::remove_file(sock);
     if let Some(d) = sock.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -83,6 +87,14 @@ pub fn serve(app: AppHandle, gate: Arc<Gate>, sock: &Path) -> std::io::Result<()
         }
     });
     Ok(())
+}
+
+/// Why approvals are off, when the gate could not start (shown as a banner that stays).
+pub struct GateStatus(pub Option<String>);
+
+#[tauri::command]
+pub fn gate_status(s: State<'_, GateStatus>) -> Option<String> {
+    s.0.clone()
 }
 
 #[tauri::command]

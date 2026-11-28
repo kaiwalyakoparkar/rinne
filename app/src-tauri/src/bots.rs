@@ -20,6 +20,8 @@ pub struct BotInfo {
     /// hc state of its terminal: live | finished | lost; None = never started / stopped
     state: Option<String>,
     activity: Option<String>,
+    /// The bot's own copy of its repo (shown on Claude Code's folder-trust card).
+    copy: Option<String>,
 }
 
 fn session_base(slug: &str) -> String {
@@ -52,7 +54,9 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
         .into_iter()
         .map(|b| {
             let w = ws.iter().find(|w| w.repo.to_string_lossy() == b.repo || std::path::Path::new(&b.repo).canonicalize().ok().as_deref() == Some(w.repo.as_path()));
-            let term = w.and_then(|w| current_session(w, &b.slug).map(|n| terminal_name(&w.slug, &n)));
+            let sess = w.and_then(|w| current_session(w, &b.slug).map(|n| (w, n)));
+            let term = sess.as_ref().map(|(w, n)| terminal_name(&w.slug, n));
+            let copy = sess.as_ref().map(|(w, n)| w.session(n).copy.to_string_lossy().into_owned());
             let t = term.as_ref().and_then(|t| terms.get(t));
             BotInfo {
                 memory: std::fs::read_to_string(bots::dir(&home(), &b.slug).join("memory.md")).unwrap_or_default(),
@@ -60,6 +64,7 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
                 state: t.map(|t| t.0.clone()),
                 activity: t.and_then(|t| t.1.clone()),
                 terminal: term,
+                copy,
                 bot: b,
             }
         })
@@ -67,7 +72,7 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
 }
 
 /// create = true for New bot (refuses an existing name). Returns the slug.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bot_save(bot: Bot, memory: Option<String>, create: bool) -> Result<String, String> {
     let mut bot = bot;
     let repo = rinne_core::workspace::clean_path(&bot.repo);
@@ -151,8 +156,8 @@ pub async fn bot_pause(slug: String, st: State<'_, AppState>) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn bot_resume(slug: String, st: State<'_, AppState>) -> Result<(), String> {
-    let (term, hc) = bot_term(&slug, &st).await?;
-    hc.call("terminal.send", serde_json::json!({"terminal": term, "text": "Continue where you stopped."})).await.map(|_| ()).map_err(e)
+    let (term, _) = bot_term(&slug, &st).await?;
+    crate::sessions::send_text(&st, &term, "Continue where you stopped.").await
 }
 
 async fn bot_term(slug: &str, st: &AppState) -> Result<(String, rinne_engine::hc_client::HcClient), String> {
@@ -192,6 +197,6 @@ pub fn bot_thread(slug: String) -> Result<Vec<rinne_core::draft::Item>, String> 
 /// Composer: type the message into the bot's session.
 #[tauri::command]
 pub async fn bot_say(slug: String, text: String, st: State<'_, AppState>) -> Result<(), String> {
-    let (term, hc) = bot_term(&slug, &st).await?;
-    hc.call("terminal.send", serde_json::json!({"terminal": term, "text": text})).await.map(|_| ()).map_err(e)
+    let (term, _) = bot_term(&slug, &st).await?;
+    crate::sessions::send_text(&st, &term, &text).await
 }

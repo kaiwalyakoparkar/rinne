@@ -166,6 +166,14 @@ impl HcClient {
         Ok(())
     }
 
+    /// Stop the hc server of this session and every program in it. The connection ends with it.
+    pub async fn stop_server(&self) -> Result<()> {
+        match self.call("server.stop", json!({})).await {
+            Err(e) if e.to_string() != LOST => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     async fn send_rpc(&self, id: u64, method: &str, params: Value) -> Result<()> {
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         self.send_frame(Frame { channel: 0, kind: KIND_DATA, payload: serde_json::to_vec(&msg)? }).await

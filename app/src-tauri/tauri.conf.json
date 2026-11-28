@@ -19,7 +19,8 @@
         "hiddenTitle": true,
         "minWidth": 960,
         "minHeight": 640,
-        "label": "main"
+        "label": "main",
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {

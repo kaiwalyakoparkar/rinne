@@ -30,8 +30,10 @@ pub struct Draft {
     pub rules: Vec<String>,
 }
 
-/// Where Claude Code keeps transcripts for sessions started in `cwd`.
+/// Where Claude Code keeps transcripts for sessions started in `cwd`. Claude Code names the folder after the real
+/// path (/tmp is /private/tmp on macOS), so symlinks are resolved first.
 pub fn project_dir(home: &Path, cwd: &Path) -> PathBuf {
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     let enc: String = cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     home.join(".claude/projects").join(enc)
 }
@@ -277,5 +279,9 @@ mod tests {
     #[test]
     fn project_dir_encoding() {
         assert_eq!(project_dir(Path::new("/h"), Path::new("/Users/me/Rinne/workspaces/lantern/sessions/t-1/copy")), Path::new("/h/.claude/projects/-Users-me-Rinne-workspaces-lantern-sessions-t-1-copy"));
+        let real = std::env::temp_dir().canonicalize().unwrap();
+        let link = std::env::temp_dir().join("rinne-project-dir-link"); // reused across runs
+        let _ = std::os::unix::fs::symlink(&real, &link);
+        assert_eq!(project_dir(Path::new("/h"), &link), project_dir(Path::new("/h"), &real), "symlinked cwd resolves like Claude Code");
     }
 }

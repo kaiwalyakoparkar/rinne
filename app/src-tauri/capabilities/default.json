@@ -8,6 +8,8 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-size",
-    "dialog:allow-open"
+    "core:window:allow-set-badge-count",
+    "dialog:allow-open",
+    "window-state:default"
   ]
 }

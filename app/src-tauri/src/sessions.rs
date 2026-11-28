@@ -110,8 +110,57 @@ pub async fn terminals(st: &AppState) -> Result<HashMap<String, (String, Option<
     let hc = st.client().await?;
     match hc.call("terminal.list", json!({"all": true})).await {
         Ok(v) => Ok(v["terminals"].as_array().into_iter().flatten()
-            .filter_map(|t| Some((t["name"].as_str()?.to_owned(), (t["state"].as_str().unwrap_or("").to_owned(), t["status"]["state"].as_str().or(t["status"].as_str()).map(str::to_owned)))))
+            .filter_map(|t| Some((t["name"].as_str()?.to_owned(), (t["state"].as_str().unwrap_or("").to_owned(), activity(&t["status"])))))
             .collect()),
+        Err(e) => Err(st.fail(e).await),
+    }
+}
+
+/// Every terminal as (name, state, activity): the app polls this for what needs you and what just finished.
+#[tauri::command]
+pub async fn terminal_states(st: State<'_, AppState>) -> Result<Vec<(String, String, Option<String>)>, String> {
+    Ok(terminals(&st).await?.into_iter().map(|(n, (s, a))| (n, s, a)).collect())
+}
+
+/// hc's agent status word ("working", "done", "blocked", …), or "trust" while Claude Code asks whether to trust a
+/// new copy's folder (hc: blocked on "trust this folder"), so the UI shows its own card for it.
+fn activity(status: &Value) -> Option<String> {
+    let s = status["state"].as_str().or(status.as_str())?;
+    Some(if s == "blocked" && status["msg"].as_str().is_some_and(|m| m.contains("trust")) { "trust" } else { s }.to_owned())
+}
+
+/// Keys that answer "Yes, I trust this folder" on Claude Code's trust screen, from where its cursor (❯) is. None when
+/// that question is not on screen, so a click can never answer some other dialog.
+fn trust_keys(screen: &str) -> Option<&'static [&'static str]> {
+    if !screen.contains("Yes, I trust this folder") {
+        return None;
+    }
+    let cursor = screen.lines().find(|l| l.contains('❯') && (l.contains("No, exit") || l.contains("Yes, I trust this folder")))?;
+    Some(if cursor.contains("Yes, I trust") { &["enter"] } else { &["down", "enter"] })
+}
+
+/// "Trust and continue": answer Claude Code's folder-trust question with Yes. Only ever on the user's click.
+#[tauri::command]
+pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
+    let hc = st.client().await?;
+    let screen = match hc.call("terminal.read", json!({"terminal": id})).await {
+        Ok(v) => v["text"].as_str().unwrap_or("").to_owned(),
+        Err(e) => return Err(st.fail(e).await),
+    };
+    let keys = trust_keys(&screen).ok_or("Claude Code is no longer asking whether to trust this folder.")?;
+    match hc.call("terminal.keys", json!({"terminal": id, "keys": keys})).await {
+        Ok(_) => Ok(()),
+        Err(e) => Err(st.fail(e).await),
+    }
+}
+
+/// Type a message into a session and press Enter. hc refuses while Claude Code shows a question on screen (a new
+/// copy first asks whether to trust its folder): say that plainly instead of hc's own words.
+pub async fn send_text(st: &AppState, term: &str, text: &str) -> Result<(), String> {
+    let hc = st.client().await?;
+    match hc.call("terminal.send", json!({"terminal": term, "text": text})).await {
+        Ok(_) => Ok(()),
+        Err(e) if format!("{e:#}").contains("is blocked") => Err("Claude Code is waiting for an answer first (a new copy asks whether to trust its folder). Answer it, then send again; your message was not sent.".into()),
         Err(e) => Err(st.fail(e).await),
     }
 }
@@ -299,6 +348,17 @@ mod tests {
         assert!(!p("live", json!("idle"), 0)); // may be the folder-trust question
         assert!(!p("live", json!("working"), 3));
         assert!(!p("finished", json!("done"), 3));
+    }
+
+    #[test]
+    fn trust_question_shows_as_trust_and_is_answered_yes_only_on_its_own_screen() {
+        assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "trust this folder"})).as_deref(), Some("trust"));
+        assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "Bash"})).as_deref(), Some("blocked"));
+        assert_eq!(activity(&json!("done")).as_deref(), Some("done"));
+        let screen = " Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n";
+        assert_eq!(trust_keys(screen), Some(&["down", "enter"][..]));
+        assert_eq!(trust_keys(&screen.replace("❯ No", "  No").replace("  Yes, I", "❯ Yes, I")), Some(&["enter"][..]));
+        assert_eq!(trust_keys(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"), None);
     }
 
     #[test]

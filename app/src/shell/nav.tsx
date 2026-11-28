@@ -5,12 +5,15 @@ export type Route =
   | { page: "inbox"; approve?: string }
   | { page: "bots"; bot?: string }
   | { page: "newbot" }
-  | { page: "sessions"; session?: string }
+  | { page: "sessions"; session?: string; create?: boolean }
   | { page: "harness" }
   | { page: "workflow"; name: string; tab?: string }
   | { page: "newworkflow" }
   | { page: "connections" }
   | { page: "onboarding" };
+
+/** Claude Code asks whether to trust a new copy's folder: a session or bot that needs you. `term` is its terminal. */
+export type Ask = { term: string; name: string; route: Route };
 
 export const NavContext = createContext<(r: Route) => void>(() => {});
 export const useNav = () => useContext(NavContext);
