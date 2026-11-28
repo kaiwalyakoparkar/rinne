@@ -1,30 +1,121 @@
-# Rinne
+<div align="center">
 
-A macOS app that runs coding agents (Claude Code) in sessions with their own copies of your repo, holds every
-outside write for your approval, and tunes saved workflows in measured rounds. Spec: `tech-spec.md`; UI spec:
-`docs/ui-spec.md`; design canvas: https://claude.ai/artifact/PSYfZUWgKAi1e9Gn6dETZm
+# 輪廻 Rinne
 
-## Build
+**Run coding agents on your Mac. Approve every outside write yourself. Make your workflows better, one measured round at a time.**
 
-Needs: Rust (rustup), Node 22 + npm, Xcode command line tools, `hc` 0.1.22 (herdr-core) on PATH,
-`claude` (Claude Code), Python 3.10+.
+![macOS](https://img.shields.io/badge/macOS-12%2B-000?logo=apple&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-backend-B7410E?logo=rust&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Claude Code](https://img.shields.io/badge/agent-Claude%20Code-D97757)
+![Status](https://img.shields.io/badge/status-v0.1%20·%20early-yellow)
+
+</div>
+
+---
+
+## ✨ What it does
+
+| | |
+|---|---|
+| 🖥️ **Sessions** | Each Claude Code session gets its own git copy of your repo and a real terminal. Up to 6 panes, its own window, or "Open in Terminal". Sessions stay alive when you quit the app. |
+| 🛡️ **Approval gate** | Anything an agent wants to write outside its own copy waits in the **Inbox** until you say yes. |
+| 🔁 **Harness (loops)** | Save a workflow, give it test cases and a score script, and Rinne runs it in rounds (`claude -p`), keeps a holdout set aside, and shows you which change made the score go up. |
+| 🤖 **Bots** | Chat-driven agents with their own setup, including git. |
+| 💬 **@mentions** | Send a prompt to another session with `@name`; it wakes up and picks it up. |
+| 🪶 **Light** | 5.7 MB DMG, about 78 MB memory with the app open ([measured](docs/m1-results.md)). |
+
+## 🧭 How it fits together
+
+```mermaid
+flowchart LR
+  UI["React UI<br/>(webview)"] -- Tauri commands --> BE["Rust backend<br/>core/ + engine/"]
+  BE --> HC["hc (herdr-core)<br/>terminals that stay alive"]
+  HC --> CC["claude<br/>interactive sessions"]
+  CC -- PreToolUse hook --> GATE["gate server<br/>→ Inbox approval"]
+  BE --> LOOP["loop runner<br/>one-shot claude -p"]
+  LOOP --> SCORE["score.py<br/>+ holdout"]
+```
+
+---
+
+## 📦 Install
+
+> [!NOTE]
+> No prebuilt release yet. Build the DMG from source (about 5 minutes), then install it like any Mac app.
+
+### 1. Get the tools
+
+| Tool | Why | Get it |
+|---|---|---|
+| macOS 12+ | Rinne is a Mac app | — |
+| Xcode command line tools | compiler, `git` | `xcode-select --install` |
+| Rust | backend | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| Node 22 + npm | UI build | `brew install node@22` |
+| Python 3.10+ | score scripts for loops | `brew install python` |
+| Claude Code (`claude`) | the agent | [docs.claude.com/claude-code](https://docs.claude.com/en/docs/claude-code/overview) |
+| `hc` **0.1.22** (herdr-core) | terminal engine, bundled into the app | must be on `PATH`; the build checks its sha256 against `scripts/hc.sha256` |
+
+Check:
+
+```sh
+rustc --version && node --version && python3 --version && claude --version && hc --version   # hc 0.1.22
+```
+
+### 2. Build
+
+```sh
+git clone https://github.com/kaiwalyakoparkar/rinne.git
+cd rinne/app
+npm install
+npm run tauri build -- --bundles app,dmg
+```
+
+The DMG lands in `target/release/bundle/dmg/`.
+
+### 3. Install and open
+
+1. Open the DMG and drag **Rinne** into **Applications**.
+2. v0.1 is **unsigned**, so macOS will block the first launch. Either right-click Rinne → **Open** → **Open**, or run:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Rinne.app
+   ```
+
+3. Open Rinne. The first-run setup checks for Claude Code (and its sign-in) and Python, and tells you what is missing.
+
+---
+
+## 🛠️ Develop
 
 ```sh
 cd app && npm install
-npm run tauri dev                      # builds helper bins (scripts/build-bins.sh), runs the app
-npm run tauri build -- --bundles app,dmg   # unsigned DMG in target/release/bundle/dmg/
+npm run tauri dev          # builds helper bins (scripts/build-bins.sh), then runs the app with hot reload
 ```
 
-## Test
+**UI only, no backend:** `cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html
+(add `?onboarding` for the first-run flow). Every command gets sample data from `app/src/preview.tsx`.
+
+## 🧪 Test
 
 ```sh
-cargo test --workspace                 # unit + integration; a fake `claude` plays recorded stream-json
+cargo test --workspace                 # unit + integration; a fake `claude` plays back recorded stream-json
 cd app && npm run build                # type-check + bundle the UI
 cargo test -p rinne-core --test real_claude -- --ignored --nocapture   # one real loop round (costs model calls)
 scripts/measure.sh                     # with the release app open: DMG size + memory footprint
 ```
 
-## Layout
+**Built-app self-test** — the app clicks through its own UI with the real backend and Claude Code, writes
+`/tmp/rst/selftest.json`, and quits:
+
+```sh
+open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app
+```
+
+Use a fresh, short `RINNE_HOME`: unix socket paths are limited to about 104 bytes.
+
+## 🗂️ Layout
 
 | Path | What |
 |---|---|
@@ -35,12 +126,15 @@ scripts/measure.sh                     # with the release app open: DMG size + m
 | `defaults/issue-triage/` | example workflow: 60 invented issues, score code, instructions (`scripts/make-example.py`) |
 | `spike/` | feasibility scripts behind tech-spec §13 |
 
-Data lives in `~/Rinne/` (override with `RINNE_HOME`). The vault key is `~/Rinne/.vault-key` (owner-only). Rinne uses no Keychain and stores no tokens.
+## 🔐 Data and privacy
 
-## UI preview without the backend
+- Everything lives in `~/Rinne/` (change it with `RINNE_HOME`).
+- Secrets are encrypted (AES-256-GCM) in a local vault; its key is `~/Rinne/.vault-key` (owner-only).
+- Rinne uses no Keychain and stores no tokens. Claude Code keeps its own login.
 
-`cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html (add `?onboarding` for the first-run flow). Every command is answered with sample data by Tauri's `mockIPC` (`app/src/preview.tsx`); not part of the app build.
+## 📚 Docs
 
-## Built-app self-test
-
-`open -n --env RINNE_HOME=/tmp/rst --env RINNE_SELFTEST=1 target/release/bundle/macos/Rinne.app` — the app clicks through its own UI with the real backend and Claude Code, writes `/tmp/rst/selftest.json`, and quits. Use a fresh, short `RINNE_HOME` (unix socket paths are limited to ~104 bytes).
+- [`tech-spec.md`](tech-spec.md) — architecture and decisions
+- [`docs/ui-spec.md`](docs/ui-spec.md) — every screen
+- [`docs/m1-results.md`](docs/m1-results.md) — size, memory and reliability checks
+- [Design canvas](https://claude.ai/artifact/PSYfZUWgKAi1e9Gn6dETZm)
