@@ -94,6 +94,8 @@ cd app && npm install
 npm run tauri dev          # builds helper bins (scripts/build-bins.sh), then runs the app with hot reload
 ```
 
+**Try the latest changes:** `scripts/reload.sh` pulls, rebuilds the release app and reopens it. Running sessions survive the restart.
+
 **UI only, no backend:** `cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html
 (add `?onboarding` for the first-run flow). Every command gets sample data from `app/src/preview.tsx`.
 
