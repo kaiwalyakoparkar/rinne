@@ -291,6 +291,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wakes_at_prompt_after_a_turn_only() {
+        let p = |state: &str, status: Value, turn: u64| at_prompt(&json!(state), &status, &json!(turn));
+        assert!(p("live", json!("done"), 1));
+        assert!(p("live", json!("idle"), 2)); // seen or interrupted: still at the prompt
+        assert!(p("live", json!({"state": "idle"}), 2));
+        assert!(!p("live", json!("idle"), 0)); // may be the folder-trust question
+        assert!(!p("live", json!("working"), 3));
+        assert!(!p("finished", json!("done"), 3));
+    }
+
+    #[test]
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
         let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
@@ -314,7 +325,8 @@ mod tests {
 
 /// Wake sessions that have unread messages: once a session finishes its turn, type a short note into it, so its
 /// UserPromptSubmit hook shows the messages and it answers. Runs in the app, so it also covers sessions started
-/// by an older Rinne. Only "done" (turn over): never types into a starting session or its folder-trust question.
+/// by an older Rinne. Only at the prompt after a finished turn: never types into a starting session or its
+/// folder-trust question.
 pub fn wake_on_messages(app: tauri::AppHandle) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
@@ -322,26 +334,35 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             let st = app.state::<AppState>();
-            let Ok(terms) = terminals(&st).await else { continue };
+            let Ok(hc) = st.client().await else { continue };
+            let Ok(list) = hc.call("terminal.list", json!({})).await else { continue };
+            let at_prompt: Vec<String> = list["terminals"].as_array().into_iter().flatten()
+                .filter(|t| at_prompt(&t["state"], &t["status"], &t["turn"]))
+                .filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
             let due = tauri::async_runtime::spawn_blocking(move || {
                 let mut due = vec![];
                 for ws in Workspace::list(&home()) {
                     for s in ws.active().unwrap_or_default() {
                         let term = terminal_name(&ws.slug, &s.name);
-                        let idle = terms.get(&term).is_some_and(|(state, act)| state == "live" && act.as_deref() == Some("done"));
-                        if let (true, Some(n)) = (idle, ws.wake_needed(&s.name)) { due.push((term, n)); }
+                        if !at_prompt.contains(&term) { continue; }
+                        if let Some(n) = ws.wake_needed(&s.name) { due.push((term, n)); }
                     }
                 }
                 due
             }).await.unwrap_or_default();
             for (term, n) in due {
                 if woken.get(&term) == Some(&n) { continue; }
-                if let Ok(hc) = st.client().await {
-                    if hc.call("terminal.send", json!({"terminal": term, "text": "You have a new message from another session (Rinne)."})).await.is_ok() {
-                        woken.insert(term, n);
-                    }
+                if hc.call("terminal.send", json!({"terminal": term, "text": "You have a new message from another session (Rinne)."})).await.is_ok() {
+                    woken.insert(term, n);
                 }
             }
         }
     });
+}
+
+/// Waiting at its prompt: hc says "done" after a turn, and "idle" once the user has seen it or after an
+/// interrupted turn. "idle" with turn 0 can be the folder-trust question, so it needs a finished turn.
+fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
+    let s = status["state"].as_str().or(status.as_str());
+    state == "live" && (s == Some("done") || (s == Some("idle") && turn.as_u64().unwrap_or(0) > 0))
 }
