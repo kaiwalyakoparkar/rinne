@@ -185,7 +185,7 @@ function StepAction({ a, wss, bots, onChange }: { a: Action; wss: WsInfo[]; bots
         {a.kind === "session" && sel("Effort", a.effort, ["", "low", "medium", "high", "xhigh", "max"].map((v) => [v, v || "Default"]), (effort) => onChange({ ...a, effort }))}
       </div>
       {a.kind === "session" && <label className="field">Track (optional)<input className="input mono" value={a.track} onChange={(e) => onChange({ ...a, track: e.target.value })} placeholder="src/upload/" /></label>}
-      {a.kind === "session" && <KeepField value={a.keep ?? 10} onChange={(keep) => onChange({ ...a, keep })} />}
+      {a.kind === "session" && <KeepField value={a.keep ?? 0} onChange={(keep) => onChange({ ...a, keep })} />}
       {a.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={a.separate} onChange={(e) => onChange({ ...a, separate: e.target.checked })} />In a separate chat (restarts the bot when it is free)</label>}
       {gone && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{a.slug ? `${a.slug} is not in Rinne on this Mac. Pick another.` : `Add a ${a.kind === "bot" ? "bot" : "project"} first.`}</p>}
     </>

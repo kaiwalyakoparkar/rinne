@@ -13,7 +13,7 @@ pub const MAX_OUTPUT: usize = 64 * 1024;
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Action {
     Bot { slug: String, #[serde(default)] separate: bool },
-    Session { slug: String, #[serde(default)] track: String, #[serde(default)] model: String, #[serde(default)] effort: String, #[serde(default = "crate::keep::ten")] keep: u32 },
+    Session { slug: String, #[serde(default)] track: String, #[serde(default)] model: String, #[serde(default)] effort: String, #[serde(default)] keep: u32 },
     Notify,
 }
 
@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     fn step(text: &str) -> Step {
-        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new(), keep: 10 }, text: text.into() }
+        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new(), keep: 0 }, text: text.into() }
     }
     fn flow(texts: &[&str]) -> Flow {
         Flow { id: "f".into(), name: "Triage".into(), steps: texts.iter().map(|t| step(t)).collect() }

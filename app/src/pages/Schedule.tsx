@@ -48,7 +48,7 @@ const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.slug === b.s
 export function KeepField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   return (
     <label className="field">Keep the last finished runs<input className="input" type="number" min={0} max={500} value={value} onChange={(e) => onChange(Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))))} />
-      <span className="small" style={{ fontWeight: 400 }}>{value === 0 ? "0 keeps every run, each with its own copy of the repo." : "Older runs are discarded, but never one with changes, commits that are not merged, a pin, or something you wrote in it."}</span></label>
+      <span className="small" style={{ fontWeight: 400 }}>{value === 0 ? "0 keeps every run. With a number, the copy and branch of older finished runs without any changes are removed." : "Removes the copy and branch of older finished runs without any changes. Runs you pinned or wrote in stay."}</span></label>
   );
 }
 
@@ -230,7 +230,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
   const [effort, setEffort] = useState(schedule?.effort ?? "");
   const [missed, setMissed] = useState(schedule?.missed ?? "skip");
   const [on, setOn] = useState(schedule?.on ?? true);
-  const [keep, setKeep] = useState(schedule?.keep ?? 10);
+  const [keep, setKeep] = useState(schedule?.keep ?? 0);
   const [wss, setWss] = useState<WsInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [flows, setFlows] = useState<FlowRef[]>([]);

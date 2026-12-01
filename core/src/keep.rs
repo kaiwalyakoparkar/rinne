@@ -4,10 +4,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub fn ten() -> u32 {
-    10
-}
-
 /// <session dir>/made-by.json: which schedule or flow step made the session, and the prompt it was started with. Sessions
 /// without it (yours, older Rinne's) are never looked at.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +47,8 @@ pub struct Past {
     /// None = git did not say.
     pub changes: Option<usize>,
     pub ahead: Option<usize>,
+    /// Files made in the copy that git ignores (build output, reports, .env…): discarding would lose them.
+    pub ignored: Option<usize>,
     /// Everything sent to it by a person, from all its transcripts; None = one could not be read.
     pub said: Option<Vec<String>>,
     pub prompt: String,
@@ -77,6 +75,8 @@ pub fn why_keep(p: &Past) -> Option<&'static str> {
         Some(if p.changes.is_none() { "Rinne could not check its files." } else { "It has changes." })
     } else if p.ahead != Some(0) {
         Some(if p.ahead.is_none() { "Rinne could not check its commits." } else { "It has commits that are not merged." })
+    } else if p.ignored != Some(0) {
+        Some(if p.ignored.is_none() { "Rinne could not check its files." } else { "It has files that git ignores." })
     } else if said.is_none_or(|s| s.is_empty()) {
         Some("Rinne could not check its conversation.")
     } else if said.is_some_and(|s| s.iter().any(|m| m.trim() != p.prompt.trim())) {
@@ -115,7 +115,7 @@ mod tests {
 
     /// A run that may go: every test changes one thing.
     fn gone() -> Past {
-        Past { status: "active".into(), star: false, archived: false, renamed: false, mark: String::new(), open: false, changes: Some(0), ahead: Some(0), said: Some(vec!["Check CI.\n".into()]), prompt: "Check CI.".into(), last_reply: Some("All green.".into()) }
+        Past { status: "active".into(), star: false, archived: false, renamed: false, mark: String::new(), open: false, changes: Some(0), ahead: Some(0), ignored: Some(0), said: Some(vec!["Check CI.\n".into()]), prompt: "Check CI.".into(), last_reply: Some("All green.".into()) }
     }
 
     #[test]
@@ -137,6 +137,8 @@ mod tests {
             ("git failed", Past { changes: None, ..gone() }),
             ("ahead", Past { ahead: Some(1), ..gone() }),
             ("ahead unknown", Past { ahead: None, ..gone() }),
+            ("ignored files", Past { ignored: Some(1), ..gone() }),
+            ("ignored unknown", Past { ignored: None, ..gone() }),
             ("no conversation", Past { said: Some(vec![]), ..gone() }),
             ("unreadable conversation", Past { said: None, ..gone() }),
             ("typed in", Past { said: Some(vec!["Check CI.".into(), "thanks".into()]), ..gone() }),

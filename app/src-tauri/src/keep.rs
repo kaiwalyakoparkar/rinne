@@ -91,6 +91,7 @@ fn look(ws: &Workspace, r: &SessionRec, made: &MadeBy, open: bool, user_home: &P
         open,
         changes: ws.changes(&r.name).ok().map(|c| c.len()),
         ahead: ws.ahead(&r.name).ok(),
+        ignored: ws.ignored(&r.name).ok().map(|f| f.len()),
         said: all_said(user_home, &copy),
         prompt: made.prompt.clone(),
         last_reply: rinne_core::draft::latest_transcript(user_home, &copy).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| last_reply(&t)),
@@ -161,6 +162,8 @@ mod tests {
         let git = |d: &Path, a: &[&str]| rinne_core::workflow::git(d, &[&["-c", "user.name=t", "-c", "user.email=t@t"], a].concat()).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("a.txt"), "a").unwrap();
+        std::fs::write(repo.join(".gitignore"), "out/\n.env\n").unwrap();
+        std::fs::write(repo.join(".env"), "the repo's own, not in the copy").unwrap();
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-q", "-m", "start"]);
         let ws = Workspace::open_or_create(&root.join("home"), &repo).unwrap();
@@ -185,6 +188,13 @@ mod tests {
         git(&s.copy, &["commit", "-q", "-m", "work"]);
         assert!(judge().is_some(), "committed work is not merged");
         git(&s.copy, &["reset", "-q", "--hard", "main"]);
+        assert_eq!(judge(), None);
+        std::fs::create_dir_all(s.copy.join("out")).unwrap();
+        std::fs::write(s.copy.join("out/report.md"), "x").unwrap();
+        assert_eq!(ws.changes("run-1").unwrap(), Vec::<String>::new(), "git status alone does not see it");
+        assert_eq!(ws.ignored("run-1").unwrap(), ["out/"]);
+        assert_eq!(judge(), Some("It has files that git ignores."));
+        std::fs::remove_dir_all(s.copy.join("out")).unwrap();
         assert_eq!(judge(), None);
         ws.edit("run-1", |r| r.star = true).unwrap();
         assert_eq!(judge(), Some("You pinned it."));

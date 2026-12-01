@@ -699,7 +699,7 @@ mod tests {
 
     fn rec(id: &str, on: bool, token: Option<&str>) -> Record {
         Record {
-            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip, keep: 10 },
+            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip, keep: 0 },
             clock: Clock::default(),
             token: token.map(Into::into),
             last_term: None,

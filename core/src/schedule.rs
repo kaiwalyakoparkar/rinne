@@ -60,7 +60,7 @@ pub struct Schedule {
     pub on: bool,
     pub missed: Missed,
     /// Project schedules: finished runs to keep (0 = all). See keep.rs.
-    #[serde(default = "crate::keep::ten")]
+    #[serde(default)]
     pub keep: u32,
 }
 
@@ -574,7 +574,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let st = Store::new(t.path());
         assert!(st.load().unwrap().is_empty());
-        let s = Schedule { id: "a1".into(), name: "n".into(), prompt: "p".into(), target: Target::Bot { slug: "b".into(), separate: true }, when: When::Weekly { days: vec![0, 4], time: 540 }, model: String::new(), effort: String::new(), on: true, missed: Missed::Run, keep: 10 };
+        let s = Schedule { id: "a1".into(), name: "n".into(), prompt: "p".into(), target: Target::Bot { slug: "b".into(), separate: true }, when: When::Weekly { days: vec![0, 4], time: 540 }, model: String::new(), effort: String::new(), on: true, missed: Missed::Run, keep: 0 };
         s.validate().unwrap();
         st.save(&[Record { s: s.clone(), clock: c(5), token: Some("t".into()), last_term: None, last_start: 0 }]).unwrap();
         let back = st.load().unwrap();
@@ -586,6 +586,10 @@ mod tests {
         for f in ["schedules.json", "history.jsonl"] {
             assert_eq!(fs::metadata(t.path().join("schedules").join(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
         }
+        let old: Schedule = serde_json::from_str(r#"{"name":"n","prompt":"p","target":{"kind":"project","slug":"w"},"when":{"kind":"manual"},"on":true,"missed":"skip"}"#).unwrap();
+        assert_eq!(old.keep, 0, "nothing is discarded until the user asks for it");
+        let step: crate::flow::Action = serde_json::from_str(r#"{"kind":"session","slug":"w"}"#).unwrap();
+        assert!(matches!(step, crate::flow::Action::Session { keep: 0, .. }));
         fs::write(t.path().join("schedules/schedules.json"), "{oops").unwrap();
         assert!(st.load().is_err());
         assert!(Schedule { prompt: " ".into(), ..s.clone() }.validate().is_err());
