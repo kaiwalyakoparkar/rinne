@@ -45,7 +45,7 @@ flowchart LR
 ## 📦 Install
 
 > [!NOTE]
-> No prebuilt release yet. Build the DMG from source (about 5 minutes), then install it like any Mac app.
+> No prebuilt release yet. Build it from source (about 5 minutes) and copy it to Applications.
 
 ### 1. Get the tools
 
@@ -71,15 +71,30 @@ rustc --version && node --version && python3 --version && claude --version && hc
 git clone https://github.com/kaiwalyakoparkar/rinne.git
 cd rinne/app
 npm install
-npm run tauri build -- --bundles app,dmg
+npm run tauri build -- --bundles app
+../scripts/sign.sh
 ```
 
-The DMG lands in `target/release/bundle/dmg/`.
+The app lands in `target/release/bundle/macos/`. `sign.sh` gives it a signature that stays the same from build to build,
+so macOS does not ask for folder access again after each one. Without it, every build counts as a different app.
+
+> [!WARNING]
+> That signature goes by the name `io.gravitee.rinne` only: any program signed with this identifier would match the same
+> permission; a Developer ID certificate is the real fix.
+
+To pass it on as a DMG: `hdiutil create -volname Rinne -srcfolder ../target/release/bundle/macos/Rinne.app -format UDZO Rinne.dmg`.
 
 ### 3. Install and open
 
-1. Open the DMG and drag **Rinne** into **Applications**.
-2. v0.1 is **unsigned**, so macOS will block the first launch. Either right-click Rinne → **Open** → **Open**, or run:
+1. Move any older Rinne in Applications to the Trash, then:
+
+   ```sh
+   ditto ../target/release/bundle/macos/Rinne.app /Applications/Rinne.app
+   ```
+
+   Only ever open this copy, not the one in `target/`.
+2. v0.1 has **no Developer ID**, so on a Mac that got it as a download macOS blocks the first launch. Either right-click
+   Rinne → **Open** → **Open**, or run:
 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Rinne.app
@@ -96,7 +111,8 @@ cd app && npm install
 npm run tauri dev          # builds helper bins (scripts/build-bins.sh), then runs the app with hot reload
 ```
 
-**Try the latest changes:** `scripts/reload.sh` pulls, rebuilds the release app and reopens it. Running sessions survive the restart.
+**Try the latest changes:** `scripts/reload.sh` pulls, rebuilds, signs, installs to `/Applications/Rinne.app` (the previous app goes to the
+Trash) and opens that copy. Running sessions survive the restart.
 
 **UI only, no backend:** `cd app && npx vite --port 1430`, then open http://localhost:1430/preview.html
 (add `?onboarding` for the first-run flow). Every command gets sample data from `app/src/preview.tsx`.
