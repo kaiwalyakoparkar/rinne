@@ -16,7 +16,7 @@ use tokio::sync::oneshot;
 #[derive(Clone, Serialize)]
 pub struct Pending {
     id: u64,
-    session: String,
+    pub(crate) session: String,
     tool_name: String,
     tool_input: Value,
     cwd: String,

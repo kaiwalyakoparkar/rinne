@@ -32,6 +32,10 @@ export const icons = {
   git: I(["M6 3v12M18 9a9 9 0 0 1-9 9"], <><circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" /></>),
   beside: I(["M12 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
   close: I(["M6 6l12 12M18 6L6 18"]),
+  clock: I(["M12 7.5V12l3 2"], <circle cx="12" cy="12" r="9" />),
+  library: I(["M4 5h4v15H4zM8 5h4v15H8z", "M14.5 6l3.8-1 3.7 14-3.8 1z"]),
+  usage: I(["M4 20h16M7 16v-5M12 16V6M17 16v-8"]),
+  star: I(["M12 4l2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8z"]),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
@@ -64,6 +68,10 @@ export function Rail(p: {
     ["bots", "Bots", icons.bots, { page: "bots" }],
     ["sessions", "Sessions", icons.sessions, { page: "sessions" }],
     ["harness", "Harness", icons.harness, { page: "harness" }],
+    ["schedules", "Schedules", icons.clock, { page: "schedules" }],
+    ["library", "Library", icons.library, { page: "library" }],
+    ["usage", "Usage", icons.usage, { page: "usage" }],
+    ["search", "Search", icons.search, { page: "search" }],
     ["connections", "Connections", icons.connections, { page: "connections" }],
   ];
   const item = (on: boolean): React.CSSProperties => ({
@@ -98,7 +106,7 @@ export function Rail(p: {
         {nav.map(([key, label, icon, route], i) => {
           const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
           return (
-            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={`${label} · ⌘${i + 1}`} onClick={() => go(route)}>
+            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={i < 9 ? `${label} · ⌘${i + 1}` : label} onClick={() => go(route)}>
               {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
               {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
             </button>

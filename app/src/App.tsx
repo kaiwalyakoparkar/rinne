@@ -9,18 +9,25 @@ import { Ask, NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
 import { Bots, NewBot, listBots, BotInfo, botStatus, mayNotify } from "./pages/Bots";
+import { AllSessions } from "./pages/sessions/AllSessions";
+import Schedules from "./pages/Schedule";
 import { listWorkspaces, WsInfo } from "./pages/Sessions";
 import { Cmd, Palette, Shortcuts } from "./shell/Palette";
 import { useRunning, useFinished } from "./pages/loopStore";
 import { STATUS } from "./status";
 import { Approval, Inbox, usePending } from "./pages/Inbox";
+import { Library } from "./pages/Library";
+import { Usage } from "./pages/Usage";
+import { Search, paletteFind } from "./pages/Search";
 
-/** ⌘1–⌘6, in rail order. */
-const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "connections" }];
+/** In rail order; the first nine are ⌘1–⌘9. */
+const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }];
 
 const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
   workflow: "Harness", newworkflow: "New workflow", connections: "Connections", onboarding: "Welcome",
+  schedules: "Schedules",
+  library: "Library", usage: "Usage", search: "Search",
 };
 
 function loadTheme(): "light" | "dark" {
@@ -95,7 +102,8 @@ export default function App() {
   const seenActivity = useRef<Record<string, string | null>>({});
   useEffect(() => {
     const now: Record<string, string | null> = Object.fromEntries(terms.map(([n, s, a]) => [n, s === "live" ? a : s]));
-    for (const n in now) if (seenActivity.current[n] === "working" && (now[n] === "done" || now[n] === "finished")) notify(n, "Finished");
+    for (const n in now) if (seenActivity.current[n] === "working" && (now[n] === "done" || now[n] === "finished"))
+      invoke<boolean>("reply_quiet", { terminal: n }).catch(() => false).then((quiet) => { if (!quiet) notify(n, "Finished"); }); // a reply of only [[no-update]]
     seenActivity.current = now;
   }, [terms]);
 
@@ -107,7 +115,7 @@ export default function App() {
   useEffect(() => { invoke<string | null>("gate_status").then(setGateOff).catch(() => {}); }, []);
   const [reload, setReload] = useState(0);
 
-  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘6, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
+  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘9, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
   // sends "menu"; this key handler only runs in the browser preview, so nothing fires twice.
   const onMenu = useRef<(id: string) => void>(() => {});
   onMenu.current = (id: string) => {
@@ -140,7 +148,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, [route.page]);
   const cmds: Cmd[] = [
-    ...PAGES.map((r, i) => ({ group: `Page · ⌘${i + 1}`, label: TITLES[r.page], run: () => go(r) })),
+    ...PAGES.map((r, i) => ({ group: i < 9 ? `Page · ⌘${i + 1}` : "Page", label: TITLES[r.page], run: () => go(r) })),
+    { group: "Page", label: "Plans and agent files", run: () => go({ page: "library", tab: "plans" }) },
     { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
     { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
@@ -170,7 +179,11 @@ export default function App() {
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
-    case "sessions": page = <Sessions open={route.session} create={route.create} onError={setError} />; break;
+    case "schedules": page = <Schedules onError={setError} />; break;
+    case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
+    case "usage": page = <Usage onError={setError} />; break;
+    case "search": page = <Search q={route.q} talk={route.talk} entry={route.entry} onError={setError} />; break;
+    case "sessions": page = <Sessions open={route.session} create={route.create} beside={route.beside} onError={setError} />; break;
   }
   if (route.page === "onboarding") {
     return (
@@ -203,7 +216,8 @@ export default function App() {
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
-        {sheet === "palette" && <Palette cmds={cmds} onClose={() => setSheet(null)} />}
+        {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}
+        <AllSessions onError={setError} />
         {sheet === "keys" && <Shortcuts onClose={() => setSheet(null)} />}
       </div>
     </NavContext.Provider>

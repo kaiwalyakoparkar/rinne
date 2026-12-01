@@ -2,8 +2,8 @@
 //! sessions MCP server. The hc terminal for a session is named `<workspace>--<session>`.
 
 use crate::{loops::home, AppState};
-use rinne_core::workspace::{valid_name, MergeResult, Workspace};
-use serde::Serialize;
+use rinne_core::workspace::{check_terminal, valid_name, MergeResult, Session, Workspace};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -15,9 +15,10 @@ pub fn sh_quote(s: &str) -> String {
 
 /// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
 /// which a plain login shell (-l) skips. `prompt` starts the session on its task.
-pub fn claude_argv(settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
+/// `pre` = words that go before `claude`, like `aws-vault exec work --` (see `pre_words`).
+pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
     // A Rinne started from inside another Claude Code would pass its markers on; they turn off transcript saving.
-    let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings {} --mcp-config {}", sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
+    let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec {}claude --settings {} --mcp-config {}", pre.iter().map(|w| sh_quote(w) + " ").collect::<String>(), sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
     for a in extra {
         line += &format!(" {}", sh_quote(a));
     }
@@ -49,12 +50,13 @@ pub fn mcp_config(sessions: &Path, env: &HashMap<String, String>, servers: serde
     json!({"mcpServers": servers})
 }
 
-/// Owner-only file (0600): session config is not for other users on this Mac.
+/// Owner-only file (0600): session config is not for other users on this Mac. Written whole or not at all.
 fn private_write(p: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p).map_err(|e| e.to_string())?;
-    f.write_all(bytes).map_err(|e| e.to_string())
+    let tmp = p.with_extension("tmp");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
+    f.write_all(bytes).and_then(|_| std::fs::rename(&tmp, p)).map_err(|e| e.to_string())
 }
 
 pub fn terminal_name(slug: &str, name: &str) -> String {
@@ -64,6 +66,11 @@ pub fn terminal_name(slug: &str, name: &str) -> String {
 /// Write settings + MCP config into the session folder and start Claude Code in `cwd` through hc.
 #[allow(clippy::too_many_arguments)]
 pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, extra: &[String], prompt: Option<&str>) -> Result<(), String> {
+    start_claude_after(st, &[], term, dir, cwd, env, labels, extra, prompt).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, extra: &[String], prompt: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let settings = dir.join("settings.json");
     let mcp = dir.join("mcp.json");
@@ -73,7 +80,7 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     let mut env = env;
     env.extend(secrets); // token values travel only in the process environment
     let hc = st.client().await?;
-    match hc.run(term, &claude_argv(&settings, &mcp, extra, prompt), cwd, &labels, &env).await {
+    match hc.run(term, &claude_argv(pre, &settings, &mcp, extra, prompt), cwd, &labels, &env).await {
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
@@ -94,6 +101,15 @@ pub struct SessInfo {
     ahead: usize,
     copy: String,
     track: String,
+    /// Started by a schedule (shown with a clock).
+    scheduled: bool,
+    title: String,
+    star: bool,
+    archived: bool,
+    /// "" | "unread" | "needs", until it is opened.
+    mark: String,
+    /// "" = Claude Code, "shell" = a plain terminal.
+    kind: String,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
 }
@@ -141,9 +157,8 @@ fn trust_keys(screen: &str) -> Option<&'static [&'static str]> {
     Some(if cursor.contains("Yes, I trust") { &["enter"] } else { &["down", "enter"] })
 }
 
-/// "Trust and continue": answer Claude Code's folder-trust question with Yes. Only ever on the user's click.
-#[tauri::command]
-pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
+/// Answer the folder-trust question on one terminal's screen, if that is what it shows now.
+async fn answer_trust(id: &str, st: &AppState) -> Result<(), String> {
     let hc = st.client().await?;
     let screen = match hc.call("terminal.read", json!({"terminal": id})).await {
         Ok(v) => v["text"].as_str().unwrap_or("").to_owned(),
@@ -154,6 +169,28 @@ pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), St
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
+}
+
+/// The other active sessions of `id`'s workspace that show the trust question now (live, activity "trust"). Goes by
+/// the registries, not by splitting the name: a slug may itself contain "--".
+fn same_question(workspaces: &[(String, Vec<String>)], id: &str, terms: &HashMap<String, (String, Option<String>)>) -> Vec<String> {
+    let of = |(slug, names): &(String, Vec<String>)| names.iter().map(|n| terminal_name(slug, n)).collect::<Vec<_>>();
+    let Some(all) = workspaces.iter().map(of).find(|t| t.iter().any(|x| x == id)) else { return vec![] };
+    all.into_iter().filter(|t| t != id && terms.get(t).is_some_and(|(s, a)| s == "live" && a.as_deref() == Some("trust"))).collect()
+}
+
+/// "Trust and continue": answer Claude Code's folder-trust question with Yes. Only ever on the user's click. Claude
+/// Code keeps the answer per repo, so copies of the same repo that already show the question get the same answer.
+#[tauri::command]
+pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
+    answer_trust(&id, &st).await?;
+    let workspaces: Vec<(String, Vec<String>)> = Workspace::list(&home()).into_iter()
+        .map(|ws| { let names = ws.active().unwrap_or_default().into_iter().filter(|s| s.kind != "shell").map(|s| s.name).collect(); (ws.slug, names) }).collect();
+    // The clicked session is answered; a failure on another one leaves its own card up to click.
+    for other in same_question(&workspaces, &id, &terminals(&st).await.unwrap_or_default()) {
+        let _ = answer_trust(&other, &st).await;
+    }
+    Ok(())
 }
 
 /// Type a message into a session and press Enter. hc refuses while Claude Code shows a question on screen (a new
@@ -183,12 +220,14 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                 let copy = ws.session(&s.name).copy;
                 SessInfo {
                     last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
+                    title: s.title.clone(), star: s.star, archived: s.archived, mark: s.mark.clone(), kind: s.kind.clone(),
                     name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
                     state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
                     changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
                     ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
                     copy: copy.to_string_lossy().into_owned(),
                     track: s.track.clone(),
+                    scheduled: ws.session(&s.name).dir.join("schedule").exists(),
                     terminal: term,
                 }
             }).collect();
@@ -237,7 +276,7 @@ pub fn workspace_init(path: String) -> Result<String, String> {
 pub fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
     let mut a = vec![];
     if !model.is_empty() {
-        if model.len() > 64 || !model.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
+        if model.len() > 64 || model.starts_with('-') || !model.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
             return Err(format!("Unknown model {model:?}."));
         }
         a.extend(["--model".to_string(), model.to_string()]);
@@ -251,33 +290,294 @@ pub fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
     Ok(a)
 }
 
-/// Where a session keeps the model/effort it was started with, so Resume starts it the same way.
+/// How a session starts: the New session form, its per-project and global defaults, and what Resume uses again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartOpts {
+    /// "" = Claude Code, "shell" = a plain terminal.
+    pub kind: String,
+    pub model: String,
+    pub effort: String,
+    /// Claude Code's permission mode; "" or "default" leaves its own.
+    pub mode: String,
+    pub add_dirs: Vec<String>,
+    pub chrome: Option<bool>,
+    /// Words before `claude`, like `aws-vault exec work --`.
+    pub pre: String,
+    #[serde(skip_serializing)]
+    pub prompt: String,
+    #[serde(skip_serializing)]
+    pub track: String,
+}
+
+/// The words that go before `claude`. Each is also quoted, so nothing here reaches the shell as syntax; the rest keeps
+/// the line what it looks like: Claude Code with Rinne's approvals, started through another program.
+fn pre_words(pre: &str) -> Result<Vec<String>, String> {
+    if pre.chars().any(|c| c.is_control()) {
+        return Err("The command before claude must be one line.".into());
+    }
+    let words: Vec<String> = pre.split(' ').filter(|w| !w.is_empty()).map(str::to_owned).collect();
+    for (i, w) in words.iter().enumerate() {
+        if w.len() > 200 || words.len() > 20 || !w.chars().all(|c| c.is_ascii_alphanumeric() || "@%+=:,./_-".contains(c)) {
+            return Err(format!("The command before claude can't have {w:?}: use plain words (letters, digits and @ % + = : , . / _ -)."));
+        }
+        let low = w.to_lowercase();
+        let program = low.rsplit('/').next().unwrap_or("");
+        // A shell would take only its own words and drop Rinne's; another claude, or one of its flags, would start
+        // without the approvals; these variables decide which claude starts and where its approvals go.
+        let shell = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"].contains(&program);
+        let var = low.split_once('=').is_some_and(|(k, _)| k.starts_with("rinne") || k.starts_with("claude") || k.starts_with("dyld") || ["home", "path", "shell", "zdotdir", "node_options", "bash_env", "env"].contains(&k));
+        if shell || var || program == "claude" || low.contains("bypass") || low.contains("dangerously") || (i == 0 && (w.starts_with('-') || w.contains('='))) {
+            return Err(format!("The command before claude can't have {w:?}: Rinne could not be sure its approvals still apply."));
+        }
+    }
+    Ok(words)
+}
+
+/// A folder Claude Code may use besides the copy. Not the whole disk or home, and nothing around or inside Rinne's own
+/// data, Claude Code's, or your keys.
+fn extra_dir(d: &str, user_home: &Path, rinne: &Path) -> Result<String, String> {
+    if d.chars().any(|c| c.is_control()) {
+        return Err("A folder path has characters that are not allowed.".into());
+    }
+    let p = rinne_core::workspace::clean_path(d);
+    let real = p.canonicalize().ok().filter(|r| p.is_absolute() && r.is_dir()).ok_or_else(|| format!("No folder at {d}. Choose one that exists, with its full path."))?;
+    let closed = [rinne.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude")];
+    for c in closed {
+        let c = c.canonicalize().unwrap_or(c);
+        // macOS's disk ignores case, and canonicalize gives the case on disk.
+        if real.starts_with(&c) || c.starts_with(&real) {
+            return Err(format!("{d} can't be an extra folder: it holds, or is part of, Rinne's or Claude Code's data or your keys."));
+        }
+    }
+    real.to_str().map(str::to_owned).ok_or_else(|| format!("{d} has a name Rinne can't pass on."))
+}
+
+/// (words before claude, arguments after it). Every value that reaches the shell line is checked here, also when it
+/// was read back from disk. There is no way to bypass permissions through this.
+fn start_args(o: &StartOpts, user_home: &Path, rinne: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    if !["", "shell"].contains(&o.kind.as_str()) {
+        return Err(format!("Unknown kind of session {:?}.", o.kind));
+    }
+    let mut a = model_args(&o.model, &o.effort)?;
+    match o.mode.as_str() {
+        "" | "default" => {}
+        "plan" | "acceptEdits" | "auto" | "dontAsk" => a.extend(["--permission-mode".to_string(), o.mode.clone()]),
+        m => return Err(format!("Rinne does not start sessions with the permission mode {m:?}.")),
+    }
+    for d in &o.add_dirs {
+        a.extend(["--add-dir".to_string(), extra_dir(d, user_home, rinne)?]);
+    }
+    match o.chrome {
+        Some(true) => a.push("--chrome".into()),
+        Some(false) => a.push("--no-chrome".into()),
+        None => {}
+    }
+    Ok((pre_words(&o.pre)?, a))
+}
+
+fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
+    start_args(o, &dirs::home_dir().ok_or("macOS did not say where your home folder is.")?, &home())
+}
+
+/// Where a session keeps what it was started with, so Resume starts it the same way.
+const OPTS_FILE: &str = "session-options.json";
+/// The same from an older Rinne: ["--model", "opus", …].
 const ARGS_FILE: &str = "claude-args.json";
 
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn session_new(slug: String, name: String, task: String, track: Option<String>, model: Option<String>, effort: Option<String>, st: State<'_, AppState>) -> Result<String, String> {
-    valid_name(&name).map_err(|e| e.to_string())?;
-    let extra = model_args(model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""))?;
-    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
-    let s = ws.new_session(&name, &task).map_err(|e| format!("{e:#}"))?;
-    if let Some(t) = track.filter(|t| !t.trim().is_empty()) {
-        ws.set_track(&name, &t).map_err(|e| format!("{e:#}"))?;
+fn save_opts(dir: &Path, o: &StartOpts) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    private_write(&dir.join(OPTS_FILE), &serde_json::to_vec_pretty(o).unwrap())
+}
+
+fn read_opts(dir: &Path) -> Result<StartOpts, String> {
+    if let Ok(b) = std::fs::read(dir.join(OPTS_FILE)) {
+        return serde_json::from_slice(&b).map_err(|_| "The options this session was started with can't be read. Use Resume with options….".into());
     }
-    let term = terminal_name(&slug, &name);
+    let old: Vec<String> = std::fs::read(dir.join(ARGS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let get = |k: &str| old.iter().position(|a| a == k).and_then(|i| old.get(i + 1)).cloned().unwrap_or_default();
+    Ok(StartOpts { model: get("--model"), effort: get("--effort"), ..Default::default() })
+}
+
+fn x<E: std::fmt::Display>(e: E) -> String {
+    format!("{e:#}")
+}
+
+/// Start (or start again) what a session runs, in its own copy. `more` comes after the checked arguments.
+async fn launch(st: &AppState, slug: &str, s: &Session, o: &StartOpts, more: &[String], prompt: Option<&str>) -> Result<String, String> {
+    let (pre, mut extra) = checked(o)?;
+    extra.extend_from_slice(more);
+    let term = terminal_name(slug, &s.name);
     let env = HashMap::from([
         ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
-        ("RINNE_WORKSPACE".to_string(), slug.clone()),
-        ("RINNE_SESSION".to_string(), name.clone()),
+        ("RINNE_WORKSPACE".to_string(), slug.to_string()),
+        ("RINNE_SESSION".to_string(), s.name.clone()),
         ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
     ]);
-    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
-    if !extra.is_empty() {
-        let _ = std::fs::create_dir_all(&s.dir).and_then(|_| std::fs::write(s.dir.join(ARGS_FILE), serde_json::to_vec(&extra).unwrap()));
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.to_string()), ("session".to_string(), s.name.clone())]);
+    if o.kind == "shell" {
+        let hc = st.client().await?;
+        return match hc.run(&term, &["/bin/zsh".into(), "-il".into()], &s.copy, &labels, &HashMap::new()).await {
+            Ok(_) => Ok(term),
+            Err(e) => Err(st.fail(e).await),
+        };
     }
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, Some(&task)).await?;
+    start_claude_after(st, &pre, &term, &s.dir, &s.copy, env, labels, &extra, prompt).await?;
     Ok(term)
+}
+
+/// New session from the form. Its first prompt, if any, is also its title.
+#[tauri::command]
+pub async fn session_new(slug: String, name: String, opts: StartOpts, st: State<'_, AppState>) -> Result<String, String> {
+    let task: String = opts.prompt.trim().lines().next().unwrap_or("").chars().take(100).collect();
+    start_session(&st, &slug, &name, &task, &opts).await
+}
+
+/// A new session in its own copy. `task` is its title, `opts.prompt` its first message.
+pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, opts: &StartOpts) -> Result<String, String> {
+    valid_name(name).map_err(x)?;
+    check_terminal(slug, name).map_err(x)?;
+    checked(opts)?; // before a copy is made for nothing
+    st.client().await?;
+    let ws = Workspace::open(&home(), slug).map_err(x)?;
+    let s = ws.new_session(name, task).map_err(x)?;
+    ws.edit(name, |r| (r.track, r.kind) = (opts.track.trim().into(), opts.kind.clone())).map_err(x)?;
+    save_opts(&s.dir, opts)?;
+    launch(st, slug, &s, opts, &[], Some(&opts.prompt)).await
+}
+
+/// A new session that starts from this one's files and conversation. Both go on separately.
+#[tauri::command]
+pub async fn session_fork(slug: String, name: String, new_name: String, st: State<'_, AppState>) -> Result<String, String> {
+    valid_name(&new_name).map_err(x)?;
+    check_terminal(&slug, &new_name).map_err(x)?;
+    let ws = Workspace::open(&home(), &slug).map_err(x)?;
+    let o = read_opts(&ws.session(&name).dir)?;
+    if ws.record(&name).map_err(x)?.kind == "shell" {
+        return Err("A plain terminal has no conversation to fork.".into());
+    }
+    let id = transcript(&ws, &name).and_then(|p| conversation_id(&p)).ok_or("This session has no conversation yet, so there is nothing to fork. Start a new session instead.")?;
+    checked(&o)?;
+    st.client().await?;
+    let (w, n) = (ws.clone(), new_name.clone());
+    let s = tauri::async_runtime::spawn_blocking(move || w.fork_session(&name, &n)).await.map_err(x)?.map_err(x)?;
+    save_opts(&s.dir, &o)?;
+    // Claude Code finds a conversation by its id in every worktree of the same repo, and each copy is one.
+    launch(&st, &slug, &s, &o, &["--resume".into(), id, "--fork-session".into()], None).await
+}
+
+/// Stop the session's program. Its copy, branch and conversation stay; Resume starts it again.
+#[tauri::command]
+pub async fn session_stop(slug: String, name: String, st: State<'_, AppState>) -> Result<(), String> {
+    Workspace::open(&home(), &slug).and_then(|w| w.record(&name)).map_err(x)?;
+    let hc = st.client().await?;
+    match hc.kill(&terminal_name(&slug, &name)).await {
+        Ok(()) => Ok(()),
+        Err(e) => Err(st.fail(e).await),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Change {
+    star: Option<bool>,
+    archived: Option<bool>,
+    title: Option<String>,
+    track: Option<String>,
+    /// "" clears it (the session was opened).
+    mark: Option<String>,
+}
+
+#[tauri::command]
+pub async fn session_edit(slug: String, name: String, change: Change, st: State<'_, AppState>) -> Result<(), String> {
+    let line = |s: &Option<String>, max: usize| s.as_ref().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect::<String>());
+    let (title, track) = (line(&change.title, 120), line(&change.track, 200));
+    if change.mark.as_deref().is_some_and(|m| !["", "unread", "needs"].contains(&m)) {
+        return Err("Unknown mark.".into());
+    }
+    if change.archived == Some(true) && terminals(&st).await?.get(&terminal_name(&slug, &name)).is_some_and(|t| t.0 == "live") {
+        return Err("Stop it first: an archived session is out of sight, so it must not keep working.".into());
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    Workspace::open(&home(), &slug).and_then(|w| w.edit(&name, |s| {
+        if let Some(v) = change.star { s.star = v }
+        if let Some(v) = change.archived { s.archived = v }
+        if let Some(v) = title { s.title = v }
+        if let Some(v) = track { s.track = v }
+        if let Some(v) = change.mark {
+            if v.is_empty() { s.opened_ms = now }
+            s.mark = v;
+        }
+    })).map_err(x)
+}
+
+fn transcript(ws: &Workspace, name: &str) -> Option<std::path::PathBuf> {
+    rinne_core::draft::latest_transcript(&dirs::home_dir()?, &ws.session(name).copy)
+}
+
+/// Claude Code's conversation id: its transcript's file name. It reaches a shell line, so nothing but a UUID passes.
+fn conversation_id(transcript: &Path) -> Option<String> {
+    let id = transcript.file_stem()?.to_str()?;
+    (id.len() == 36 && id.bytes().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == b'-' } else { c.is_ascii_hexdigit() })).then(|| id.to_owned())
+}
+
+/// The session's newest transcript, for the messages view and Copy session id.
+#[tauri::command(async)]
+pub fn session_transcript(slug: String, name: String) -> Result<Option<String>, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(x)?;
+    ws.record(&name).map_err(x)?;
+    Ok(transcript(&ws, &name).map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// The last lines on every live session's screen: (terminal, lines).
+#[tauri::command]
+pub async fn session_screens(st: State<'_, AppState>) -> Result<Vec<(String, Vec<String>)>, String> {
+    let ours: Vec<String> = Workspace::list(&home()).into_iter().flat_map(|w| w.active().unwrap_or_default().into_iter().map(move |s| terminal_name(&w.slug, &s.name))).collect();
+    let terms = terminals(&st).await?;
+    let hc = st.client().await?;
+    let mut out = vec![];
+    for t in ours.into_iter().filter(|t| terms.get(t).is_some_and(|v| v.0 == "live")) {
+        let text = hc.call("terminal.read", json!({"terminal": t})).await.ok().and_then(|v| v["text"].as_str().map(tail)).unwrap_or_default();
+        out.push((t, text));
+    }
+    Ok(out)
+}
+
+fn tail(screen: &str) -> Vec<String> {
+    let l: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+    l[l.len().saturating_sub(8)..].iter().map(|l| l.chars().take(160).collect()).collect()
+}
+
+#[derive(Serialize)]
+pub struct Defaults {
+    project: Option<StartOpts>,
+    global: Option<StartOpts>,
+    /// What this session was started with, for Resume with options….
+    session: Option<StartOpts>,
+}
+
+const DEFAULTS_FILE: &str = "session-defaults.json";
+
+/// Global ones are settings.json's `session_defaults`; a project's are in its folder.
+#[tauri::command(async)]
+pub fn session_defaults_get(slug: String, name: Option<String>) -> Result<Defaults, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(x)?;
+    Ok(Defaults {
+        project: std::fs::read(ws.dir.join(DEFAULTS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()),
+        global: serde_json::from_value(crate::setup::settings_get()["session_defaults"].clone()).ok(),
+        session: match name {
+            Some(n) => { ws.record(&n).map_err(x)?; read_opts(&ws.session(&n).dir).ok() }
+            None => None,
+        },
+    })
+}
+
+/// None = use the global defaults again.
+#[tauri::command(async)]
+pub fn session_defaults_set(slug: String, opts: Option<StartOpts>) -> Result<(), String> {
+    let p = Workspace::open(&home(), &slug).map_err(x)?.dir.join(DEFAULTS_FILE);
+    if let Some(o) = &opts { checked(o)?; }
+    private_write(&p, &serde_json::to_vec_pretty(&opts).unwrap())
 }
 
 fn merge_msg(r: MergeResult, base: &str, verb: &str) -> String {
@@ -300,33 +600,29 @@ pub fn session_update(slug: String, name: String) -> Result<String, String> {
     ws.update_from_base(&name).map(|r| merge_msg(r, &ws.base, "Replayed")).map_err(|e| format!("{e:#}"))
 }
 
-/// Start Claude Code again in a stopped session's own copy, continuing its last conversation (spec §4: Resume).
+/// Start a stopped session again in its own copy, continuing its last conversation (spec §4: Resume). `opts` = Resume
+/// with options…: used now and kept for the next time.
 #[tauri::command]
-pub async fn session_resume(slug: String, name: String, st: State<'_, AppState>) -> Result<String, String> {
-    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+pub async fn session_resume(slug: String, name: String, opts: Option<StartOpts>, st: State<'_, AppState>) -> Result<String, String> {
+    let ws = Workspace::open(&home(), &slug).map_err(x)?;
+    let rec = ws.record(&name).map_err(x)?;
     let s = ws.session(&name);
     if !s.copy.exists() {
         return Err(format!("{name} has no own copy any more."));
     }
-    let term = terminal_name(&slug, &name);
+    let mut o = match &opts { Some(o) => o.clone(), None => read_opts(&s.dir)? };
+    o.kind = rec.kind; // a session stays what it is
+    checked(&o).map_err(|e| if opts.is_some() { e } else { format!("{e} Use Resume with options… to change it.") })?;
     if let Ok(hc) = st.client().await {
-        let _ = hc.kill(&term).await;
+        let _ = hc.kill(&terminal_name(&slug, &name)).await;
     }
-    let env = HashMap::from([
-        ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
-        ("RINNE_WORKSPACE".to_string(), slug.clone()),
-        ("RINNE_SESSION".to_string(), name.clone()),
-        ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
-        ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
-    ]);
-    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.clone()), ("session".to_string(), name.clone())]);
-    // Re-checked on the way back in: the file sits on disk and its words reach a shell line.
-    let saved: Vec<String> = std::fs::read(s.dir.join(ARGS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let get = |k: &str| saved.iter().position(|a| a == k).and_then(|i| saved.get(i + 1)).map(String::as_str).unwrap_or("");
-    let mut extra = model_args(get("--model"), get("--effort")).unwrap_or_default();
-    extra.push("--continue".to_string());
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, None).await?;
-    Ok(term)
+    if opts.is_some() {
+        save_opts(&s.dir, &o)?;
+    }
+    if rec.archived {
+        ws.edit(&name, |r| r.archived = false).map_err(x)?;
+    }
+    launch(&st, &slug, &s, &o, &["--continue".into()], Some(&o.prompt)).await
 }
 
 /// A message from you to a session; it reads it on its next turn.
@@ -398,6 +694,18 @@ mod tests {
     }
 
     #[test]
+    fn trust_click_covers_only_the_same_repos_sessions_that_ask_now() {
+        let w = |slug: &str, names: &[&str]| (slug.to_string(), names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        let wss = [w("a", &["one", "two", "busy", "gone", "none"]), w("a--b", &["one"]), w("a-2", &["one"])];
+        let t = |name: &str, state: &str, act: &str| (name.to_string(), (state.to_string(), Some(act.to_string())));
+        let terms = HashMap::from([t("a--one", "live", "trust"), t("a--two", "live", "trust"), t("a--busy", "live", "blocked"), t("a--gone", "finished", "trust"),
+            t("a--b--one", "live", "trust"), t("a-2--one", "live", "trust"), t("a--stray", "live", "trust")]);
+        assert_eq!(same_question(&wss, "a--one", &terms), ["a--two"]);
+        assert!(same_question(&wss, "a--b--one", &terms).is_empty());
+        assert!(same_question(&wss, "not-ours", &terms).is_empty());
+    }
+
+    #[test]
     fn model_and_effort_pass_only_when_set_and_valid() {
         assert_eq!(model_args("", "").unwrap(), Vec::<String>::new());
         assert_eq!(model_args("opus", "high").unwrap(), ["--model", "opus", "--effort", "high"]);
@@ -407,11 +715,106 @@ mod tests {
     }
 
     #[test]
+    fn start_options_pass_only_the_allow_list() {
+        let t = tempfile_dir("opts");
+        let (uh, rinne) = (t.join("home"), t.join("home/Rinne"));
+        for d in ["home/Rinne/workspaces", "home/.ssh/keys", "home/code/a b", "home/.claude"] { std::fs::create_dir_all(t.join(d)).unwrap(); }
+        std::os::unix::fs::symlink(uh.join(".ssh"), uh.join("code/link")).unwrap();
+        std::fs::write(uh.join("code/file"), "").unwrap();
+        let go = |o: StartOpts| start_args(&o, &uh, &rinne);
+        let d = StartOpts::default;
+        assert_eq!(go(d()).unwrap(), (vec![], vec![]));
+        assert_eq!(go(StartOpts { mode: "default".into(), ..d() }).unwrap(), (vec![], vec![]));
+        for m in ["plan", "acceptEdits", "auto", "dontAsk"] {
+            assert_eq!(go(StartOpts { mode: m.into(), ..d() }).unwrap().1, ["--permission-mode", m]);
+        }
+        for m in ["bypassPermissions", "bypass", "BypassPermissions", "plan; ls", "plan\n", "-p", "--dangerously-skip-permissions", "$(id)"] {
+            assert!(go(StartOpts { mode: m.into(), ..d() }).is_err(), "{m}");
+        }
+        for m in ["opus;id", "$(id)", "opus\nid", "--dangerously-skip-permissions", "-x", "a b", "`id`", "a'b"] {
+            assert!(go(StartOpts { model: m.into(), ..d() }).is_err(), "model {m}");
+            assert!(go(StartOpts { effort: m.into(), ..d() }).is_err(), "effort {m}");
+        }
+        assert!(go(StartOpts { kind: "codex".into(), ..d() }).is_err());
+        assert_eq!(go(StartOpts { chrome: Some(false), ..d() }).unwrap().1, ["--no-chrome"]);
+
+        assert_eq!(go(StartOpts { pre: "aws-vault exec  p --".into(), ..d() }).unwrap().0, ["aws-vault", "exec", "p", "--"]);
+        assert_eq!(go(StartOpts { pre: "env AWS_PROFILE=dev@x".into(), ..d() }).unwrap().0, ["env", "AWS_PROFILE=dev@x"]);
+        for p in ["a; b", "a && b", "a | b", "$(id)", "`id`", "a\nb", "a > f", "'a'", "a\\b", "~/x", "a*", "-c x", "A=1 b", "sh -c", "/bin/zsh -c", "env bash", "claude", "/opt/bin/claude --model x", "foo --dangerously-skip-permissions",
+            "foo bypassPermissions", "env RINNE_SESSION_DIR=/", "env CLAUDE_CONFIG_DIR=/x", "env PATH=/x", "env HOME=/x", "é"] {
+            assert!(go(StartOpts { pre: p.into(), ..d() }).is_err(), "pre {p:?}");
+        }
+
+        let dir = |p: &str| go(StartOpts { add_dirs: vec![p.into()], ..d() });
+        let ok = uh.join("code/a b").canonicalize().unwrap().to_string_lossy().into_owned();
+        assert_eq!(dir(&ok).unwrap().1, ["--add-dir".to_string(), ok.clone()]);
+        let at = |s: &str| uh.join(s).to_string_lossy().into_owned();
+        for p in ["/", "relative", "-x", "--add-dir", "/no/such; id", &at(""), &at("Rinne"), &at("Rinne/workspaces"), &at(".ssh"), &at(".ssh/keys"), &at(".claude"), &at("code/link"), &at("code/file"), &at("code/../.ssh"), &format!("{ok}\n/")] {
+            assert!(dir(p).is_err(), "dir {p:?}");
+        }
+    }
+
+    #[test]
+    fn options_on_disk_are_checked_again_and_old_files_still_load() {
+        let t = tempfile_dir("disk");
+        std::fs::write(t.join(ARGS_FILE), r#"["--model","opus","--effort","high","--dangerously-skip-permissions"]"#).unwrap();
+        let o = read_opts(&t).unwrap();
+        assert_eq!(start_args(&o, &t, &t.join("r")).unwrap().1, ["--model", "opus", "--effort", "high"]);
+        std::fs::write(t.join(OPTS_FILE), r#"{"model":"opus","mode":"bypassPermissions","from_the_future":1}"#).unwrap();
+        assert!(start_args(&read_opts(&t).unwrap(), &t, &t.join("r")).is_err());
+        std::fs::write(t.join(OPTS_FILE), "{").unwrap();
+        assert!(read_opts(&t).is_err());
+        let o = StartOpts { mode: "plan".into(), prompt: "secret plan".into(), chrome: Some(true), ..Default::default() };
+        save_opts(&t, &o).unwrap();
+        let text = std::fs::read_to_string(t.join(OPTS_FILE)).unwrap();
+        assert!(!text.contains("secret plan"), "the first prompt is sent once, not kept for Resume");
+        assert_eq!(read_opts(&t).unwrap(), StartOpts { prompt: String::new(), ..o });
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(t.join(OPTS_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn fork_takes_only_a_real_conversation_id() {
+        let id = "0a1b2c3d-1111-2222-3333-444455556666";
+        assert_eq!(conversation_id(Path::new(&format!("/x/{id}.jsonl"))).as_deref(), Some(id));
+        for bad in ["agent-1", "--help", "0a1b2c3d-1111-2222-3333-44445555666;", "0a1b2c3d-1111-2222-3333-44445555$(i)"] {
+            assert_eq!(conversation_id(Path::new(&format!("/x/{bad}.jsonl"))), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn marks_come_from_what_changed() {
+        assert_eq!(mark_for(Some("working"), "done", false), Some("unread"));
+        assert_eq!(mark_for(Some("done"), "done", true), None);
+        assert_eq!(mark_for(Some("working"), "blocked", false), Some("needs"));
+        assert_eq!(mark_for(Some("blocked"), "blocked", false), None);
+        assert_eq!(mark_for(None, "trust", false), Some("needs"));
+        assert_eq!(mark_for(None, "done", true), Some("unread")); // finished while Rinne was closed
+        assert_eq!(mark_for(None, "done", false), None);
+        assert_eq!(mark_for(Some("idle"), "working", false), None);
+    }
+
+    #[test]
+    fn screens_show_their_last_lines() {
+        assert_eq!(tail("a\n\n  b  \n\n"), ["a", "  b"]);
+        assert_eq!(tail(&(0..20).map(|i| format!("{i}\n")).collect::<String>()).first().map(String::as_str), Some("12"));
+        assert_eq!(tail("\n"), Vec::<String>::new());
+    }
+
+    fn tempfile_dir(n: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("rinne-sess-{n}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
-        let a = claude_argv(Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
+        let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
         assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
-        assert!(!claude_argv(Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
+        let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"))[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
+        assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
     }
 
     #[test]
@@ -436,6 +839,7 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
         let mut woken: HashMap<String, usize> = HashMap::new();
+        let mut before: Option<HashMap<String, String>> = None;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             let st = app.state::<AppState>();
@@ -444,11 +848,28 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
             let at_prompt: Vec<String> = list["terminals"].as_array().into_iter().flatten()
                 .filter(|t| at_prompt(&t["state"], &t["status"], &t["turn"]))
                 .filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+            let mut now: HashMap<String, String> = list["terminals"].as_array().into_iter().flatten().filter(|t| t["state"] == "live")
+                .filter_map(|t| Some((t["name"].as_str()?.to_owned(), activity(&t["status"])?))).collect();
+            // A call waiting for approval looks like "working" to hc.
+            for p in crate::gate::gate_list(app.state()) {
+                now.insert(p.session, "blocked".into());
+            }
+            let old = before.replace(now.clone());
             let due = tauri::async_runtime::spawn_blocking(move || {
                 let mut due = vec![];
+                let user_home = dirs::home_dir().unwrap_or_default();
                 for ws in Workspace::list(&home()) {
                     for s in ws.active().unwrap_or_default() {
+                        if s.kind == "shell" { continue; } // never type into, or mark, a plain terminal
                         let term = terminal_name(&ws.slug, &s.name);
+                        if let Some(a) = now.get(&term) {
+                            let was = old.as_ref().and_then(|o| o.get(&term)).map(String::as_str);
+                            let newer = was.is_none() && a == "done" && s.opened_ms > 0
+                                && rinne_core::draft::last_activity_ms(&user_home, &ws.session(&s.name).copy).is_some_and(|t| t > s.opened_ms as u128);
+                            if let Some(m) = mark_for(was, a, newer).filter(|m| *m != s.mark) {
+                                let _ = ws.edit(&s.name, |r| r.mark = m.into());
+                            }
+                        }
                         if !at_prompt.contains(&term) { continue; }
                         if let Some(n) = ws.wake_needed(&s.name) { due.push((term, n)); }
                     }
@@ -470,4 +891,14 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
 pub fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
     let s = status["state"].as_str().or(status.as_str());
     state == "live" && (s == Some("done") || (s == Some("idle") && turn.as_u64().unwrap_or(0) > 0))
+}
+
+/// The mark a session gets when its activity goes from `was` (None: not seen yet in this run of Rinne) to `now`.
+/// `newer`: it wrote something after you last opened it.
+fn mark_for(was: Option<&str>, now: &str, newer: bool) -> Option<&'static str> {
+    match now {
+        "blocked" | "trust" if was != Some(now) => Some("needs"),
+        "done" if was == Some("working") || (was.is_none() && newer) => Some("unread"),
+        _ => None,
+    }
 }

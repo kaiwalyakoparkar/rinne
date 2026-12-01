@@ -11,8 +11,10 @@ mod bots;
 mod botscreen;
 mod channels;
 mod gate;
+mod insight;
 mod loops;
 mod native;
+mod schedule;
 mod selftest;
 mod sessions;
 mod setup;
@@ -304,6 +306,11 @@ pub fn run() {
             }
             sessions::wake_on_messages(app.handle().clone());
             bots::run_queues(app.handle().clone());
+            app.manage(schedule::Schedules::default());
+            // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
+            if app.state::<gate::GateStatus>().0.is_none() {
+                schedule::run(app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -323,6 +330,13 @@ pub fn run() {
             sessions::workspace_init,
             sessions::session_pr,
             sessions::session_trust,
+            sessions::session_fork,
+            sessions::session_stop,
+            sessions::session_edit,
+            sessions::session_transcript,
+            sessions::session_screens,
+            sessions::session_defaults_get,
+            sessions::session_defaults_set,
             session_resize,
             session_kill,
             loops::workflow_list,
@@ -419,7 +433,26 @@ pub fn run() {
             sessions::terminal_states,
             native::app_notify,
             native::notify_permission,
-            native::notify_settings
+            native::notify_settings,
+            schedule::schedule_list,
+            schedule::schedule_save,
+            schedule::schedule_delete,
+            schedule::schedule_run,
+            schedule::schedule_history,
+            schedule::schedule_calendar,
+            schedule::schedule_webhook,
+            schedule::reply_quiet,
+            insight::usage_read,
+            insight::library_list,
+            insight::library_mark,
+            insight::library_folder,
+            insight::library_open,
+            insight::library_preview,
+            insight::docs_list,
+            insight::doc_read,
+            insight::doc_save,
+            insight::search_all,
+            insight::transcript_read
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

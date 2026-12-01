@@ -8,3 +8,5 @@ pub mod botchat;
 pub mod bots;
 pub mod channels;
 pub mod draft;
+pub mod schedule;
+pub mod insight;
