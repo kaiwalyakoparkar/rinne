@@ -473,6 +473,7 @@ pub async fn bot_delete(slug: String, st: State<'_, AppState>) -> Result<(), Str
         }
     }
     trash(&bots::dir(&home(), &slug))?;
+    crate::activity::bot_deleted(&b.name);
     roster_update(|r| { r.bots.remove(&slug); Ok(()) })
 }
 

@@ -82,6 +82,13 @@ pub fn session(slug: &str, name: &str, who: &str, result: &str, detail: &str) {
     add(&ev);
 }
 
+/// Its page is gone, so the line links nowhere.
+pub fn bot_deleted(name: &str) {
+    let mut ev = Event::new(now() * 1000, "session", "You", format!("Bot {name}"), "deleted");
+    ev.detail = "Its notes and files went to the Trash".into();
+    add(&ev);
+}
+
 /// `main@{1764612345}<tab>merge rinne/upload-bug: Fast-forward` -> (time, session).
 fn merge_line(l: &str) -> Option<(i64, &str)> {
     let (at, what) = l.split_once('\t')?;

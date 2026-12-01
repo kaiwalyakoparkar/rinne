@@ -25,6 +25,13 @@
 | 🛡️ **Approval gate** | Anything an agent wants to write outside its own copy waits in the **Inbox** until you say yes. |
 | 🔁 **Harness (loops)** | Save a workflow, give it test cases and a score script, and Rinne runs it in rounds (`claude -p`), keeps a holdout set aside, and shows you which change made the score go up. |
 | 🤖 **Bots** | Chat-driven agents with their own setup, including git. |
+| 👥 **Channels** | A group chat with several bots. Write to one with `@name`, or to each in turn with `@all`. |
+| 📁 **Project folder** | A brief, plan, todos and notes every session of a project can read, plus its files, git state and tasks. |
+| ⏰ **Schedules** | Start a session, or message a bot, at set times or from a local web address. |
+| 🧩 **Flows** | Several steps in a row: ask a bot, start a session, show a notification. Each step can use the answers before it. |
+| 📚 **Library** | Every file your sessions and bots made or were given, with a preview. Plans and agent files too. |
+| 📊 **Usage** | Tokens and an estimated cost per day, model, session, bot and project. |
+| 🔎 **Search** | Titles and everything said, archived sessions included. |
 | 💬 **@mentions** | Send a prompt to another session with `@name`; it wakes up and picks it up. |
 | 🪶 **Light** | 5.7 MB DMG, about 78 MB memory with the app open ([measured](docs/m1-results.md)). |
 

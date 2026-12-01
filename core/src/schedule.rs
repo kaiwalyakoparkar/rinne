@@ -292,7 +292,8 @@ pub fn quiet_reply(jsonl: &str) -> bool {
     last_reply(jsonl).is_some_and(|t| t == NO_UPDATE)
 }
 
-/// A free session name: the schedule's name, cut so that its terminal's name fits, plus a counter.
+/// A free session name: the schedule's name, cut so that its terminal's name fits, plus a counter. Never one that
+/// could be a bot's (`bots::owns`: bot-… or, cut to a hash, b-…): those get run- in front.
 pub fn run_name(slug: &str, name: &str, taken: &[String]) -> String {
     let room = crate::workspace::TERMINAL_LIMIT.saturating_sub(slug.len() + 2);
     let base = match crate::bots::slugify(name) {
@@ -301,9 +302,13 @@ pub fn run_name(slug: &str, name: &str, taken: &[String]) -> String {
     };
     (1..)
         .map(|n| {
-            let n = format!("-{n}");
-            let cut: String = base.chars().take(room.saturating_sub(n.len()).max(1)).collect();
-            format!("{}{n}", cut.trim_end_matches('-'))
+            let make = |base: &str| {
+                let n = format!("-{n}");
+                let cut: String = base.chars().take(room.saturating_sub(n.len()).max(1)).collect();
+                format!("{}{n}", cut.trim_end_matches('-'))
+            };
+            let name = make(&base);
+            if name.starts_with("bot-") || name.starts_with("b-") { make(&format!("run-{base}")) } else { name }
         })
         .find(|n| !taken.contains(n))
         .expect("a free name")
@@ -564,6 +569,28 @@ mod tests {
                 assert!(crate::workspace::valid_name(&n).is_ok() && !n.contains("--"), "{n}");
                 crate::workspace::check_terminal(slug, &n).unwrap();
                 taken.push(n);
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_is_never_named_like_a_bots_session() {
+        assert_eq!(run_name("lantern", "Bot", &[]), "run-bot-1");
+        assert_eq!(run_name("lantern", "Bot helper", &["run-bot-helper-1".into()]), "run-bot-helper-2");
+        assert_eq!(run_name("lantern", "Bottle count", &[]), "bottle-count-1");
+        let bots: Vec<String> = ["helper", "1", "2", "a", "bot", "a-very-long-bot-name-that-is-cut", "run"].map(String::from).to_vec();
+        for slug in ["a", "lantern", "sixteen-chars-ab", "sixteen-chars-ab-2", "twenty-four-characters-a", "twenty-seven-characters-abc"] {
+            // Every bot's own session name, and names that only look like one once they are cut.
+            let names = bots.iter().flat_map(|b| [format!("Bot {b}"), crate::bots::session_base(slug, b), format!("bot-{b}")])
+                .chain(["Bot", "B", "b 12ab", "bottle", "bot--", "Bots"].map(String::from));
+            for name in names {
+                let mut taken = vec![];
+                for _ in 0..12 {
+                    let n = run_name(slug, &name, &taken);
+                    assert!(!bots.iter().any(|b| crate::bots::owns(slug, b, &bots, &n)), "{name} in {slug} -> {n}");
+                    assert!(crate::workspace::valid_name(&n).is_ok() && !n.starts_with("bot-"), "{n}");
+                    taken.push(n);
+                }
             }
         }
     }
