@@ -164,7 +164,10 @@ table.t .num { text-align: right; }
 .sx-row[aria-current] { background: var(--surface-3); }
 .sx-row:not([aria-current]):hover { background: var(--ink-a04); }
 .sx-rowbtn { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; }
-.sx-title { font-size: 14px; font-weight: 500; padding-right: 28px; max-width: 100%; }
+.sx-title { font-size: 14px; font-weight: 500; max-width: 100%; }
+/* The buttons (2 or 3) sit over the end of the title line: while they show, the title ends before them. */
+.sx-row:hover .sx-title, .sx-row:focus-within .sx-title { max-width: calc(100% - 54px); }
+.sx-row:has(.sx-acts > :nth-child(3)):hover .sx-title, .sx-row:has(.sx-acts > :nth-child(3)):focus-within .sx-title { max-width: calc(100% - 80px); }
 .sx-meta2 { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; overflow: hidden; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .sx-tag { flex: 0 1 auto; min-width: 0; max-width: 120px; padding: 0 6px; border-radius: 4px; background: var(--surface-4); color: var(--ink-2); font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 18px; }
 .sx-name { flex: none; max-width: 160px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); font: 600 10px/18px 'JetBrains Mono', monospace; letter-spacing: .04em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

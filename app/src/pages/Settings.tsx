@@ -3,8 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { failed } from "../api";
 import { pick } from "../pick";
 import { useNav } from "../shell/nav";
-import { ACTIONS, keyLabel, loadPrefs, Prefs, pressed, SessionDefaults, setPref, shortcuts, themeNow, usePrefs } from "../prefs";
+import { ACTIONS, FIXED, keyLabel, loadPrefs, Prefs, pressed, SessionDefaults, setPref, shortcuts, themeNow, usePrefs } from "../prefs";
 import { TestNotice } from "./Setup";
+import { MODELS, MODES } from "./sessions/NewSession";
 
 const ACCENTS: [string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
 
@@ -22,7 +23,8 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 export function Settings({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
   const p = usePrefs();
-  useEffect(() => { loadPrefs(); }, []);
+  const [shells, setShells] = useState<string[]>(["/bin/zsh"]);
+  useEffect(() => { loadPrefs(); invoke<string[]>("settings_shells").then((l) => { if (l?.length) setShells(l); }).catch(() => {}); }, []);
   const set = <K extends keyof Prefs>(k: K, v: Prefs[K] | null) => setPref(k, v).catch((e) => onError(failed("save the setting", e)));
   const level = p.notify === false || p.notify === "none" ? "none" : p.notify === "needs" ? "needs" : "all";
   const pick1 = (value: string | number, options: [string | number, string][], label: string, onChange: (v: string) => void) => (
@@ -51,7 +53,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
       <Section title="This Mac">
         <LoginItem onError={onError} />
         <Line title="Keep the Mac awake while agents work" sub="The screen can still turn off. Closing the lid still sleeps."><Switch on={p.keep_awake === true} label="Keep awake" onChange={(v) => set("keep_awake", v)} /></Line>
-        <Line title="Shell" sub="For plain terminal sessions. Claude Code itself always starts from zsh.">{pick1(p.shell ?? "/bin/zsh", [["/bin/zsh", "zsh"], ["/bin/bash", "bash"], ["/bin/sh", "sh"]], "Shell", (v) => set("shell", v))}</Line>
+        <Line title="Shell" sub="For plain terminal sessions. Claude Code itself always starts from zsh.">{pick1(p.shell ?? "/bin/zsh", shells.map((x) => [x, x]), "Shell", (v) => set("shell", v))}</Line>
       </Section>
       <Limits onError={onError} />
       <Defaults onError={onError} />
@@ -102,6 +104,7 @@ function Keys({ onError }: { onError: (m: string) => void }) {
           <button className="btn btn--secondary btn--sm st-key" aria-label={`Shortcut for ${what}: ${now[id] ? keyLabel(now[id]) : "none"}. Change`} onClick={() => { setProblem(null); setRec(rec === id ? null : id); }}>{rec === id ? "Press keys… (Esc)" : now[id] ? keyLabel(now[id]) : "None"}</button>
         </Line>
       ))}
+      {FIXED.map(([k, what]) => <Line key={k} title={what} sub="Can’t be changed."><kbd>{keyLabel(k)}</kbd></Line>)}
       {!!p.keys && <div className="li"><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => setPref("keys", null).catch((e) => onError(failed("reset the shortcuts", e)))}>Reset all</button></div>}
     </Section>
   );
@@ -120,8 +123,6 @@ function Limits({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-const MODES: [string, string][] = [["default", "Ask as usual"], ["plan", "Plan first"], ["acceptEdits", "Accept edits in its copy"], ["auto", "Auto"], ["dontAsk", "Don’t ask, refuse instead"]];
-
 function Defaults({ onError }: { onError: (m: string) => void }) {
   const p = usePrefs();
   const saved = JSON.stringify(p.session_defaults ?? {});
@@ -133,19 +134,18 @@ function Defaults({ onError }: { onError: (m: string) => void }) {
   const dirs = d.add_dirs ?? [];
   const save = () => setPref("session_defaults", d).catch((e) => setProblem(failed("save the defaults", e)));
   const addDir = async () => { const x = await pick("folder", "Choose a folder sessions may also use").catch((e) => { onError(String(e)); return null; }); if (x && !dirs.includes(x)) up({ add_dirs: [...dirs, x] }); };
-  const sel = (label: string, value: string, options: [string, string][], f: (v: string) => void) => <label className="field">{label}<select className="input" value={value} onChange={(e) => f(e.target.value)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
-  const models: [string, string][] = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+  const sel = (label: string, value: string, options: string[][], f: (v: string) => void) => <label className="field">{label}<select className="input" value={value} onChange={(e) => f(e.target.value)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   return (
     <section className="stack" aria-label="New sessions">
       <div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>New sessions</h2><span className="small">What New session starts with. A project can have its own. Rinne’s approvals apply in every mode.</span></div>
       <div className="card card--pad">
         <div className="grid2">
-          {sel("Model", d.model ?? "", models.some(([m]) => m === (d.model ?? "")) ? models : [...models, [d.model!, d.model!]], (model) => up({ model }))}
+          {sel("Model", d.model ?? "", MODELS.some(([m]) => m === (d.model ?? "")) ? MODELS : [...MODELS, [d.model!, d.model!]], (model) => up({ model }))}
           {sel("Effort", d.effort ?? "", ["", "low", "medium", "high", "xhigh", "max"].map((v) => [v, v || "Default"]), (effort) => up({ effort }))}
-          {sel("Permission mode", d.permission_mode ?? "default", MODES, (permission_mode) => up({ permission_mode }))}
+          {sel("Permission mode", d.mode ?? "", MODES, (mode) => up({ mode }))}
           {sel("Chrome", d.chrome == null ? "" : d.chrome ? "on" : "off", [["", "Claude Code’s default"], ["on", "On"], ["off", "Off"]], (v) => up({ chrome: v === "" ? null : v === "on" }))}
         </div>
-        <label className="field">Command before claude (optional)<input className="input mono" value={d.pre_command ?? ""} onChange={(e) => up({ pre_command: e.target.value })} placeholder="aws-vault exec dev --" spellCheck={false} /></label>
+        <label className="field">Command before claude (optional)<input className="input mono" value={d.pre ?? ""} onChange={(e) => up({ pre: e.target.value })} placeholder="aws-vault exec dev --" spellCheck={false} /></label>
         <div className="stack" style={{ gap: 8 }}>
           <span className="small" style={{ fontWeight: 600, color: "var(--ink-2)" }}>Extra folders</span>
           {dirs.length === 0 && <span className="small">None. Sessions work in their own copy.</span>}

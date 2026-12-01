@@ -1,5 +1,5 @@
 //! <home>/settings.json: one flat object. Every page saves one key at a time; keys Rinne does not know are kept.
-//! Known keys are checked here, because some of them reach a command line (session_defaults) or the menu (keys).
+//! Known keys are checked here; session_defaults, which reaches a command line, by src-tauri's sessions.rs.
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
@@ -121,57 +121,8 @@ fn number(v: &Value, lo: i64, hi: i64, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// What new sessions start with. All parts optional: {model, effort, permission_mode, chrome, add_dirs, pre_command}.
-fn session_defaults(v: &Value, home: &Path, user_home: &Path) -> Result<Value> {
-    let o = v.as_object().context("Session defaults are a group of settings.")?;
-    let mut out = o.clone();
-    for (k, v) in o {
-        match k.as_str() {
-            "model" => {
-                if !v.as_str().is_some_and(|m| m.len() <= 64 && m.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') && !m.starts_with('-')) {
-                    bail!("Model: use a name like opus or claude-sonnet-5.");
-                }
-            }
-            "effort" => word(v, &["", "low", "medium", "high", "xhigh", "max"], "Effort")?,
-            // Never bypassPermissions.
-            "permission_mode" => word(v, &["default", "plan", "acceptEdits", "auto", "dontAsk"], "Permission mode")?,
-            "chrome" => {
-                if !v.is_null() && !v.is_boolean() {
-                    bail!("Chrome: on, off or Claude Code's own default.");
-                }
-            }
-            "add_dirs" => {
-                let dirs = v.as_array().context("Extra folders are a list.")?.iter().map(|d| extra_dir(d.as_str().unwrap_or(""), home, user_home)).collect::<Result<Vec<_>>>()?;
-                out.insert(k.clone(), json!(dirs));
-            }
-            "pre_command" => {
-                let s = v.as_str().context("The command before claude is text.")?;
-                if s.len() > 200 || !s.chars().all(|c| c == ' ' || c.is_ascii_alphanumeric() || "@%+=:,./_-".contains(c)) {
-                    bail!("The command before claude can only use letters, digits and @ % + = : , . / _ - (no quotes or shell signs).");
-                }
-                out.insert(k.clone(), s.split_whitespace().collect::<Vec<_>>().join(" ").into());
-            }
-            _ => {} // a newer Rinne's
-        }
-    }
-    Ok(out.into())
-}
-
-/// A real folder, with symlinks resolved, that opens neither Rinne's own files nor your keys, nor a folder around them.
-fn extra_dir(p: &str, home: &Path, user_home: &Path) -> Result<String> {
-    let d = crate::workspace::clean_path(p).canonicalize().ok().filter(|d| d.is_dir()).with_context(|| format!("There is no folder at {p}."))?;
-    let real = |x: &Path| x.canonicalize().unwrap_or_else(|_| x.to_path_buf());
-    for secret in [home.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude"), user_home.join(".gnupg"), user_home.join("Library")] {
-        let s = real(&secret);
-        if d.starts_with(&s) || s.starts_with(&d) {
-            bail!("{} can't be an extra folder: it holds Rinne's own files, your keys or app data. Pick a folder inside your projects.", d.display());
-        }
-    }
-    Ok(d.to_string_lossy().into_owned())
-}
-
 /// One setting, checked and tidied. Keys this does not know pass as they are (other pages', a newer Rinne's).
-pub fn check(key: &str, v: Value, home: &Path, user_home: &Path) -> Result<Value> {
+fn check(key: &str, v: Value) -> Result<Value> {
     if key.is_empty() || key.len() > 60 || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         bail!("{key:?} is not a setting.");
     }
@@ -184,16 +135,36 @@ pub fn check(key: &str, v: Value, home: &Path, user_home: &Path) -> Result<Value
         // true/false is how an older Rinne saved it.
         "notify" if !v.is_boolean() => word(&v, &["all", "needs", "none"], "Notifications")?,
         "sound" | "keep_awake" if !v.is_boolean() => bail!("On or off."),
-        "shell" => word(&v, &["/bin/zsh", "/bin/bash", "/bin/sh"], "Shell")?,
+        "shell" if !shells().iter().any(|s| v == s.as_str()) => bail!("That shell is not in this Mac's list of shells (/etc/shells)."),
         "list_limits" => {
             number(&v["count"], 5, 500, "Sessions shown")?;
             number(&v["days"], 1, 365, "Days shown")?;
         }
         "keys" => return keys(&v),
-        "session_defaults" => return session_defaults(&v, home, user_home),
+        "session_defaults" if !v.is_object() => bail!("Session defaults are a group of settings."),
         _ => {}
     }
     Ok(v)
+}
+
+/// The shells macOS allows, from /etc/shells.
+pub fn shells() -> Vec<String> {
+    shells_in(&std::fs::read_to_string("/etc/shells").unwrap_or_default())
+}
+
+fn shells_in(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|l| l.starts_with('/') && !l.contains(char::is_whitespace)).map(str::to_owned).collect()
+}
+
+/// What a plain terminal runs: the chosen shell if macOS allows it, else zsh.
+pub fn shell_argv(settings: &Value) -> Vec<String> {
+    argv_of(settings["shell"].as_str().unwrap_or(""), &shells())
+}
+
+fn argv_of(want: &str, allowed: &[String]) -> Vec<String> {
+    let sh = if allowed.iter().any(|s| s == want) { want } else { "/bin/zsh" };
+    // csh and tcsh take -l only alone; they are interactive in a terminal anyway.
+    vec![sh.into(), if sh.ends_with("csh") { "-l" } else { "-il" }.into()]
 }
 
 /// The whole file. Missing = empty; damaged = an error, never overwritten.
@@ -207,12 +178,12 @@ pub fn read(home: &Path) -> Result<Value> {
 }
 
 /// Change one key and keep the rest. null removes it (back to the default). The caller holds a lock.
-pub fn set(home: &Path, user_home: &Path, key: &str, v: Value) -> Result<()> {
+pub fn set(home: &Path, key: &str, v: Value) -> Result<()> {
     let mut all = read(home)?;
     if v.is_null() {
         all.as_object_mut().expect("read gives an object").remove(key);
     } else {
-        all[key] = check(key, v, home, user_home)?;
+        all[key] = check(key, v)?;
     }
     crate::schedule::Store::at(home.to_path_buf()).write("settings.json", &serde_json::to_vec_pretty(&all)?)
 }
@@ -237,7 +208,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("settings.json");
         std::fs::write(&p, r#"{"onboarded":true,"from_the_future":{"a":[1]}}"#).unwrap();
-        let set = |k: &str, v: Value| set(t.path(), Path::new("/nobody"), k, v);
+        let set = |k: &str, v: Value| set(t.path(), k, v);
         set("theme", json!("dark")).unwrap();
         set("accent", json!("blue")).unwrap();
         set("accent", Value::Null).unwrap();
@@ -273,26 +244,17 @@ mod tests {
     }
 
     #[test]
-    fn session_defaults_cannot_turn_approvals_off_or_reach_a_shell() {
-        let t = tempfile::tempdir().unwrap();
-        let user = t.path().join("me");
-        let home = user.join("Rinne");
-        for d in ["Rinne/vault", ".ssh", "code/lib"] {
-            std::fs::create_dir_all(user.join(d)).unwrap();
+    fn a_plain_terminal_only_runs_a_shell_macos_lists() {
+        let allowed = shells_in("# comment\n/bin/bash\n /bin/tcsh \n/opt/fish\nrelative\n/bin/x y\n");
+        assert_eq!(allowed, ["/bin/bash", "/bin/tcsh", "/opt/fish"]);
+        assert_eq!(argv_of("/opt/fish", &allowed), ["/opt/fish", "-il"]);
+        assert_eq!(argv_of("/bin/tcsh", &allowed), ["/bin/tcsh", "-l"]);
+        for bad in ["", "/tmp/evil", "/bin/bash -c id", "bash", "/bin/zsh"] {
+            assert_eq!(argv_of(bad, &allowed), ["/bin/zsh", "-il"], "{bad}");
         }
-        std::os::unix::fs::symlink(user.join(".ssh"), user.join("code/link")).unwrap();
-        let sd = |v: Value| session_defaults(&v, &home, &user);
-        let dir = user.join("code/lib");
-        let v = sd(json!({"model": "opus", "effort": "high", "permission_mode": "plan", "chrome": null, "add_dirs": [dir], "pre_command": " aws-vault  exec p -- ", "later": 1})).unwrap();
-        assert_eq!((v["pre_command"].as_str(), v["later"].as_i64()), (Some("aws-vault exec p --"), Some(1)));
-        assert_eq!(v["add_dirs"][0].as_str().unwrap(), dir.canonicalize().unwrap().to_string_lossy());
-        for bad in [json!({"permission_mode": "bypassPermissions"}), json!({"model": "--dangerously-skip-permissions"}), json!({"model": "a;b"}), json!({"effort": "huge"}), json!({"chrome": "yes"}),
-            json!({"pre_command": "a; b"}), json!({"pre_command": "a && b"}), json!({"pre_command": "$(x)"}), json!({"pre_command": "a\nb"}), json!({"pre_command": "'a'"})] {
-            assert!(sd(bad.clone()).is_err(), "{bad}");
-        }
-        for bad in [user.clone(), home.clone(), home.join("vault"), user.join(".ssh"), user.join("code/link"), user.join("nope"), "/".into()] {
-            assert!(sd(json!({"add_dirs": [bad]})).is_err(), "{bad:?}");
-        }
+        assert!(check("shell", json!("/tmp/evil")).is_err() && check("shell", json!(3)).is_err());
+        assert!(shells().iter().any(|s| s == "/bin/zsh"));
+        assert!(check("session_defaults", json!("x")).is_err());
     }
 
     #[test]

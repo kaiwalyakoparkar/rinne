@@ -4,7 +4,7 @@ import { failed, who } from "../api";
 import { Route, useNav } from "../shell/nav";
 
 type Event = { at_ms: number; kind: "approval" | "trust" | "schedule" | "flow" | "session" | "merge"; who: string; what: string; result: string; detail: string; terminal: string | null; bot: string | null; flow: string | null };
-const KINDS: [string, string][] = [["", "All"], ["approval", "Approvals"], ["trust", "Trust"], ["schedule", "Schedules"], ["flow", "Flows"], ["session", "Sessions"], ["merge", "Merges"]];
+const KINDS: [string, string][] = [["", "All"], ["approval", "Approvals"], ["trust", "Trust"], ["schedule", "Schedules"], ["flow", "Flows"], ["session", "Sessions"], ["merge", "Merges and pull requests"]];
 const CHIP: Record<string, string> = { allowed: "chip--ok", done: "chip--ok", started: "chip--ok", merged: "chip--ok", trusted: "chip--ok", denied: "chip--danger", failed: "chip--danger" };
 const route = (e: Event): Route | null => (e.flow ? { page: "flows", flow: e.flow } : e.bot ? { page: "bots", bot: e.bot } : e.terminal ? { page: "sessions", session: e.terminal } : null);
 

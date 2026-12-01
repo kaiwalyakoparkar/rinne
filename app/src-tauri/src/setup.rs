@@ -58,14 +58,23 @@ pub fn settings_get() -> Value {
     rinne_core::settings::read(&home()).unwrap_or_else(|_| json!({}))
 }
 
+/// Shells a plain terminal may use.
+#[tauri::command(async)]
+pub fn settings_shells() -> Vec<String> {
+    rinne_core::settings::shells()
+}
+
 static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// One key; null goes back to its default. Every other key in the file stays.
 #[tauri::command(async)]
 pub fn settings_set(key: String, value: Value, app: AppHandle) -> Result<(), String> {
+    if key == "session_defaults" && !value.is_null() {
+        crate::sessions::check_defaults(&value)?;
+    }
     {
         let _g = SETTINGS.lock().unwrap();
-        rinne_core::settings::set(&home(), &dirs::home_dir().ok_or("no home folder")?, &key, value).map_err(e)?;
+        rinne_core::settings::set(&home(), &key, value).map_err(e)?;
     }
     if key == "keys" {
         crate::native::reload_menu(&app)?;

@@ -82,7 +82,7 @@ export default function App() {
   // "Trust and continue" was clicked: stop counting it now, before the next poll sees Claude Code move on.
   const [trusted, setTrusted] = useState<Record<string, number>>({});
   useEffect(() => {
-    const f = (e: Event) => { invoke("activity_trust", { terminal: (e as CustomEvent<string>).detail }).catch(() => {}); setTrusted((t) => ({ ...t, [(e as CustomEvent<string>).detail]: Date.now() })); setTimeout(poll, 800); };
+    const f = (e: Event) => { setTrusted((t) => ({ ...t, [(e as CustomEvent<string>).detail]: Date.now() })); setTimeout(poll, 800); };
     window.addEventListener("rinne-trusted", f);
     return () => window.removeEventListener("rinne-trusted", f);
   }, []);

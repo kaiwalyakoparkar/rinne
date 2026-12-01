@@ -3,9 +3,11 @@
 import { useSyncExternalStore } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
+import type { StartOpts } from "./pages/sessions/NewSession";
 import { liveTerms } from "./pages/SessionView";
 
-export type SessionDefaults = { model?: string; effort?: string; permission_mode?: string; chrome?: boolean | null; add_dirs?: string[]; pre_command?: string };
+/** The parts of StartOpts (pages/sessions/NewSession.tsx) that have defaults. */
+export type SessionDefaults = Partial<Pick<StartOpts, "model" | "effort" | "mode" | "chrome" | "add_dirs" | "pre">>;
 export type Prefs = {
   theme?: "system" | "light" | "dark"; accent?: string; text_size?: number; term_theme?: "dark" | "light" | "match" | "contrast"; term_font?: number;
   notify?: boolean | "all" | "needs" | "none"; sound?: boolean; keys?: Record<string, string>; keep_awake?: boolean;
@@ -17,6 +19,9 @@ export const ACTIONS: [string, string, string][] = [
   ["palette", "Open the command palette", "Cmd+K"], ["keys", "Show the shortcuts", "Cmd+/"], ["new-session", "New session", "Cmd+N"], ["new-bot", "New bot", ""], ["new-workflow", "New workflow", ""], ["theme", "Light or dark", ""],
   ...["Home", "Inbox", "Bots", "Sessions", "Harness", "Schedules", "Library", "Usage", "Search"].map((p, i) => [`go-${i + 1}`, `Go to ${p}`, `Cmd+${i + 1}`] as [string, string, string]),
 ];
+
+/** Not changeable: a page's own key handler owns these. */
+export const FIXED: [string, string][] = [["Cmd+\\", "Show or hide the sessions list"], ["Shift+Cmd+G", "See every live session"]];
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
 const cached = (): Prefs => { try { return JSON.parse(store.get("rinne-prefs") ?? "{}"); } catch { return {}; } };

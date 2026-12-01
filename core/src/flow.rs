@@ -13,7 +13,7 @@ pub const MAX_OUTPUT: usize = 64 * 1024;
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Action {
     Bot { slug: String, #[serde(default)] separate: bool },
-    Session { slug: String, #[serde(default)] track: String, #[serde(default)] model: String, #[serde(default)] effort: String },
+    Session { slug: String, #[serde(default)] track: String, #[serde(default)] model: String, #[serde(default)] effort: String, #[serde(default = "crate::keep::ten")] keep: u32 },
     Notify,
 }
 
@@ -220,6 +220,9 @@ impl Flow {
             if s.text.trim().is_empty() || s.text.len() > 20_000 || s.text.contains('\0') {
                 bail!("Step {n}: write what it should do, in up to 20,000 characters.");
             }
+            if matches!(s.action, Action::Session { keep, .. } if keep > 500) {
+                bail!("Step {n}: keep at most 500 finished runs, or 0 to keep all.");
+            }
             for p in parts(&s.text).with_context(|| format!("Step {n}"))? {
                 match p {
                     Part::Step(k) if k > i => bail!("Step {n} uses {{{{step {k}}}}}. It can only use steps before it."),
@@ -300,7 +303,7 @@ mod tests {
     use super::*;
 
     fn step(text: &str) -> Step {
-        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new() }, text: text.into() }
+        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new(), keep: 10 }, text: text.into() }
     }
     fn flow(texts: &[&str]) -> Flow {
         Flow { id: "f".into(), name: "Triage".into(), steps: texts.iter().map(|t| step(t)).collect() }

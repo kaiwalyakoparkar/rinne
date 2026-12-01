@@ -5,14 +5,14 @@ import { Route, useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { BotInfo, listBots } from "./Bots";
-import { RoutineList } from "./Schedule";
+import { KeepField, KeptRun, KeptRuns, RoutineList } from "./Schedule";
 
-type Action = { kind: "bot"; slug: string; separate: boolean } | { kind: "session"; slug: string; track: string; model: string; effort: string } | { kind: "notify" };
+type Action = { kind: "bot"; slug: string; separate: boolean } | { kind: "session"; slug: string; track: string; model: string; effort: string; keep?: number } | { kind: "notify" };
 type Step = { name: string; action: Action; text: string };
 type Flow = { id: string; name: string; steps: Step[] };
 type StepRun = { name: string; kind: string; state: "waiting" | "running" | "done" | "failed" | "skipped"; start_ms: number; end_ms: number; output: string | null; reason: string; terminal: string | null; bot: string | null };
 type Run = { id: string; flow: string; name: string; at_ms: number; trigger: string; state: "running" | "done" | "failed" | "stopped" | "interrupted"; input: { text: string; data: string | null }; steps: StepRun[] };
-type Info = Flow & { running: boolean; last: Run | null };
+type Info = Flow & { running: boolean; last: Run | null; kept?: KeptRun[] };
 
 const STATE: Record<string, [string, string]> = { running: ["Running", "chip--neutral"], done: ["Done", "chip--ok"], failed: ["Failed", "chip--danger"], stopped: ["Stopped", "chip--neutral"], interrupted: ["Interrupted", "chip--warn"], waiting: ["Waiting", "chip--neutral"], skipped: ["Not run", "chip--neutral"] };
 const Chip = ({ s }: { s: string }) => <span className={`chip ${STATE[s]?.[1] ?? "chip--neutral"}`}>{s === "running" && <span className="dot live-dot" style={{ background: "var(--accent)" }} />}{STATE[s]?.[0] ?? s}</span>;
@@ -162,6 +162,7 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
         </aside>
       </div>
       {f.id && <section className="stack" aria-label="History"><h2>History</h2>
+        <KeptRuns kept={info?.kept} />
         {runs.length === 0 && <p className="small">It has not run yet.</p>}
         {runs.map((r) => <RunCard key={r.id} r={r} />)}
       </section>}
@@ -184,6 +185,7 @@ function StepAction({ a, wss, bots, onChange }: { a: Action; wss: WsInfo[]; bots
         {a.kind === "session" && sel("Effort", a.effort, ["", "low", "medium", "high", "xhigh", "max"].map((v) => [v, v || "Default"]), (effort) => onChange({ ...a, effort }))}
       </div>
       {a.kind === "session" && <label className="field">Track (optional)<input className="input mono" value={a.track} onChange={(e) => onChange({ ...a, track: e.target.value })} placeholder="src/upload/" /></label>}
+      {a.kind === "session" && <KeepField value={a.keep ?? 10} onChange={(keep) => onChange({ ...a, keep })} />}
       {a.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={a.separate} onChange={(e) => onChange({ ...a, separate: e.target.checked })} />In a separate chat (restarts the bot when it is free)</label>}
       {gone && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{a.slug ? `${a.slug} is not in Rinne on this Mac. Pick another.` : `Add a ${a.kind === "bot" ? "bot" : "project"} first.`}</p>}
     </>

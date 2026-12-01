@@ -8,9 +8,10 @@ import { count, failed } from "../api";
 
 export type When = { kind: "every"; minutes: number } | { kind: "hourly"; minute: number } | { kind: "daily" | "weekdays"; time: number } | { kind: "weekly"; days: number[]; time: number } | { kind: "manual" };
 export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean } | { kind: "flow"; slug: string };
-export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run" };
+export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run"; keep?: number };
+export type KeptRun = { name: string; terminal: string; why: string };
 export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook"; terminal: string | null; bot: string | null; flow?: string | null };
-export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null };
+export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null; kept?: KeptRun[] };
 type Cal = { runs: ScheduleRun[]; coming: [string, number][] };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -42,6 +43,25 @@ const RESULT = { started: ["Started", "chip--ok"], skipped: ["Skipped", "chip--n
 const TRIGGER = { timer: "On time", late: "Late: Rinne was closed or the Mac was asleep", manual: "Run by you", webhook: "Webhook" };
 const runRoute = (r: ScheduleRun): Route | null => (r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
 const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.slug === b.slug;
+
+/** "Keep the last N finished runs", for a project schedule and a flow's session step. */
+export function KeepField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <label className="field">Keep the last finished runs<input className="input" type="number" min={0} max={500} value={value} onChange={(e) => onChange(Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))))} />
+      <span className="small" style={{ fontWeight: 400 }}>{value === 0 ? "0 keeps every run, each with its own copy of the repo." : "Older runs are discarded, but never one with changes, commits that are not merged, a pin, or something you wrote in it."}</span></label>
+  );
+}
+
+/** Runs past that limit that stay, and why. */
+export function KeptRuns({ kept }: { kept?: KeptRun[] }) {
+  const go = useNav();
+  if (!kept?.length) return null;
+  return (
+    <details className="small"><summary style={{ cursor: "pointer" }}>{kept.length === 1 ? "1 older run was kept" : `${kept.length} older runs were kept`}</summary>
+      {kept.map((k) => <div key={k.terminal} className="row" style={{ gap: 8 }}><button className="btn btn--ghost btn--sm mono" onClick={() => go({ page: "sessions", session: k.terminal })}>{k.name}</button><span>{k.why}</span></div>)}
+    </details>
+  );
+}
 
 /** The clock on a session a schedule started. `on` = SessInfo.scheduled. */
 export function ScheduleMark({ on }: { on?: boolean }) {
@@ -166,6 +186,7 @@ function Row({ s, act, onEdit }: { s: ScheduleInfo; act: (what: string, cmd: str
           <button className="btn btn--ghost btn--sm" onClick={() => setDeleting(false)}>Keep it</button>
         </div>
       )}
+      <KeptRuns kept={s.kept} />
       {open && <History id={s.id} />}
     </div>
   );
@@ -209,6 +230,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
   const [effort, setEffort] = useState(schedule?.effort ?? "");
   const [missed, setMissed] = useState(schedule?.missed ?? "skip");
   const [on, setOn] = useState(schedule?.on ?? true);
+  const [keep, setKeep] = useState(schedule?.keep ?? 10);
   const [wss, setWss] = useState<WsInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [flows, setFlows] = useState<FlowRef[]>([]);
@@ -224,7 +246,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
   async function save() {
     if (need || busy || !to) return;
     setBusy(true); setProblem("");
-    try { onSaved(await invoke<string>("schedule_save", { schedule: { id: schedule?.id ?? "", name, prompt, target: to, when, model: to.kind === "project" ? model : "", effort: to.kind === "project" ? effort : "", on, missed } })); }
+    try { onSaved(await invoke<string>("schedule_save", { schedule: { id: schedule?.id ?? "", name, prompt, target: to, when, model: to.kind === "project" ? model : "", effort: to.kind === "project" ? effort : "", on, missed, keep } })); }
     catch (e) { setProblem(failed("save the schedule", e)); setBusy(false); }
   }
   const tracks = to?.kind === "project" ? [...new Set(wss.find((x) => x.slug === to.slug)?.sessions.map((x) => x.track).filter(Boolean))] : [];
@@ -263,6 +285,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
           <label className="field">Model<select className="input" value={model} onChange={(e) => setModel(e.target.value)}>{[["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className="field">Effort<select className="input" value={effort} onChange={(e) => setEffort(e.target.value)}>{["", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v} value={v}>{v || "Default"}</option>)}</select></label>
         </div>}
+        {to?.kind === "project" && <KeepField value={keep} onChange={setKeep} />}
         {kind !== "manual" && <label className="field">If Rinne was closed or the Mac was asleep at that time<select className="input" value={missed} onChange={(e) => setMissed(e.target.value as "skip" | "run")}><option value="skip">Skip it</option><option value="run">Run once, next time Rinne is open</option></select></label>}
         {schedule && <Webhook id={schedule.id} url={schedule.webhook} on={on} onError={setProblem} />}
         {!schedule && <p className="small">Webhook: save first, then Edit, to let a program on this Mac start it.</p>}

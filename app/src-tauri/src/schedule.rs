@@ -149,9 +149,10 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
                 }
             }
             let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
-            let name = core::run_name(&rec.s.name, &taken);
-            let term = start_session(&st, slug, &name, &rec.s.name, &StartOpts { prompt, track: track.clone(), model: rec.s.model.clone(), effort: rec.s.effort.clone(), ..Default::default() }).await?;
+            let name = core::run_name(slug, &rec.s.name, &taken);
+            let term = start_session(&st, slug, &name, &rec.s.name, &StartOpts { prompt: prompt.clone(), track: track.clone(), model: rec.s.model.clone(), effort: rec.s.effort.clone(), ..Default::default() }).await?;
             let _ = std::fs::write(ws.session(&name).dir.join("schedule"), &rec.s.id); // the clock mark in Sessions
+            crate::keep::note(&ws.session(&name).dir, &format!("schedule:{}", rec.s.id), &prompt);
             let id = rec.s.id.clone();
             let _ = app.state::<Schedules>().change(|all| {
                 if let Some(r) = all.iter_mut().find(|r| r.s.id == id) {
@@ -288,9 +289,16 @@ pub fn run(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
         listen(&app).await;
+        let mut tidied: Option<Instant> = None;
         loop {
             tick(&app);
             tokio::time::sleep(Duration::from_secs(10)).await;
+            // Runs that ended since: every 5 minutes is soon enough.
+            if tidied.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
+                tidied = Some(Instant::now());
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { crate::keep::tidy(&app).await });
+            }
         }
     });
 }
@@ -337,6 +345,8 @@ pub struct Info {
     last: Option<Run>,
     /// The address to post to; None = webhook off.
     webhook: Option<String>,
+    /// Older runs that stay although they are past "keep the last N".
+    kept: Vec<crate::keep::KeptRun>,
 }
 
 #[tauri::command(async)]
@@ -351,6 +361,7 @@ pub fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
         .into_iter()
         .map(|r| Info {
             next_ms: r.s.on.then(|| r.s.when.next_run(&r.clock, now, &core::local_offset)).flatten().map(|t| t * 1000),
+            kept: app.state::<crate::keep::Kept>().of(&format!("schedule:{}", r.s.id)),
             last: history.iter().find(|h| h.id == r.s.id).cloned(),
             webhook: r.token.map(|t| format!("http://127.0.0.1:{}/hook/{t}", port.map(|p| p.to_string()).unwrap_or_else(|| "…".into()))),
             s: r.s,
@@ -688,7 +699,7 @@ mod tests {
 
     fn rec(id: &str, on: bool, token: Option<&str>) -> Record {
         Record {
-            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip },
+            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip, keep: 10 },
             clock: Clock::default(),
             token: token.map(Into::into),
             last_term: None,

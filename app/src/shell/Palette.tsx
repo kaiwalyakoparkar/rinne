@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ACTIONS, keyLabel, shortcuts, usePrefs } from "../prefs";
+import { ACTIONS, FIXED, keyLabel, shortcuts, usePrefs } from "../prefs";
 
 /** ⌘K command palette and the ⌘/ shortcuts sheet. Both are role=dialog, so page shortcuts like ⌘N stay quiet under them. */
 export type Cmd = { label: string; group: string; run: () => void };
@@ -51,7 +51,6 @@ export function Palette({ cmds, find, onClose }: { cmds: Cmd[]; find?: (q: strin
 }
 
 const KEYS: [string, string][] = [
-  ["⌘\\", "Show or hide the sessions list"],
   ["⌘,", "Settings"],
   ["⌘↵", "Submit: start a task on Home, create a bot, approve in Inbox"],
   ["↵ / ⇧↵", "In a bot chat: send / new line"],
@@ -61,7 +60,7 @@ const KEYS: [string, string][] = [
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
   const now = shortcuts(usePrefs());
-  const all = [...ACTIONS.filter(([id]) => now[id]).map(([id, what]) => [keyLabel(now[id]), what]), ...KEYS];
+  const all = [...ACTIONS.filter(([id]) => now[id]).map(([id, what]) => [keyLabel(now[id]), what]), ...FIXED.map(([k, what]) => [keyLabel(k), what]), ...KEYS];
   return (
     <div style={overlay} onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="keys-h" className="card card--pad" style={{ width: "min(480px, calc(100vw - 32px))", maxHeight: "80vh", overflow: "auto" }} onMouseDown={(e) => e.stopPropagation()}

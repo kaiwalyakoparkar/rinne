@@ -10,8 +10,8 @@ export type StartOpts = { kind: string; model: string; effort: string; mode: str
 export const NO_OPTS: StartOpts = { kind: "", model: "", effort: "", mode: "", add_dirs: [], chrome: null, pre: "", prompt: "", track: "" };
 type Defaults = { project: StartOpts | null; global: StartOpts | null; session: StartOpts | null };
 
-const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
-const MODES = [["", "Default"], ["plan", "Plan first"], ["acceptEdits", "Accept edits"], ["auto", "Auto"], ["dontAsk", "Don’t ask (refuse instead)"]];
+export const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+export const MODES = [["", "Default"], ["plan", "Plan first"], ["acceptEdits", "Accept edits"], ["auto", "Auto"], ["dontAsk", "Don’t ask (refuse instead)"]];
 /** The terminal engine takes 32 characters for `<project>--<session>`. */
 export const nameRoom = (slug: string) => Math.max(1, 32 - slug.length - 2);
 

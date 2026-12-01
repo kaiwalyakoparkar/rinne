@@ -12,6 +12,7 @@ mod bots;
 mod flow;
 mod gate;
 mod insight;
+mod keep;
 mod loops;
 mod native;
 mod schedule;
@@ -307,6 +308,7 @@ pub fn run() {
             sessions::wake_on_messages(app.handle().clone());
             app.manage(schedule::Schedules::default());
             app.manage(flow::Flows::default());
+            app.manage(keep::Kept::default());
             native::keep_awake(app.handle().clone());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
@@ -419,7 +421,7 @@ pub fn run() {
             flow::flow_export_file,
             flow::flow_import,
             activity::activity_list,
-            activity::activity_trust,
+            setup::settings_shells,
             native::keys_recording,
             native::app_zoom,
             native::login_item,

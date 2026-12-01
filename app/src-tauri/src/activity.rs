@@ -65,14 +65,20 @@ pub fn approval(session: &str, tool: &str, input: &Value, result: &str, reason: 
     add(&ev);
 }
 
-/// "Trust and continue" was clicked and answered (the UI reports it once the terminal took the answer).
-#[tauri::command(async)]
-pub fn activity_trust(terminal: String) {
-    if terminal.len() > 200 || terminal.chars().any(char::is_control) {
-        return;
-    }
+/// "Trust and continue" was answered. `same`: the same question of another session of that repo, with the same click.
+pub fn trust(terminal: &str, same: bool) {
     let mut ev = Event::new(now() * 1000, "trust", "You", "Trusted the folder of a new copy".into(), "trusted");
-    ev.terminal = Some(terminal);
+    if same {
+        ev.detail = "Same repo, with the click on another session".into();
+    }
+    ev.terminal = Some(terminal.into());
+    add(&ev);
+}
+
+/// Something done to a session: discarded, forked, archived, unarchived, pull request.
+pub fn session(slug: &str, name: &str, who: &str, result: &str, detail: &str) {
+    let mut ev = Event::new(now() * 1000, if result == "pull request" { "merge" } else { "session" }, who, format!("Session {name} in {slug}"), result);
+    (ev.detail, ev.terminal) = (detail.chars().take(300).collect(), Some(crate::sessions::terminal_name(slug, name)));
     add(&ev);
 }
 

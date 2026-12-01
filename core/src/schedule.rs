@@ -59,6 +59,9 @@ pub struct Schedule {
     pub effort: String,
     pub on: bool,
     pub missed: Missed,
+    /// Project schedules: finished runs to keep (0 = all). See keep.rs.
+    #[serde(default = "crate::keep::ten")]
+    pub keep: u32,
 }
 
 /// What a schedule already accounted for, so no slot runs twice.
@@ -289,14 +292,21 @@ pub fn quiet_reply(jsonl: &str) -> bool {
     last_reply(jsonl).is_some_and(|t| t == NO_UPDATE)
 }
 
-/// A free session name: the schedule's name plus a counter.
-pub fn run_name(name: &str, taken: &[String]) -> String {
-    let base: String = crate::bots::slugify(name).chars().take(32).collect();
-    let base = match base.trim_matches('-') {
-        "" => "schedule",
+/// A free session name: the schedule's name, cut so that its terminal's name fits, plus a counter.
+pub fn run_name(slug: &str, name: &str, taken: &[String]) -> String {
+    let room = crate::workspace::TERMINAL_LIMIT.saturating_sub(slug.len() + 2);
+    let base = match crate::bots::slugify(name) {
+        b if b.is_empty() => "schedule".to_string(),
         b => b,
     };
-    (1..).map(|n| format!("{base}-{n}")).find(|n| !taken.contains(n)).expect("a free name")
+    (1..)
+        .map(|n| {
+            let n = format!("-{n}");
+            let cut: String = base.chars().take(room.saturating_sub(n.len()).max(1)).collect();
+            format!("{}{n}", cut.trim_end_matches('-'))
+        })
+        .find(|n| !taken.contains(n))
+        .expect("a free name")
 }
 
 impl Schedule {
@@ -309,6 +319,9 @@ impl Schedule {
         }
         if self.prompt.len() > 20_000 || self.prompt.contains('\0') {
             bail!("What it should do is too long. Keep it under 20,000 characters.");
+        }
+        if self.keep > 500 {
+            bail!("Keep at most 500 finished runs, or 0 to keep all.");
         }
         self.when.validate()
     }
@@ -541,11 +554,18 @@ mod tests {
 
     #[test]
     fn names_count_up_and_stay_valid() {
-        assert_eq!(run_name("Morning triage!", &[]), "morning-triage-1");
-        assert_eq!(run_name("Morning triage", &["morning-triage-1".into()]), "morning-triage-2");
-        assert_eq!(run_name("朝", &[]), "schedule-1");
-        let long = run_name("a very long schedule name that is here to be cut off", &[]);
-        assert!(crate::workspace::valid_name(&long).is_ok() && !long.contains("--"), "{long}");
+        assert_eq!(run_name("lantern", "Morning triage!", &[]), "morning-triage-1");
+        assert_eq!(run_name("lantern", "Morning triage", &["morning-triage-1".into()]), "morning-triage-2");
+        assert_eq!(run_name("lantern", "朝", &[]), "schedule-1");
+        for slug in ["a", "lantern", "sixteen-chars-ab", "sixteen-chars-ab-2"] {
+            let mut taken = vec![];
+            for _ in 0..120 {
+                let n = run_name(slug, "a very long schedule name that is here to be cut off", &taken);
+                assert!(crate::workspace::valid_name(&n).is_ok() && !n.contains("--"), "{n}");
+                crate::workspace::check_terminal(slug, &n).unwrap();
+                taken.push(n);
+            }
+        }
     }
 
     #[test]
@@ -554,7 +574,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let st = Store::new(t.path());
         assert!(st.load().unwrap().is_empty());
-        let s = Schedule { id: "a1".into(), name: "n".into(), prompt: "p".into(), target: Target::Bot { slug: "b".into(), separate: true }, when: When::Weekly { days: vec![0, 4], time: 540 }, model: String::new(), effort: String::new(), on: true, missed: Missed::Run };
+        let s = Schedule { id: "a1".into(), name: "n".into(), prompt: "p".into(), target: Target::Bot { slug: "b".into(), separate: true }, when: When::Weekly { days: vec![0, 4], time: 540 }, model: String::new(), effort: String::new(), on: true, missed: Missed::Run, keep: 10 };
         s.validate().unwrap();
         st.save(&[Record { s: s.clone(), clock: c(5), token: Some("t".into()), last_term: None, last_start: 0 }]).unwrap();
         let back = st.load().unwrap();

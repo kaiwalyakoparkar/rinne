@@ -184,11 +184,14 @@ fn same_question(workspaces: &[(String, Vec<String>)], id: &str, terms: &HashMap
 #[tauri::command]
 pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
     answer_trust(&id, &st).await?;
+    crate::activity::trust(&id, false);
     let workspaces: Vec<(String, Vec<String>)> = Workspace::list(&home()).into_iter()
         .map(|ws| { let names = ws.active().unwrap_or_default().into_iter().filter(|s| s.kind != "shell").map(|s| s.name).collect(); (ws.slug, names) }).collect();
     // The clicked session is answered; a failure on another one leaves its own card up to click.
     for other in same_question(&workspaces, &id, &terminals(&st).await.unwrap_or_default()) {
-        let _ = answer_trust(&other, &st).await;
+        if answer_trust(&other, &st).await.is_ok() {
+            crate::activity::trust(&other, true);
+        }
     }
     Ok(())
 }
@@ -342,12 +345,12 @@ fn extra_dir(d: &str, user_home: &Path, rinne: &Path) -> Result<String, String> 
     }
     let p = rinne_core::workspace::clean_path(d);
     let real = p.canonicalize().ok().filter(|r| p.is_absolute() && r.is_dir()).ok_or_else(|| format!("No folder at {d}. Choose one that exists, with its full path."))?;
-    let closed = [rinne.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude")];
+    let closed = [rinne.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude"), user_home.join(".gnupg"), user_home.join("Library")];
     for c in closed {
         let c = c.canonicalize().unwrap_or(c);
         // macOS's disk ignores case, and canonicalize gives the case on disk.
         if real.starts_with(&c) || c.starts_with(&real) {
-            return Err(format!("{d} can't be an extra folder: it holds, or is part of, Rinne's or Claude Code's data or your keys."));
+            return Err(format!("{d} can't be an extra folder: it holds, or is part of, Rinne's or Claude Code's data, your keys or your apps' data."));
         }
     }
     real.to_str().map(str::to_owned).ok_or_else(|| format!("{d} has a name Rinne can't pass on."))
@@ -374,6 +377,16 @@ fn start_args(o: &StartOpts, user_home: &Path, rinne: &Path) -> Result<(Vec<Stri
         None => {}
     }
     Ok((pre_words(&o.pre)?, a))
+}
+
+/// settings.json's `session_defaults`, before it is saved: the same check as for a session that starts. They say how a
+/// session starts, not what it does, so no prompt, track or kind.
+pub fn check_defaults(v: &Value) -> Result<(), String> {
+    let o: StartOpts = serde_json::from_value(v.clone()).map_err(|e| format!("Those defaults can't be used: {e}."))?;
+    if !o.kind.is_empty() || !o.prompt.is_empty() || !o.track.is_empty() {
+        return Err("Defaults can't have a first message, a track or a kind of session.".into());
+    }
+    checked(&o).map(|_| ())
 }
 
 fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
@@ -418,7 +431,7 @@ async fn launch(st: &AppState, slug: &str, s: &Session, o: &StartOpts, more: &[S
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.to_string()), ("session".to_string(), s.name.clone())]);
     if o.kind == "shell" {
         let hc = st.client().await?;
-        return match hc.run(&term, &["/bin/zsh".into(), "-il".into()], &s.copy, &labels, &HashMap::new()).await {
+        return match hc.run(&term, &rinne_core::settings::shell_argv(&crate::setup::settings_get()), &s.copy, &labels, &HashMap::new()).await {
             Ok(_) => Ok(term),
             Err(e) => Err(st.fail(e).await),
         };
@@ -460,11 +473,13 @@ pub async fn session_fork(slug: String, name: String, new_name: String, st: Stat
     let id = transcript(&ws, &name).and_then(|p| conversation_id(&p)).ok_or("This session has no conversation yet, so there is nothing to fork. Start a new session instead.")?;
     checked(&o)?;
     st.client().await?;
-    let (w, n) = (ws.clone(), new_name.clone());
+    let (w, n, from) = (ws.clone(), new_name.clone(), name.clone());
     let s = tauri::async_runtime::spawn_blocking(move || w.fork_session(&name, &n)).await.map_err(x)?.map_err(x)?;
     save_opts(&s.dir, &o)?;
     // Claude Code finds a conversation by its id in every worktree of the same repo, and each copy is one.
-    launch(&st, &slug, &s, &o, &["--resume".into(), id, "--fork-session".into()], None).await
+    let term = launch(&st, &slug, &s, &o, &["--resume".into(), id, "--fork-session".into()], None).await?;
+    crate::activity::session(&slug, &new_name, "You", "forked", &format!("From {from}"));
+    Ok(term)
 }
 
 /// Stop the session's program. Its copy, branch and conversation stay; Resume starts it again.
@@ -498,6 +513,7 @@ pub async fn session_edit(slug: String, name: String, change: Change, st: State<
     if change.archived == Some(true) && terminals(&st).await?.get(&terminal_name(&slug, &name)).is_some_and(|t| t.0 == "live") {
         return Err("Stop it first: an archived session is out of sight, so it must not keep working.".into());
     }
+    let archived = change.archived;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     Workspace::open(&home(), &slug).and_then(|w| w.edit(&name, |s| {
         if let Some(v) = change.star { s.star = v }
@@ -508,7 +524,11 @@ pub async fn session_edit(slug: String, name: String, change: Change, st: State<
             if v.is_empty() { s.opened_ms = now }
             s.mark = v;
         }
-    })).map_err(x)
+    })).map_err(x)?;
+    if let Some(on) = archived {
+        crate::activity::session(&slug, &name, "You", if on { "archived" } else { "unarchived" }, "");
+    }
+    Ok(())
 }
 
 fn transcript(ws: &Workspace, name: &str) -> Option<std::path::PathBuf> {
@@ -653,18 +673,27 @@ pub fn session_pr(slug: String, name: String) -> Result<String, String> {
     git(&["push", "-u", "origin", &format!("rinne/{name}")])?;
     let task = ws.registry().ok().and_then(|r| r.sessions.into_iter().find(|s| s.name == name)).map(|s| s.task).unwrap_or_default();
     let title = if task.is_empty() { format!("Work from session {name}") } else { task.lines().next().unwrap_or("").chars().take(70).collect() };
-    run(&gh.to_string_lossy(), &["pr", "create", "--head", &format!("rinne/{name}"), "--base", &ws.base, "--title", &title, "--body", &format!("Opened from Rinne session `{name}`.")])
+    let url = run(&gh.to_string_lossy(), &["pr", "create", "--head", &format!("rinne/{name}"), "--base", &ws.base, "--title", &title, "--body", &format!("Opened from Rinne session `{name}`.")])?;
+    crate::activity::session(&slug, &name, "You", "pull request", &url);
+    Ok(url)
 }
 
 /// Ends the session and removes its own copy and branch. The UI confirms first: unmerged work is lost.
 #[tauri::command]
 pub async fn session_discard(slug: String, name: String, st: State<'_, AppState>) -> Result<(), String> {
+    discard(&st, &slug, &name, "You", "").await
+}
+
+/// `who` and `why` go into Activity: you, or a schedule or flow tidying up its own old runs (keep.rs).
+pub async fn discard(st: &AppState, slug: &str, name: &str, who: &str, why: &str) -> Result<(), String> {
     if let Ok(hc) = st.client().await {
-        let term = terminal_name(&slug, &name);
+        let term = terminal_name(slug, name);
         let _ = hc.kill(&term).await;
     }
-    let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
-    ws.discard(&name).map_err(|e| format!("{e:#}"))
+    let ws = Workspace::open(&home(), slug).map_err(|e| format!("{e:#}"))?;
+    ws.discard(name).map_err(|e| format!("{e:#}"))?;
+    crate::activity::session(slug, name, who, "discarded", why);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -718,7 +747,7 @@ mod tests {
     fn start_options_pass_only_the_allow_list() {
         let t = tempfile_dir("opts");
         let (uh, rinne) = (t.join("home"), t.join("home/Rinne"));
-        for d in ["home/Rinne/workspaces", "home/.ssh/keys", "home/code/a b", "home/.claude"] { std::fs::create_dir_all(t.join(d)).unwrap(); }
+        for d in ["home/Rinne/workspaces", "home/.ssh/keys", "home/code/a b", "home/.claude", "home/.gnupg", "home/Library/Keychains"] { std::fs::create_dir_all(t.join(d)).unwrap(); }
         std::os::unix::fs::symlink(uh.join(".ssh"), uh.join("code/link")).unwrap();
         std::fs::write(uh.join("code/file"), "").unwrap();
         let go = |o: StartOpts| start_args(&o, &uh, &rinne);
@@ -749,8 +778,16 @@ mod tests {
         let ok = uh.join("code/a b").canonicalize().unwrap().to_string_lossy().into_owned();
         assert_eq!(dir(&ok).unwrap().1, ["--add-dir".to_string(), ok.clone()]);
         let at = |s: &str| uh.join(s).to_string_lossy().into_owned();
-        for p in ["/", "relative", "-x", "--add-dir", "/no/such; id", &at(""), &at("Rinne"), &at("Rinne/workspaces"), &at(".ssh"), &at(".ssh/keys"), &at(".claude"), &at("code/link"), &at("code/file"), &at("code/../.ssh"), &format!("{ok}\n/")] {
+        for p in ["/", "relative", "-x", "--add-dir", "/no/such; id", &at(""), &at("Rinne"), &at("Rinne/workspaces"), &at(".ssh"), &at(".ssh/keys"), &at(".claude"), &at(".gnupg"), &at("Library"), &at("Library/Keychains"), &at("code/link"), &at("code/file"), &at("code/../.ssh"), &format!("{ok}\n/")] {
             assert!(dir(p).is_err(), "dir {p:?}");
+        }
+    }
+
+    #[test]
+    fn saved_defaults_get_the_same_check_as_a_session() {
+        assert!(check_defaults(&json!({"model": "opus", "mode": "plan", "chrome": null, "from_the_future": 1})).is_ok());
+        for bad in [json!({"mode": "bypassPermissions"}), json!({"pre": "a; b"}), json!({"model": "--x"}), json!({"add_dirs": ["/"]}), json!({"kind": "shell"}), json!({"prompt": "hi"}), json!({"chrome": "yes"})] {
+            assert!(check_defaults(&bad).is_err(), "{bad}");
         }
     }
 

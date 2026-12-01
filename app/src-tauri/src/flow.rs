@@ -140,14 +140,15 @@ async fn one(app: &AppHandle, f: &Flow, i: usize, run: &mut Run, outputs: &[Opti
             crate::native::app_notify(app.clone(), f.name.clone(), text, Some("needs".into()))?;
             Ok(None)
         }
-        Action::Session { slug, track, model, effort } => {
+        Action::Session { slug, track, model, effort, .. } => {
             let text = core::prompt(&step.text, i, &input, outputs).map_err(e)?;
             let st = app.state::<AppState>();
             crate::sessions::terminals(&st).await?; // the engine answers, before a copy is made
             let ws = Workspace::open(&home(), slug).map_err(|_| format!("The project {slug} is no longer in Rinne. Edit the step to pick another."))?;
             let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
-            let name = run_name(&format!("{} {}", f.name.chars().take(18).collect::<String>(), step.name), &taken);
+            let name = run_name(slug, &format!("{} {}", f.name.chars().take(18).collect::<String>(), step.name), &taken);
             let term = start_session(&st, slug, &name, &format!("{}: {}", f.name, step.name), &StartOpts { prompt: text.clone(), track: track.clone(), model: model.clone(), effort: effort.clone(), ..Default::default() }).await?;
+            crate::keep::note(&ws.session(&name).dir, &crate::keep::flow_step(&f.id, &step.name), &text);
             run.steps[i].terminal = Some(term.clone());
             keep(run);
             wait_reply(app, run, i, &term, &ws.session(&name).copy, (None, 0), stop).await.map(Some)
@@ -269,12 +270,14 @@ pub struct Info {
     f: Flow,
     running: bool,
     last: Option<Run>,
+    /// Older sessions that stay although they are past "keep the last N".
+    kept: Vec<crate::keep::KeptRun>,
 }
 
 #[tauri::command(async)]
 pub fn flow_list(app: AppHandle) -> Result<Vec<Info>, String> {
     let runs = store().runs();
-    Ok(store().load().map_err(e)?.into_iter().map(|f| Info { running: is_running(&app, &f.id), last: runs.iter().find(|r| r.flow == f.id).cloned(), f }).collect())
+    Ok(store().load().map_err(e)?.into_iter().map(|f| Info { kept: app.state::<crate::keep::Kept>().of(&format!("flow:{}", f.id)), running: is_running(&app, &f.id), last: runs.iter().find(|r| r.flow == f.id).cloned(), f }).collect())
 }
 
 /// Create (id "") or change. Returns the id.

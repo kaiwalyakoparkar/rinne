@@ -23,6 +23,12 @@ pub struct Pending {
     since_ms: u128,
 }
 
+impl Pending {
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+}
+
 #[derive(Default)]
 pub struct Gate {
     pending: Mutex<HashMap<u64, (Pending, Option<oneshot::Sender<Reply>>)>>,
