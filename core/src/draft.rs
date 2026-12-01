@@ -53,7 +53,7 @@ pub fn last_activity_ms(home: &Path, cwd: &Path) -> Option<u128> {
     Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis())
 }
 
-fn human_text(v: &Value) -> Option<String> {
+pub(crate) fn human_text(v: &Value) -> Option<String> {
     if v["type"] != "user" || v["origin"]["kind"] != "human" {
         return None;
     }
@@ -65,7 +65,7 @@ fn human_text(v: &Value) -> Option<String> {
     .filter(|s| !s.is_empty())
 }
 
-fn step_text(tool: &str, input: &Value, copy: &Path) -> String {
+pub(crate) fn step_text(tool: &str, input: &Value, copy: &Path) -> String {
     let rel = |p: &str| Path::new(p).strip_prefix(copy).map(|r| r.display().to_string()).unwrap_or_else(|_| p.to_owned());
     if let Some(d) = input["description"].as_str() {
         return d.to_owned();

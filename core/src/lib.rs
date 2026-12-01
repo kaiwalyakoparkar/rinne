@@ -4,5 +4,7 @@ pub mod stats;
 pub mod vault;
 pub mod workflow;
 pub mod workspace;
+pub mod botchat;
 pub mod bots;
+pub mod channels;
 pub mod draft;

@@ -1,15 +1,19 @@
 //! Bots (spec §5, canvas A15): <home>/bots/<slug>/bot.md (front matter + job) and memory.md.
+//! Beside them, written by Rinne only: bots/roster.json (folders, unread, muted, hidden), bots/<slug>/chat.json
+//! (queue, reactions, pins, chat names), bots/<slug>/attachments/.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Bot {
-    #[serde(default)]
     pub slug: String,
     pub name: String,
+    /// Its title, e.g. "Sorts new issues".
     pub role: String,
     pub colour: String,
     /// The repo it works on, in its own copy.
@@ -21,19 +25,59 @@ pub struct Bot {
     /// What it should do, briefed like a teammate.
     pub job: String,
     /// low | medium | high | xhigh | max | "" (default)
-    #[serde(default)]
     pub effort: String,
-    #[serde(default)]
     pub pinned: bool,
+    // Everything below is optional in bot.md: left out when empty, so files written by an older Rinne stay as they are.
+    /// "0".."11": one of the drawn faces; "" = initials.
+    pub face: String,
+    /// Model offered (never taken by itself) when a usage limit stops the bot.
+    pub backup_model: String,
+    /// "" (Claude Code's own default) | manual | plan | acceptEdits | auto | dontAsk
+    pub mode: String,
+    /// Folders Claude Code may also read and search.
+    pub add_dirs: Vec<String>,
+    /// Folders its file tools are refused in.
+    pub deny_dirs: Vec<String>,
+    pub skills_off: Vec<String>,
+    /// "" = queue what you send while it works; "interrupt" = stop it and send now.
+    pub when_busy: String,
+    pub plan_first: bool,
+    /// "" = all | needs | none
+    pub notify: String,
 }
 
 pub fn dir(home: &Path, slug: &str) -> PathBuf {
     home.join("bots").join(slug)
 }
 
+/// A slug from the UI names one folder in bots/ and can never leave it.
+pub fn valid_slug(slug: &str) -> Result<()> {
+    if slug.is_empty() || slug.starts_with('.') || slug.contains(['/', '\\', '\0']) {
+        bail!("No bot named {slug:?}.");
+    }
+    Ok(())
+}
+
 pub fn slugify(name: &str) -> String {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(40).collect()
+    s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(40).collect::<String>().trim_matches('-').to_owned()
+}
+
+/// Temp file + rename, owner-only: these files hold prompts.
+pub fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(d) = p.parent() {
+        fs::create_dir_all(d)?;
+    }
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = p.with_file_name(format!(".{}.{}.{n}.tmp", p.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    fs::rename(tmp, p)?;
+    Ok(())
 }
 
 /// Writes bot.md (and memory.md when given). `create` refuses an existing bot. Returns the slug.
@@ -43,34 +87,51 @@ pub fn save(home: &Path, b: &Bot, memory: Option<&str>, create: bool) -> Result<
     if !missing.is_empty() {
         bail!("Fill in: {}", missing.join(", "));
     }
-    let slug = if b.slug.is_empty() { slugify(&b.name) } else { b.slug.clone() };
+    let slug = if create || b.slug.is_empty() { slugify(&b.name) } else { b.slug.clone() };
     if slug.is_empty() {
         bail!("Name needs at least one letter or digit.");
     }
+    valid_slug(&slug)?;
     let d = dir(home, &slug);
     if create && d.exists() {
         bail!("A bot named {} already exists.", b.name);
     }
     fs::create_dir_all(&d)?;
-    let one = |s: &str| s.replace('\n', " ");
-    let md = format!(
-        "---\nname: {}\nrole: {}\ncolour: {}\nrepo: {}\nmodel: {}\neffort: {}\npinned: {}\ntools: {}\n---\n{}\n",
-        one(&b.name), one(&b.role), one(&b.colour), one(&b.repo), one(&b.model), one(&b.effort), b.pinned, b.tools.join(", "), b.job.trim_end()
+    let one = |s: &str| s.replace(['\n', '\r'], " ");
+    let mut md = format!(
+        "---\nname: {}\nrole: {}\ncolour: {}\nrepo: {}\nmodel: {}\neffort: {}\npinned: {}\ntools: {}\n",
+        one(&b.name), one(&b.role), one(&b.colour), one(&b.repo), one(&b.model), one(&b.effort), b.pinned, one(&b.tools.join(", "))
     );
-    fs::write(d.join("bot.md"), md)?;
+    for (k, v) in [("face", &b.face), ("backup_model", &b.backup_model), ("mode", &b.mode), ("when_busy", &b.when_busy), ("notify", &b.notify)] {
+        if !v.is_empty() {
+            md += &format!("{k}: {}\n", one(v));
+        }
+    }
+    for (k, v) in [("add_dirs", &b.add_dirs), ("deny_dirs", &b.deny_dirs), ("skills_off", &b.skills_off)] {
+        if !v.is_empty() {
+            md += &format!("{k}: {}\n", serde_json::to_string(v)?); // JSON: a path may hold a comma
+        }
+    }
+    if b.plan_first {
+        md += "plan_first: true\n";
+    }
+    md += &format!("---\n{}\n", b.job.trim_end());
+    write_private(&d.join("bot.md"), md.as_bytes())?;
     if let Some(m) = memory {
-        fs::write(d.join("memory.md"), m)?;
+        write_private(&d.join("memory.md"), m.as_bytes())?;
     } else if !d.join("memory.md").exists() {
-        fs::write(d.join("memory.md"), "")?;
+        write_private(&d.join("memory.md"), b"")?;
     }
     Ok(slug)
 }
 
 pub fn read(home: &Path, slug: &str) -> Result<Bot> {
+    valid_slug(slug)?;
     let text = fs::read_to_string(dir(home, slug).join("bot.md"))?;
     let rest = text.strip_prefix("---\n").ok_or_else(|| anyhow::anyhow!("bot.md has no front matter"))?;
     let (front, job) = rest.split_once("\n---\n").ok_or_else(|| anyhow::anyhow!("bot.md front matter is not closed"))?;
     let get = |k: &str| front.lines().find_map(|l| l.strip_prefix(&format!("{k}:")).map(|v| v.trim().to_owned())).unwrap_or_default();
+    let list = |k: &str| serde_json::from_str::<Vec<String>>(&get(k)).unwrap_or_default();
     Ok(Bot {
         slug: slug.into(),
         name: get("name"),
@@ -82,6 +143,15 @@ pub fn read(home: &Path, slug: &str) -> Result<Bot> {
         pinned: get("pinned") == "true",
         tools: get("tools").split(',').map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect(),
         job: job.trim_end().to_owned(),
+        face: get("face"),
+        backup_model: get("backup_model"),
+        mode: get("mode"),
+        add_dirs: list("add_dirs"),
+        deny_dirs: list("deny_dirs"),
+        skills_off: list("skills_off"),
+        when_busy: get("when_busy"),
+        plan_first: get("plan_first") == "true",
+        notify: get("notify"),
     })
 }
 
@@ -92,6 +162,294 @@ pub fn list(home: &Path) -> Vec<Bot> {
     v
 }
 
+/// A second bot with the same brief, settings and memories; chats and files stay with the first.
+pub fn duplicate(home: &Path, slug: &str) -> Result<String> {
+    let mut b = read(home, slug)?;
+    let memory = fs::read_to_string(dir(home, slug).join("memory.md")).unwrap_or_default();
+    let base: String = b.name.chars().take(28).collect();
+    let name = std::iter::once(format!("{base} copy")).chain((b'b'..=b'z').map(|c| format!("{base} copy {}", c as char)))
+        .find(|n| !dir(home, &slugify(n)).exists()).ok_or_else(|| anyhow::anyhow!("Too many copies of {}.", b.name))?;
+    b.name = name;
+    b.slug = String::new();
+    b.pinned = false;
+    save(home, &b, Some(&memory), true)
+}
+
+// ---- roster.json ----
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub folder: String,
+    pub muted: bool,
+    pub hidden: bool,
+    /// Marked unread by hand; cleared when you open the chat.
+    pub unread: bool,
+    /// Time of the newest reply you have seen (transcript timestamp).
+    pub seen: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Roster {
+    pub folders: Vec<String>,
+    pub bots: BTreeMap<String, Entry>,
+}
+
+impl Roster {
+    fn path(home: &Path) -> PathBuf {
+        home.join("bots/roster.json")
+    }
+    pub fn load(home: &Path) -> Roster {
+        fs::read(Self::path(home)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+    pub fn save(&self, home: &Path) -> Result<()> {
+        write_private(&Self::path(home), &serde_json::to_vec_pretty(self)?)
+    }
+    /// "" → new = create; old → new = rename; old → "" = remove (its bots move out).
+    pub fn folder(&mut self, old: &str, new: &str) -> Result<()> {
+        let new = new.trim();
+        if new.chars().count() > 40 {
+            bail!("Keep folder names under 40 characters.");
+        }
+        if !new.is_empty() && new != old && self.folders.iter().any(|f| f == new) {
+            bail!("There is already a folder named {new}.");
+        }
+        if old.is_empty() {
+            if new.is_empty() {
+                bail!("Give the folder a name.");
+            }
+            self.folders.push(new.into());
+            return Ok(());
+        }
+        if new.is_empty() {
+            self.folders.retain(|f| f != old);
+        } else {
+            self.folders.iter_mut().filter(|f| *f == old).for_each(|f| *f = new.into());
+        }
+        self.bots.values_mut().filter(|e| e.folder == old).for_each(|e| e.folder = new.into());
+        Ok(())
+    }
+}
+
+// ---- chat.json ----
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Queued {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatName {
+    pub name: String,
+    pub archived: bool,
+}
+
+/// What Rinne keeps about a bot's chats. The words themselves stay in Claude Code's transcripts.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatStore {
+    /// Claude Code session id of the running chat ("" = whatever is newest, as before this file existed).
+    pub current: String,
+    pub current_ms: u64,
+    pub queue: Vec<Queued>,
+    pub reactions: BTreeMap<String, Vec<String>>,
+    pub pins: Vec<String>,
+    pub hidden: Vec<String>,
+    pub chats: BTreeMap<String, ChatName>,
+    /// Set by "Switch to the backup model"; used until the next new chat.
+    pub model_now: String,
+}
+
+impl ChatStore {
+    pub fn path(home: &Path, slug: &str) -> PathBuf {
+        dir(home, slug).join("chat.json")
+    }
+    pub fn load(home: &Path, slug: &str) -> ChatStore {
+        fs::read(Self::path(home, slug)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+    /// Load, change, save under one lock: the queue loop and the UI both write this file.
+    pub fn update<T>(home: &Path, slug: &str, f: impl FnOnce(&mut ChatStore) -> T) -> Result<T> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _g = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        read(home, slug)?;
+        let mut s = Self::load(home, slug);
+        let out = f(&mut s);
+        write_private(&Self::path(home, slug), &serde_json::to_vec_pretty(&s)?)?;
+        Ok(out)
+    }
+}
+
+// ---- memory.md ----
+
+/// One memory per line or bullet; indented lines belong to the one above. Headings and blank lines are not memories.
+pub fn memories(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for l in text.lines() {
+        if l.trim().is_empty() || l.starts_with('#') {
+            continue;
+        }
+        match out.last_mut().filter(|_| l.starts_with([' ', '\t'])) {
+            Some(last) => { last.push('\n'); last.push_str(l); }
+            None => out.push(l.to_owned()),
+        }
+    }
+    out
+}
+
+/// Replace `old` (exactly as listed) with `new`; no `old` = add, no `new` = delete. The bot edits this file too, so a
+/// memory that changed meanwhile is an error, never a lost edit.
+pub fn memory_set(text: &str, old: Option<&str>, new: Option<&str>) -> Result<String> {
+    let new = new.map(|n| {
+        let n = n.trim().lines().map(str::trim_end).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n  ");
+        if n.is_empty() || n.starts_with("- ") { n } else { format!("- {n}") }
+    }).filter(|n| !n.is_empty());
+    match (old, new) {
+        (None, None) => bail!("Write something to remember."),
+        (None, Some(n)) => Ok(format!("{}{}{n}\n", text, if text.is_empty() || text.ends_with('\n') { "" } else { "\n" })),
+        (Some(o), n) => {
+            if !memories(text).iter().any(|m| m == o) {
+                bail!("That memory changed meanwhile (the bot edits this file too). Look again, then retry.");
+            }
+            let lines: Vec<&str> = text.lines().collect();
+            let want: Vec<&str> = o.lines().collect();
+            let at = lines.windows(want.len()).position(|w| w == want.as_slice()).ok_or_else(|| anyhow::anyhow!("That memory changed meanwhile. Look again, then retry."))?;
+            let mut out: Vec<String> = lines[..at].iter().map(|s| s.to_string()).collect();
+            out.extend(n);
+            out.extend(lines[at + want.len()..].iter().map(|s| s.to_string()));
+            Ok(out.join("\n") + if out.is_empty() { "" } else { "\n" })
+        }
+    }
+}
+
+// ---- names, folders, files ----
+
+/// hc terminal names: at most 32 of a-z 0-9 - _. A bot's session is `bot-<slug>` unless `<workspace>--bot-<slug>-<n>`
+/// would be too long; then it is cut and given a short hash, so two long names never meet.
+pub fn session_base(workspace: &str, slug: &str) -> String {
+    let full = format!("bot-{slug}");
+    let room = 32usize.saturating_sub(workspace.len() + 2 + 3); // "--" and "-99"
+    if full.len() <= room {
+        return full;
+    }
+    let mut x: u32 = 0x811c9dc5; // FNV-1a
+    for b in slug.bytes() { x ^= b as u32; x = x.wrapping_mul(0x01000193); }
+    if room < 11 {
+        return format!("b-{:04x}", x & 0xffff); // ponytail: a repo name over 21 characters still does not fit hc
+    }
+    let keep = room - 5;
+    format!("{}-{:04x}", full.chars().take(keep).collect::<String>().trim_end_matches('-'), x & 0xffff)
+}
+
+/// A folder the user allows or excludes: absolute, real (symlinks resolved), no characters that mean something inside a
+/// permission rule, and not so wide (/, the home folder) or so private that it makes no sense.
+pub fn check_dir(p: &str, home: &Path) -> Result<String> {
+    let real = crate::workspace::clean_path(p).canonicalize().map_err(|_| anyhow::anyhow!("No folder at {p}."))?;
+    let s = real.to_string_lossy().into_owned();
+    if !real.is_dir() {
+        bail!("{s} is not a folder.");
+    }
+    if s.chars().any(|c| "()*?[]{}!,\\\"'`$".contains(c) || c.is_control()) {
+        bail!("{s} has a character Claude Code's folder rules cannot hold. Rename the folder or pick its parent.");
+    }
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    if real.components().count() < 3 || home.starts_with(&real) {
+        bail!("{s} is too wide. Pick a folder inside it.");
+    }
+    for private in [".ssh", ".aws", ".gnupg", "Library/Keychains", ".claude"] {
+        if real.starts_with(home.join(private)) {
+            bail!("{s} holds secrets; Rinne does not hand it to a bot.");
+        }
+    }
+    Ok(s)
+}
+
+/// Copy a picked file into the bot's attachments/ under a plain, unused name. Returns the new path.
+pub fn attach(home: &Path, slug: &str, src: &Path) -> Result<PathBuf> {
+    read(home, slug)?;
+    let src = src.canonicalize()?;
+    let m = fs::metadata(&src)?;
+    if !m.is_file() {
+        bail!("{} is not a file. Attach files one by one.", src.display());
+    }
+    if m.len() > 100 * 1024 * 1024 {
+        bail!("{} is over 100 MB.", src.display());
+    }
+    let d = dir(home, slug).join("attachments");
+    fs::create_dir_all(&d)?;
+    let raw = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name: String = raw.chars().map(|c| if c.is_alphanumeric() || "._- ".contains(c) { c } else { '-' }).collect::<String>().trim_start_matches('.').to_owned();
+    let name = if name.trim().is_empty() { "file".to_owned() } else { name };
+    let (stem, ext) = match name.rsplit_once('.') { Some((s, x)) => (s.to_owned(), format!(".{x}")), None => (name.clone(), String::new()) };
+    for i in 1.. {
+        let p = d.join(if i == 1 { name.clone() } else { format!("{stem}-{i}{ext}") });
+        // create_new: never writes over an earlier attachment, nor through a planted symlink.
+        match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut out) => {
+                std::io::copy(&mut fs::File::open(&src)?, &mut out)?;
+                return Ok(p);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    unreachable!()
+}
+
+/// A file in the bot's attachments/ by its plain name.
+pub fn attachment(home: &Path, slug: &str, name: &str) -> Result<PathBuf> {
+    valid_slug(slug)?;
+    let d = dir(home, slug).join("attachments").canonicalize()?;
+    let p = d.join(name);
+    if name.is_empty() || name.contains('/') || name.starts_with('.') || p.canonicalize()?.parent() != Some(d.as_path()) {
+        bail!("{name} is not one of this bot's attachments.");
+    }
+    Ok(p)
+}
+
+pub fn uuid() -> String {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).expect("OS random source");
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
+pub fn valid_uuid(s: &str) -> bool {
+    s.len() == 36 && s.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+// ---- skills ----
+
+/// Installed Claude Code skills as (name, where): yours, the repo's, and those of installed plugins.
+pub fn skills(user_home: &Path, repo: &Path) -> Vec<(String, String)> {
+    let in_dir = |d: PathBuf| -> Vec<String> {
+        fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().join("SKILL.md").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    };
+    let mut out: Vec<(String, String)> = vec![];
+    out.extend(in_dir(user_home.join(".claude/skills")).into_iter().map(|n| (n, "Yours".to_string())));
+    out.extend(in_dir(repo.join(".claude/skills")).into_iter().map(|n| (n, "This repo".to_string())));
+    let plugins: serde_json::Value = fs::read(user_home.join(".claude/plugins/installed_plugins.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for (key, installs) in plugins["plugins"].as_object().into_iter().flatten() {
+        let plugin = key.split('@').next().unwrap_or(key);
+        for p in installs.as_array().into_iter().flatten().filter_map(|i| i["installPath"].as_str()) {
+            out.extend(in_dir(Path::new(p).join("skills")).into_iter().map(|n| (format!("{plugin}:{n}"), format!("Plugin {plugin}"))));
+        }
+    }
+    out.retain(|(n, _)| valid_skill(n));
+    out.sort();
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+pub fn valid_skill(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 100 && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_:.".contains(c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,8 +457,8 @@ mod tests {
     #[test]
     fn bot_md_roundtrips_and_memory_is_kept() {
         let t = tempfile::tempdir().unwrap();
-        let b = Bot { slug: String::new(), name: "Triage bot".into(), role: "Sorts new issues".into(), colour: "gold".into(), repo: "/r/lantern".into(), model: "sonnet".into(), tools: vec!["shell".into()], job: "When I ask, read new issues.
-Suggest labels.".into(), effort: "high".into(), pinned: true };
+        let b = Bot { name: "Triage bot".into(), role: "Sorts new issues".into(), colour: "gold".into(), repo: "/r/lantern".into(), model: "sonnet".into(), tools: vec!["shell".into()], job: "When I ask, read new issues.
+Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() };
         let slug = save(t.path(), &b, Some("Labels: bug, docs
 "), true).unwrap();
         assert_eq!(slug, "triage-bot");
@@ -122,10 +480,125 @@ Suggest labels.".into(), effort: "high".into(), pinned: true };
     }
 
     #[test]
-    fn missing_fields_are_named() {
+    fn a_bot_file_from_an_older_rinne_loads_and_is_written_back_the_same() {
         let t = tempfile::tempdir().unwrap();
-        let b = Bot { slug: String::new(), name: "".into(), role: "".into(), colour: "".into(), repo: "".into(), model: "sonnet".into(), tools: vec![], job: "".into(), effort: String::new(), pinned: false };
-        let e = save(t.path(), &b, None, true).unwrap_err().to_string();
+        let d = dir(t.path(), "triage-bot");
+        fs::create_dir_all(&d).unwrap();
+        let old = "---\nname: Triage bot\nrole: Sorts new issues\ncolour: gold\nrepo: /r/lantern\nmodel: sonnet\neffort: high\npinned: false\ntools: shell, web\n---\nRead new issues.\n";
+        fs::write(d.join("bot.md"), old).unwrap();
+        fs::write(d.join("memory.md"), "x\n").unwrap();
+        let b = read(t.path(), "triage-bot").unwrap();
+        assert_eq!((b.tools.len(), b.mode.as_str(), b.when_busy.as_str(), b.plan_first), (2, "", "", false));
+        save(t.path(), &b, None, false).unwrap();
+        assert_eq!(fs::read_to_string(d.join("bot.md")).unwrap(), old);
+    }
+
+    #[test]
+    fn new_settings_roundtrip() {
+        let t = tempfile::tempdir().unwrap();
+        let b = Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), face: "3".into(), backup_model: "haiku".into(), mode: "plan".into(), add_dirs: vec!["/x/a, b".into()], deny_dirs: vec!["/y".into()], skills_off: vec!["p:q".into()], when_busy: "interrupt".into(), plan_first: true, notify: "needs".into(), ..Bot::default() };
+        let slug = save(t.path(), &b, None, true).unwrap();
+        let r = read(t.path(), &slug).unwrap();
+        assert_eq!((r.face, r.backup_model, r.mode, r.add_dirs, r.deny_dirs), ("3".into(), "haiku".into(), "plan".into(), vec!["/x/a, b".to_string()], vec!["/y".to_string()]));
+        assert_eq!((r.skills_off, r.when_busy, r.plan_first, r.notify), (vec!["p:q".to_string()], "interrupt".into(), true, "needs".into()));
+    }
+
+    #[test]
+    fn missing_fields_are_named_and_slugs_stay_inside_bots() {
+        let t = tempfile::tempdir().unwrap();
+        let e = save(t.path(), &Bot { model: "sonnet".into(), ..Bot::default() }, None, true).unwrap_err().to_string();
         assert!(e.contains("Name") && e.contains("What should it do") && e.contains("Repo"), "{e}");
+        for bad in ["", "..", "../x", "a/b", ".x"] {
+            assert!(read(t.path(), bad).is_err(), "{bad}");
+        }
+        let b = Bot { slug: "../evil".into(), name: "A".into(), repo: "/r".into(), job: "j".into(), ..Bot::default() };
+        assert!(save(t.path(), &b, None, false).is_err());
+    }
+
+    #[test]
+    fn duplicate_keeps_brief_and_memory_under_a_new_name() {
+        let t = tempfile::tempdir().unwrap();
+        let b = Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), pinned: true, ..Bot::default() };
+        save(t.path(), &b, Some("- m\n"), true).unwrap();
+        assert_eq!(duplicate(t.path(), "a").unwrap(), "a-copy");
+        assert_eq!(duplicate(t.path(), "a").unwrap(), "a-copy-b");
+        let c = read(t.path(), "a-copy").unwrap();
+        assert_eq!((c.name.as_str(), c.job.as_str(), c.pinned), ("A copy", "j", false));
+        assert_eq!(fs::read_to_string(dir(t.path(), "a-copy").join("memory.md")).unwrap(), "- m\n");
+    }
+
+    #[test]
+    fn folders_create_rename_remove() {
+        let mut r = Roster::default();
+        r.folder("", "Work").unwrap();
+        assert!(r.folder("", "Work").is_err() && r.folder("", " ").is_err());
+        r.bots.insert("a".into(), Entry { folder: "Work".into(), ..Entry::default() });
+        r.folder("Work", "Docs").unwrap();
+        assert_eq!((r.folders.clone(), r.bots["a"].folder.as_str()), (vec!["Docs".to_string()], "Docs"));
+        r.folder("Docs", "").unwrap();
+        assert_eq!((r.folders.len(), r.bots["a"].folder.as_str()), (0, ""));
+        let t = tempfile::tempdir().unwrap();
+        r.bots.get_mut("a").unwrap().unread = true;
+        r.save(t.path()).unwrap();
+        assert!(Roster::load(t.path()).bots["a"].unread, "unread marks survive a restart");
+    }
+
+    #[test]
+    fn memories_split_edit_and_refuse_a_stale_edit() {
+        let t = "# Notes\n\n- one\n  more\nplain line\n- two\n";
+        assert_eq!(memories(t), ["- one\n  more", "plain line", "- two"]);
+        assert_eq!(memory_set(t, Some("- one\n  more"), Some("uno")).unwrap(), "# Notes\n\n- uno\nplain line\n- two\n");
+        assert_eq!(memory_set(t, Some("- two"), None).unwrap(), "# Notes\n\n- one\n  more\nplain line\n");
+        assert_eq!(memory_set("x", None, Some("y")).unwrap(), "x\n- y\n");
+        assert_eq!(memory_set("- a\n", Some("- a"), None).unwrap(), "");
+        assert!(memory_set(t, Some("- gone"), Some("z")).is_err());
+        assert!(memory_set(t, None, Some("  ")).is_err());
+    }
+
+    #[test]
+    fn session_names_fit_hc() {
+        assert_eq!(session_base("lantern", "triage-bot"), "bot-triage-bot");
+        for ws in ["w", "lantern", "a-rather-long-repo"] {
+            for slug in ["x", "a-bot-with-quite-a-long-name-to-fit-in-a", "a-bot-with-quite-a-long-name-to-fit-in-b"] {
+                let n = format!("{ws}--{}-99", session_base(ws, slug));
+                assert!(n.len() <= 32, "{n}");
+            }
+        }
+        assert_ne!(session_base("lantern", "a-bot-with-quite-a-long-name-to-fit-in-a"), session_base("lantern", "a-bot-with-quite-a-long-name-to-fit-in-b"));
+    }
+
+    #[test]
+    fn folders_for_rules_are_checked() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        for d in ["home/.ssh", "home/work", "odd(name)"] { fs::create_dir_all(t.path().join(d)).unwrap(); }
+        std::os::unix::fs::symlink(home.join(".ssh"), home.join("link")).unwrap();
+        assert!(check_dir(&home.join("work").to_string_lossy(), &home).is_ok());
+        for bad in ["home", "home/.ssh", "home/link", "odd(name)", "none"] {
+            assert!(check_dir(&t.path().join(bad).to_string_lossy(), &home).is_err(), "{bad}");
+        }
+        assert!(check_dir("/", &home).is_err());
+    }
+
+    #[test]
+    fn attachments_are_copied_and_stay_inside_their_folder() {
+        let t = tempfile::tempdir().unwrap();
+        save(t.path(), &Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), ..Bot::default() }, None, true).unwrap();
+        let src = t.path().join("my: file.txt");
+        fs::write(&src, "hi").unwrap();
+        let a = attach(t.path(), "a", &src).unwrap();
+        let b = attach(t.path(), "a", &src).unwrap();
+        assert_eq!((a.file_name().unwrap().to_str(), b.file_name().unwrap().to_str()), (Some("my- file.txt"), Some("my- file-2.txt")));
+        assert!(attach(t.path(), "a", t.path()).is_err(), "folders are refused");
+        assert!(attachment(t.path(), "a", "my- file.txt").is_ok());
+        std::os::unix::fs::symlink(&src, a.with_file_name("out")).unwrap();
+        for bad in ["", "..", "../bot.md", ".x", "out", "none"] { assert!(attachment(t.path(), "a", bad).is_err(), "{bad}"); }
+    }
+
+    #[test]
+    fn uuids_and_skill_names() {
+        assert!(valid_uuid(&uuid()) && uuid() != uuid());
+        assert!(!valid_uuid("../../../../etc/passwd-aaaaaaaaaaaaaaa"));
+        assert!(valid_skill("plug:my-skill") && !valid_skill("a b") && !valid_skill("x),Bash("));
     }
 }
