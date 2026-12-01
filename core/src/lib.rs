@@ -8,3 +8,4 @@ pub mod bots;
 pub mod draft;
 pub mod schedule;
 pub mod insight;
+pub mod project;

@@ -21,7 +21,7 @@ fn main() {
         }
     };
     match std::env::args().nth(1).as_deref() {
-        Some("brief") => print!("{}{}", ws.brief(&me).unwrap_or_default(), workflows_note(&home)),
+        Some("brief") => print!("{}{}{}", ws.brief(&me).unwrap_or_default(), rinne_core::project::brief(&ws, &me), workflows_note(&home)),
         Some("news") => news(&ws, &me),
         _ => mcp(&ws, &me),
     }

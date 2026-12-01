@@ -223,7 +223,7 @@ fn bot_of<'a>(bots: &'a [bots::Bot], session: &str) -> Option<&'a bots::Bot> {
         .or_else(|| bots.iter().find(|b| session.strip_prefix(&format!("{}-", base(b))).is_some_and(|n| n.parse::<u32>().is_ok())))
 }
 
-fn modified_ms(m: &fs::Metadata) -> i64 {
+pub(crate) fn modified_ms(m: &fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -638,7 +638,7 @@ pub fn library(home: &Path, user_home: &Path) -> Result<Vec<LibFile>> {
 }
 
 /// Plain files below `root`, links not followed.
-fn walk(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn walk(root: &Path) -> Vec<PathBuf> {
     let (mut out, mut todo) = (vec![], vec![(root.to_path_buf(), 8)]);
     while let Some((d, depth)) = todo.pop() {
         for e in fs::read_dir(d).into_iter().flatten().flatten() {
@@ -762,7 +762,7 @@ fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
     write_atomic(p, bytes, 0o600)
 }
 
-fn write_atomic(p: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+pub(crate) fn write_atomic(p: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let name = p.file_name().context("not a file")?.to_string_lossy().into_owned();
