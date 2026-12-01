@@ -51,9 +51,10 @@ export function Palette({ cmds, find, onClose }: { cmds: Cmd[]; find?: (q: strin
 
 const KEYS: [string, string][] = [
   ["⌘K", "Open the command palette"],
-  ["⌘1 – ⌘7", "Home, Inbox, Bots, Sessions, Harness, Connections, Schedules"],
+  ["⌘1 – ⌘9", "Home, Inbox, Bots, Sessions, Harness, Schedules, Library, Usage, Search"],
   ["⌘/", "Show these shortcuts"],
   ["⌘N", "New session"],
+  ["⌘\\", "Show or hide the sessions list"],
   ["⌘,", "Settings (Connections)"],
   ["⌘↵", "Submit: start a task on Home, create a bot, approve in Inbox"],
   ["↵ / ⇧↵", "In a bot chat: send / new line"],

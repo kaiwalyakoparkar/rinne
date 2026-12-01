@@ -5,11 +5,12 @@ import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
 import { SaveWorkflow } from "./SaveWorkflow";
+import { ScheduleDialog, ScheduleMark } from "./Schedule";
 import { pick } from "../pick";
 import { agentStatus, byStatus, RANK, since, Status, STATUS, StatusChip } from "../status";
 import { api, failed, WorkflowInfo } from "../api";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -118,6 +119,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   const [qSess, setQSess] = useState("");
   const [doneOpen, setDoneOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const width = useWidth();
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const setLayout = (p: Partial<Layout>) => setLayoutState((l) => ({ ...l, ...p }));
@@ -280,6 +282,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
             {k === "needs" && <span style={{ color: "var(--warn)", fontWeight: 600 }}>Needs you</span>}
             {s.track && <span className="sx-tag sx-trunc" title={`Track ${s.track}`}>{s.track}</span>}
             <span className="sx-agent" title="Claude Code" aria-label="Claude Code">✳</span>
+            <ScheduleMark on={s.scheduled} />
             <span title={s.last_ms ? "Since its last activity" : "Since it started"}>{since(lastMs(s))}</span>
             {s.task && <span className="sx-name sx-trunc">{s.name}</span>}
           </span>
@@ -367,12 +370,14 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
                 {menu && <>
                   <div style={{ position: "fixed", inset: 0, zIndex: 5 }} onMouseDown={() => setMenu(false)} />
                   <div className="card sx-menu" role="menu">
+                    <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={`Start sessions in ${ws.slug} at set times`} onClick={() => { setMenu(false); setScheduling(true); }}>Schedules</button>
                     <button role="menuitem" className="btn btn--ghost btn--sm" title={`Remove ${ws.slug} from Rinne. Your repo is not touched.`} onClick={() => { setMenu(false); setRemoving(true); }}>Remove project</button>
                   </div>
                 </>}
               </span>
             </div>
           </header>
+          {scheduling && <ScheduleDialog target={{ kind: "project", slug: ws.slug, track: "" }} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); setNote("Schedule saved. See and change it on the Schedules page."); }} onError={onError} />}
           {(removing || note || (view === "sessions" && Object.keys(ws.overlaps).length > 0)) && (
             <div className="sx-notes">
               {removing && (

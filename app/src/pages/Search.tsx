@@ -13,16 +13,13 @@ export function hitRoute(h: Hit): Route {
     case "workflow": return { page: "workflow", name: h.title };
     case "file": return { page: "library", tab: "files", path: h.path };
     case "plan": return { page: "library", tab: "plans", path: h.path };
-    case "schedule": return SCHEDULES;
+    case "schedule": return { page: "schedules" };
     default:
       if (h.path) return { page: "search", talk: h.path, entry: h.entry ?? undefined };
       // A discarded session is not on the Sessions page: look for its conversation instead.
       return h.discarded ? { page: "search", q: h.title } : { page: "sessions", session: h.terminal || undefined };
   }
 }
-/** The Schedules page, once it is there (the lead points this at its route). */
-const SCHEDULES: Route = { page: "home" };
-
 const KIND: Record<Hit["kind"], [string, string]> = {
   project: ["Project", "Projects"], session: ["Session", "Sessions"], bot: ["Bot", "Bots"], message: ["Conversation", "Conversations"],
   file: ["File", "Files"], plan: ["Plan or agent file", "Plans and agent files"], schedule: ["Schedule", "Schedules"], workflow: ["Workflow", "Workflows"],

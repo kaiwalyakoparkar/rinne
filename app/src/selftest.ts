@@ -34,6 +34,10 @@ async function click(label: string | RegExp, ms = 20000) {
   b.click();
   await sleep(300);
 }
+/** The sessions list can be hidden (⌘\\): show it before a step that uses it. */
+async function showSessionsList() {
+  if (button("Show sessions list")) await click("Show sessions list");
+}
 function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
@@ -161,6 +165,7 @@ export async function selftest() {
     await fill("/path/to/repo", repo);
     await click("Add");
     await waitFor("project", () => text().includes("selftest-repo"));
+    await showSessionsList();
   });
   await step("sessions: real Claude Code session in its own copy shows in the app's terminal", async () => {
     await click(/New session/);
@@ -218,6 +223,7 @@ export async function selftest() {
     await invoke<string>("selftest_flood_session");
     await click("Overview");
     await click("Back to sessions");
+    await showSessionsList();
     await click(/^flood output/, 30000); // its row in the sessions list (title = its task)
     await waitFor("flood output", () => terminalText().includes("RINNE-FLOOD"), 30000);
     let last = performance.now(), worst = 0;
@@ -305,7 +311,7 @@ export async function selftest() {
       ["Inbox", () => click(/^Inbox/)],
       ["Bots", () => click("Bots"), "bots"],
       ["Sessions Overview", async () => { await click("Sessions"); await click("Overview"); }],
-      ["Sessions window", () => click("Back to sessions"), "sessions"],
+      ["Sessions window", async () => { await click("Back to sessions"); await showSessionsList(); }, "sessions"],
       ["Files", () => click("Files")],
       ["Git", () => click("Git"), "git"],
       ["Harness", () => click("Harness")],

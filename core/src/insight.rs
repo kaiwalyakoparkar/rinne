@@ -927,16 +927,9 @@ pub fn search(home: &Path, user_home: &Path, q: &str, titles_only: bool, files: 
     out
 }
 
-/// (name, prompt) of every schedule: schedules.json, or one JSON file each in schedules/.
+/// (name, prompt) of every schedule; never its webhook token. An unreadable file only means no schedule hits.
 fn schedules(home: &Path) -> Vec<(String, String)> {
-    let mut files = vec![home.join("schedules.json"), home.join("schedules/schedules.json")];
-    files.extend(fs::read_dir(home.join("schedules")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")));
-    files.sort();
-    files.dedup();
-    let one = |v: &Value| Some((v["name"].as_str()?.to_owned(), v["prompt"].as_str().unwrap_or("").to_owned()));
-    files.iter().filter_map(|p| serde_json::from_slice::<Value>(&fs::read(p).ok()?).ok())
-        .flat_map(|v| match v.as_array().or(v["schedules"].as_array()) { Some(a) => a.iter().filter_map(one).collect(), None => one(&v).into_iter().collect::<Vec<_>>() })
-        .collect()
+    crate::schedule::Store::new(home).load().unwrap_or_default().into_iter().map(|r| (r.s.name, r.s.prompt)).collect()
 }
 
 #[cfg(test)]
@@ -1164,7 +1157,9 @@ not json
         let f = fix();
         let s = f.place("upload-bug");
         fs::write(s.talks.join("a.jsonl"), T).unwrap();
-        fs::write(f.home.join("schedules.json"), r#"[{"name":"Morning upload check","prompt":"look"}]"#).unwrap();
+        let sched: crate::schedule::Record = serde_json::from_str(r#"{"id":"s1","name":"Morning upload check","prompt":"look","target":{"kind":"project","slug":"lantern","track":""},"when":{"kind":"daily","time":540},"on":true,"missed":"skip","clock":{"cursor":0},"token":"deadbeef"}"#).unwrap();
+        crate::schedule::Store::new(&f.home).save(&[sched]).unwrap();
+        assert!(search(&f.home, &f.user, "deadbeef", false, &[], &|| true).is_empty(), "a webhook token is never searchable");
         let ws = Workspace::open(&f.home, "lantern").unwrap();
         ws.message("bot-triage", "upload-bug", "please look at the gauge").unwrap();
         ws.discard("upload-bug").unwrap();

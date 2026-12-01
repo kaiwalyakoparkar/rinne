@@ -19,8 +19,8 @@ import { Library } from "./pages/Library";
 import { Usage } from "./pages/Usage";
 import { Search, paletteFind } from "./pages/Search";
 
-/** ⌘1–⌘7, in rail order. */
-const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "connections" }, { page: "schedules" }];
+/** In rail order; the first nine are ⌘1–⌘9. */
+const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }];
 
 const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
@@ -114,7 +114,7 @@ export default function App() {
   useEffect(() => { invoke<string | null>("gate_status").then(setGateOff).catch(() => {}); }, []);
   const [reload, setReload] = useState(0);
 
-  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘7, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
+  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘9, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
   // sends "menu"; this key handler only runs in the browser preview, so nothing fires twice.
   const onMenu = useRef<(id: string) => void>(() => {});
   onMenu.current = (id: string) => {
@@ -147,8 +147,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, [route.page]);
   const cmds: Cmd[] = [
-    ...PAGES.map((r, i) => ({ group: `Page · ⌘${i + 1}`, label: TITLES[r.page], run: () => go(r) })),
-    ...(["library", "usage", "search"] as const).map((p) => ({ group: "Page", label: TITLES[p], run: () => go({ page: p }) })),
+    ...PAGES.map((r, i) => ({ group: i < 9 ? `Page · ⌘${i + 1}` : "Page", label: TITLES[r.page], run: () => go(r) })),
     { group: "Page", label: "Plans and agent files", run: () => go({ page: "library", tab: "plans" }) },
     { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },

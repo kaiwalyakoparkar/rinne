@@ -39,8 +39,8 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .fullscreen()
         .build()?;
     let mut go = SubmenuBuilder::new(app, "Go");
-    for (i, page) in ["Home", "Inbox", "Bots", "Sessions", "Harness", "Connections", "Schedules"].iter().enumerate() {
-        go = go.item(&it(&format!("go-{}", i + 1), page, &format!("CmdOrCtrl+{}", i + 1))?);
+    for (i, page) in ["Home", "Inbox", "Bots", "Sessions", "Harness", "Schedules", "Library", "Usage", "Search", "Connections"].iter().enumerate() {
+        go = go.item(&it(&format!("go-{}", i + 1), page, &if i < 9 { format!("CmdOrCtrl+{}", i + 1) } else { String::new() })?);
     }
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?;
     let help = SubmenuBuilder::new(app, "Help")

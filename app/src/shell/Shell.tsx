@@ -68,11 +68,11 @@ export function Rail(p: {
     ["bots", "Bots", icons.bots, { page: "bots" }],
     ["sessions", "Sessions", icons.sessions, { page: "sessions" }],
     ["harness", "Harness", icons.harness, { page: "harness" }],
-    ["connections", "Connections", icons.connections, { page: "connections" }],
     ["schedules", "Schedules", icons.clock, { page: "schedules" }],
     ["library", "Library", icons.library, { page: "library" }],
     ["usage", "Usage", icons.usage, { page: "usage" }],
     ["search", "Search", icons.search, { page: "search" }],
+    ["connections", "Connections", icons.connections, { page: "connections" }],
   ];
   const item = (on: boolean): React.CSSProperties => ({
     display: "flex", alignItems: "center", gap: 12, minHeight: 32, padding: "0 12px", borderRadius: 10, border: 0, width: "100%", textAlign: "left", cursor: "pointer",
@@ -106,7 +106,7 @@ export function Rail(p: {
         {nav.map(([key, label, icon, route], i) => {
           const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
           return (
-            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={i < 6 ? `${label} · ⌘${i + 1}` : label} onClick={() => go(route)}>
+            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={i < 9 ? `${label} · ⌘${i + 1}` : label} onClick={() => go(route)}>
               {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
               {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
             </button>
