@@ -4,6 +4,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import * as P from "./pages/Project";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -124,10 +125,58 @@ if (location.search.includes("trust")) {
   handlers.session_trust = ({ id }) => { if (id === sessions[0].terminal) sessions[0].activity = "working"; else handlers.bot_list = () => bots.map((b) => ({ ...b, state: "live", activity: "working" })); return null; };
 }
 handlers.terminal_states = () => [...sessions, ...(handlers.bot_list({}) as typeof sessions)].filter((s) => s.terminal && s.state).map((s) => [s.terminal, s.state, s.activity]);
+// ?project: the project tabs on their own, until the Sessions page mounts them.
+const pInfo = {
+  state: { label: "Lantern", snooze_until: 0, done: false, tracks: [{ name: "src/upload/", folder: "src/upload" }, { name: "Docs", folder: "" }], folders: ["/Users/you/code/harbor"], links: { "upload-bug": "Phase 1: Read the code" }, tasks_ok: {} },
+  notes: { have: ["brief.md", "plan.md", "tracker.md", "todos.md"], dir: "/Users/you/Rinne/workspaces/lantern/project", added: ["spec.pdf", "labels.csv"], todos: [{ line: 2, text: "Ask about the 2 GB limit", done: false }, { line: 3, text: "Rename the cache folder", done: true }],
+    phases: [{ line: 2, title: "Phase 1: Read the code", items: [{ line: 3, text: "Find where uploads fail", done: true }, { line: 4, text: "List the callers", done: false }] }, { line: 6, title: "Phase 2: Add the retry", items: [{ line: 7, text: "Retry three times", done: false }] }] },
+};
+const pFiles: Record<string, string> = {
+  "README.md": PLAN, "src/upload/chunk.ts": "// Sends a file in chunks.\nexport const retries = 3;\n\nexport async function send(name: string) {\n  for (let i = 0; i < retries; i++) {\n    if (await put(`/up/${name}`)) return true; /* done */\n  }\n  return false;\n}\n" + Array.from({ length: 400 }, (_, i) => `const line${i} = "${"x".repeat(i % 90)}";`).join("\n") + "\n",
+  "page.html": "<h1 style='color:teal'>Hello</h1><script>document.body.innerHTML='SCRIPT RAN'</script><img src='https://example.com/x.png'><p>A page</p>", "data.json": '{"name": "lantern", "sizes": [1, 2, {"deep": true}], "none": null}', "broken.json": '{\n  "a": 1,\n  "b": [1, 2,],\n}\n', "shot.png": "", "brief.md": "# Brief\n\nWe build lanterns.\n", "plan.md": PLAN, "tracker.md": "# Tracker\n", "todos.md": "# Todos\n",
+};
+let pTask: any = { state: null, exit_code: null }, pOk = "", pStamp = 1;
+Object.assign(handlers, {
+  project_read: () => pInfo, project_marks: () => ({ lantern: pInfo.state }),
+  project_label: ({ label }: any) => { pInfo.state.label = label; return null; }, project_snooze: ({ until }: any) => { pInfo.state.snooze_until = until; return null; }, project_done: ({ done }: any) => { pInfo.state.done = done; return null; },
+  project_track: ({ from, to, folder }: any) => { pInfo.state.tracks = [...pInfo.state.tracks.filter((t) => t.name !== from), ...(to ? [{ name: to, folder }] : [])]; return null; },
+  project_unattach: () => { pInfo.state.folders = []; return null; }, project_link: () => null,
+  project_list_change: ({ file, op, line, value }: any) => { const all = file === "todos.md" ? [pInfo.notes.todos] : pInfo.notes.phases.map((p) => p.items); for (const l of all) { const i = l.findIndex((x) => x.line === line); if (op === "tick" && i >= 0) l[i] = { ...l[i], done: !l[i].done }; if (op === "edit" && i >= 0) l[i] = { ...l[i], text: value }; if (op === "remove" && i >= 0) l.splice(i, 1); } if (op === "add") (file === "todos.md" ? pInfo.notes.todos : pInfo.notes.phases.find((p) => p.line === line)!.items).push({ line: Math.random(), text: value, done: false }); return null; },
+  project_recent: () => [{ root: "session:upload-bug", rel: "src/upload/chunk.ts", at_ms: now - 6e5 }, { root: "repo", rel: "README.md", at_ms: now - 36e5 }],
+  project_tree: ({ rel }: any) => { const seen = new Map<string, any>(); for (const f of Object.keys(pFiles)) { if (rel && !f.startsWith(rel + "/")) continue; const rest = rel ? f.slice(rel.length + 1) : f, n = rest.split("/")[0]; seen.set(n, { name: n, rel: rel ? `${rel}/${n}` : n, dir: rest.includes("/") }); } return [...seen.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)); },
+  project_find: ({ q }: any) => Object.keys(pFiles).filter((f) => f.includes(q)),
+  project_open: ({ rel }: any) => { if (rel.endsWith(".png")) return { ...(handlers.library_preview({ path: rel }) as object), at_ms: 1, size: 68, editable: false }; if (!(rel in pFiles)) throw `${rel} is not there any more.`; return { kind: "text", mime: "text/plain", data: pFiles[rel], note: "", at_ms: pStamp, size: pFiles[rel].length, editable: true }; },
+  project_stat: ({ rel }: any) => (rel.endsWith(".png") ? 1 : pStamp),
+  project_save: ({ rel, base, text, force }: any) => { if (base != null && pFiles[rel] !== base && !force) throw "The file changed on disk since you opened it."; pFiles[rel] = text; pStamp++; return null; },
+  project_note_save: ({ file, text }: any) => { pFiles[file] = text; pStamp++; if (!pInfo.notes.have.includes(file)) pInfo.notes.have.push(file); return null; },
+  project_rename: ({ from, to }: any) => { pFiles[to] = pFiles[from]; delete pFiles[from]; return null; }, project_trash: ({ rel }: any) => { delete pFiles[rel]; return null; }, project_new_folder: () => null, project_finder: () => null, project_remove: () => null,
+  project_diff: () => ({ against: "where it branched from main", patch: "@@ -1,4 +1,5 @@\n // Sends a file in chunks.\n-export const retries = 1;\n+export const retries = 3;\n+export const wait = 200;\n \n export async function send(name: string) {\n" }),
+  project_locate: ({ text }: any) => ({ slug: "lantern", at: "repo", rel: text }),
+  project_git: () => [{ root: "repo", name: "lantern", path: "/Users/you/code/lantern", branch: "main", changes: [[" M", "README.md"], ["??", "page.html"]], branches: [{ name: "main", current: true, at_ms: now - 36e5 }, { name: "rinne/upload-bug", current: false, at_ms: now - 72e5 }], commits: Array.from({ length: 8 }, (_, i) => ({ hash: `a1b2c${i}`, subject: `Commit number ${i}: change the uploader so it waits before it tries again`, author: "You", at_ms: now - i * 86400e3 })) }, { root: "folder:0", name: "harbor", path: "/Users/you/code/harbor", branch: "dev", changes: [[" M", "web/login.tsx"]], branches: [], commits: [] }],
+  task_list: () => [{ label: "test", line: "npm 'run' 'test'", cwd: "/Users/you/code/lantern", env: {}, problem: "", terminal: "task-test-1", ...pTask }, { label: "deploy", line: "echo ${input:x}", cwd: "", env: {}, problem: "It uses ${input:x}, which only VS Code can fill in.", terminal: "task-deploy-1", state: null, exit_code: null }],
+  task_run: ({ accepted }: any) => { const text = "npm 'run' 'test'\n\nin /Users/you/code/lantern"; if (pOk !== text && accepted !== text) return text; pOk = text; pTask = { state: "finished", exit_code: 1 }; return null; },
+  task_stop: () => null, task_output: () => "> lantern@1.0.0 test\n\n1 failing\n",
+});
+function ProjectPreview() {
+  const [tab, setTab] = React.useState("Overview");
+  const [show, setShow] = React.useState<{ at: string; rel: string } | undefined>();
+  const [msg, setMsg] = React.useState("");
+  const [theme, setTheme] = React.useState("light");
+  const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: {}, escalations: [] } as any;
+  const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), onNewSession: (o?: object) => setMsg(`new session ${JSON.stringify(o ?? {})}`) };
+  const openFile = (at: string, rel: string) => { setShow({ at, rel }); setTab("Files"); };
+  React.useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  return <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr", gridTemplateRows: "44px 1fr" }}>
+    <div className="row" style={{ padding: "0 12px" }}><div className="seg" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
+    <div style={{ display: "flex", minHeight: 0, minWidth: 0 }}><div className="content" style={{ flex: 1 }}>
+      {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} /> : <P.ProjectSettings {...p} />}
+    </div><P.FilePanel onError={setMsg} /></div>
+  </div>;
+}
 mockIPC((cmd, args) => {
   if (cmd.startsWith("plugin:event|")) return 0;
   const h = handlers[cmd];
   if (!h) { console.log("[preview] no mock for", cmd, args); return null; }
   return h(args);
 });
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode><App /></React.StrictMode>);
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : <App />}</React.StrictMode>);

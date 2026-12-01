@@ -1,0 +1,61 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { Preview } from "../../api";
+import type { WsInfo } from "../Sessions";
+
+export type Track = { name: string; folder: string };
+export type ProjState = { label: string; snooze_until: number; done: boolean; tracks: Track[]; folders: string[]; links: Record<string, string>; tasks_ok: Record<string, string> };
+export type Check = { line: number; text: string; done: boolean };
+export type Phase = { line: number; title: string; items: Check[] };
+export type Notes = { have: string[]; phases: Phase[]; todos: Check[]; added: string[]; dir: string };
+export type Info = { state: ProjState; notes: Notes };
+export type FileNode = { name: string; rel: string; dir: boolean };
+export type Opened = Preview & { at_ms: number; size: number; editable: boolean };
+export type RepoInfo = { root: string; name: string; path: string; branch: string | null; changes: [string, string][]; branches: { name: string; current: boolean; at_ms: number }[]; commits: { hash: string; subject: string; author: string; at_ms: number }[] };
+export type TaskInfo = { label: string; line: string; cwd: string; env: Record<string, string>; problem: string; terminal: string; state: string | null; exit_code: number | null };
+export type Place = { slug: string; at: string; rel: string };
+
+/** What the Sessions page gives each tab. `onNewSession` may return the new session's terminal, so a phase can be linked to it. */
+export type TabProps = { ws: WsInfo; onError: (m: string) => void; onOpenSession: (term: string) => void; onNewSession: (opts?: { track?: string; prompt?: string }) => void | Promise<string | null | void> };
+
+export const proj = {
+  read: (slug: string) => invoke<Info>("project_read", { slug }),
+  marks: () => invoke<Record<string, ProjState>>("project_marks"),
+  label: (slug: string, label: string) => invoke<void>("project_label", { slug, label }),
+  snooze: (slug: string, until: number) => invoke<void>("project_snooze", { slug, until }),
+  done: (slug: string, done: boolean) => invoke<void>("project_done", { slug, done }),
+  track: (slug: string, from: string, to: string, folder: string) => invoke<void>("project_track", { slug, from, to, folder }),
+  link: (slug: string, session: string, phase: string) => invoke<void>("project_link", { slug, session, phase }),
+  attach: (slug: string, path: string) => invoke<void>("project_attach", { slug, path }),
+  unattach: (slug: string, path: string) => invoke<void>("project_unattach", { slug, path }),
+  addFile: (slug: string, path: string) => invoke<string>("project_add_file", { slug, path }),
+  recent: (slug: string) => invoke<{ root: string; rel: string; at_ms: number }[]>("project_recent", { slug }),
+  list: (slug: string, file: "tracker.md" | "todos.md", op: "tick" | "edit" | "remove" | "add", line: number | null, expect: string, value = "") => invoke<void>("project_list_change", { slug, file, op, line, expect, value }),
+  noteSave: (slug: string, file: string, base: string | null, text: string, force: boolean) => invoke<void>("project_note_save", { slug, file, base, text, force }),
+  tree: (slug: string, at: string, rel: string) => invoke<FileNode[]>("project_tree", { slug, at, rel }),
+  find: (slug: string, at: string, q: string) => invoke<string[]>("project_find", { slug, at, q }),
+  open: (slug: string, at: string, rel: string) => invoke<Opened>("project_open", { slug, at, rel }),
+  stat: (slug: string, at: string, rel: string) => invoke<number | null>("project_stat", { slug, at, rel }),
+  save: (slug: string, at: string, rel: string, base: string | null, text: string, force: boolean) => invoke<void>("project_save", { slug, at, rel, base, text, force }),
+  newFolder: (slug: string, at: string, rel: string) => invoke<void>("project_new_folder", { slug, at, rel }),
+  rename: (slug: string, at: string, from: string, to: string) => invoke<void>("project_rename", { slug, at, from, to }),
+  trash: (slug: string, at: string, rel: string) => invoke<void>("project_trash", { slug, at, rel }),
+  diff: (slug: string, at: string, rel: string) => invoke<{ against: string; patch: string }>("project_diff", { slug, at, rel }),
+  finder: (slug: string, at: string, rel = "") => invoke<void>("project_finder", { slug, at, rel }),
+  locate: (term: string, text: string) => invoke<Place>("project_locate", { term, text }),
+  git: (slug: string, full: boolean) => invoke<RepoInfo[]>("project_git", { slug, full }),
+  tasks: (slug: string) => invoke<TaskInfo[]>("task_list", { slug }),
+  /** A string back = not started: show this exact text, then call again with it. */
+  taskRun: (slug: string, label: string, accepted: string | null) => invoke<string | null>("task_run", { slug, label, accepted }),
+  taskStop: (slug: string, label: string) => invoke<void>("task_stop", { slug, label }),
+  taskOutput: (slug: string, label: string) => invoke<string>("task_output", { slug, label }),
+  remove: (slug: string) => invoke<void>("project_remove", { slug }),
+};
+
+/** "src/a.rs" + "b.rs" = "src/b.rs" */
+export const beside = (rel: string, name: string) => (rel.includes("/") ? `${rel.slice(0, rel.lastIndexOf("/"))}/${name}` : name);
+export const base = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
+export const fileSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** A path in a terminal was clicked (SessionView): FilePanel opens it. */
+export type OpenFile = { term: string; text: string; line?: number };
+export const OPEN_FILE = "rinne-open-file";
