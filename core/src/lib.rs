@@ -6,3 +6,4 @@ pub mod workflow;
 pub mod workspace;
 pub mod bots;
 pub mod draft;
+pub mod insight;
