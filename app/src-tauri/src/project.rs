@@ -64,6 +64,12 @@ pub fn project_done(slug: String, done: bool) -> Result<(), String> {
     project::change(&ws(&slug)?, |s| { s.done = done; s.snooze_until = 0; Ok(()) }).map_err(e)
 }
 
+/// Let sessions of this project change plan, tracker, todos and memory without asking. Only ever your click.
+#[tauri::command(async)]
+pub fn project_free_notes(slug: String, on: bool) -> Result<(), String> {
+    project::change(&ws(&slug)?, |s| { s.free_notes = on; Ok(()) }).map_err(e)
+}
+
 #[tauri::command(async)]
 pub fn project_track(slug: String, from: String, to: String, folder: String) -> Result<(), String> {
     project::set_track(&ws(&slug)?, &from, &to, &folder).map_err(e)
@@ -182,7 +188,7 @@ pub fn project_trash(slug: String, at: String, rel: String) -> Result<(), String
 }
 
 /// macOS's own Trash, so Put Back works. Never deletes.
-fn to_trash(p: &Path) -> Result<(), String> {
+pub(crate) fn to_trash(p: &Path) -> Result<(), String> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let url = NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
     NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).map_err(|x| format!("macOS could not move it to the Trash: {}", x.localizedDescription()))
@@ -306,27 +312,11 @@ pub async fn task_output(slug: String, label: String, st: St<'_, AppState>) -> R
     }
 }
 
-/// Remove a project from Rinne like workspace_detach, but its notes go to the Trash instead of being deleted.
+/// Remove a project from Rinne. Its notes go to the Trash (workspace_detach does that).
 #[tauri::command]
 pub async fn project_remove(slug: String, st: St<'_, AppState>) -> Result<(), String> {
-    let w = ws(&slug)?;
-    let notes = project::notes_dir(&w);
-    if std::fs::symlink_metadata(&notes).is_err() {
-        return crate::sessions::workspace_detach(slug, st).await;
-    }
-    // Out of the way first: detach deletes the project's whole Rinne folder. Put back if it refuses.
-    let aside = home().join(format!("{slug} project notes"));
-    if std::fs::symlink_metadata(&aside).is_ok() {
-        return Err(format!("{} is in the way. Move it, then try again.", aside.display()));
-    }
-    std::fs::rename(&notes, &aside).map_err(e)?;
-    match crate::sessions::workspace_detach(slug, st).await {
-        Ok(()) => to_trash(&aside).map_err(|x| format!("The project is removed. {x} Its notes are at {}.", aside.display())),
-        Err(x) => {
-            std::fs::rename(&aside, &notes).map_err(|y| format!("{x} Its notes are at {}, and could not be put back: {y}", aside.display()))?;
-            Err(x)
-        }
-    }
+    ws(&slug)?;
+    crate::sessions::workspace_detach(slug, st).await
 }
 
 #[cfg(test)]

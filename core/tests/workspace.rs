@@ -152,10 +152,10 @@ fn removing_a_repo_from_rinne_keeps_the_repo() {
     let r = repo(t.path());
     let ws = Workspace::open_or_create(&home, &r).unwrap();
     let a = ws.new_session("one", "a").unwrap();
-    assert!(ws.detach().unwrap_err().to_string().contains("one"), "active sessions block it and are named");
+    assert!(ws.detach(|_| panic!("no notes yet")).unwrap_err().to_string().contains("one"), "active sessions block it and are named");
     fs::write(a.copy.join("a.txt"), "done\n").unwrap();
     ws.merge("one").unwrap();
-    ws.detach().unwrap();
+    ws.detach(|_| panic!("no notes yet")).unwrap();
     assert!(!ws.dir.exists(), "Rinne's records are gone");
     assert!(!a.copy.exists(), "Rinne's own copy is gone");
     assert!(r.join("a.txt").exists() && r.join(".git").exists(), "the repo is untouched");
@@ -244,4 +244,22 @@ fn fork_starts_where_the_source_is_and_leaves_the_source_alone() {
     assert_eq!((r.task.as_str(), r.track.as_str()), ("The task", "src/"));
     assert!(ws.fork_session("gone", "x").is_err());
     assert!(fs::read_dir(&a.dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".index")));
+}
+
+#[test]
+fn detach_moves_the_notes_to_the_trash_first_or_keeps_everything() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    fs::create_dir_all(ws.dir.join("project/added-files")).unwrap();
+    fs::write(ws.dir.join("project/plan.md"), "my plan").unwrap();
+    assert!(ws.detach(|_| anyhow::bail!("no Trash here")).is_err());
+    assert!(ws.detach(|_| Ok(())).is_err(), "says it moved them, but they are still there");
+    assert_eq!(fs::read_to_string(ws.dir.join("project/plan.md")).unwrap(), "my plan");
+    assert!(ws.dir.join("registry.json").exists());
+    let trash = t.path().join("Trash");
+    fs::create_dir_all(&trash).unwrap();
+    ws.detach(|p| Ok(fs::rename(p, trash.join(p.file_name().unwrap()))?)).unwrap();
+    assert!(!ws.dir.exists());
+    assert_eq!(fs::read_to_string(trash.join("lantern project notes/plan.md")).unwrap(), "my plan");
 }

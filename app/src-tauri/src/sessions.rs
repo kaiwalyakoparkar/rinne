@@ -254,7 +254,7 @@ pub fn workspace_add(repo: String) -> Result<String, String> {
 pub async fn workspace_detach(slug: String, st: State<'_, AppState>) -> Result<(), String> {
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     let names: Vec<String> = ws.registry().map_err(|e| format!("{e:#}"))?.sessions.into_iter().map(|s| s.name).collect();
-    let r = tauri::async_runtime::spawn_blocking(move || ws.detach()).await.map_err(|e| e.to_string())?;
+    let r = tauri::async_runtime::spawn_blocking(move || ws.detach(|p| crate::project::to_trash(p).map_err(anyhow::Error::msg))).await.map_err(|e| e.to_string())?;
     r.map_err(|e| format!("{e:#}"))?;
     if let Ok(hc) = st.client().await {
         for n in names {
@@ -380,6 +380,22 @@ fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
     start_args(o, &dirs::home_dir().ok_or("macOS did not say where your home folder is.")?, &home())
 }
 
+/// `checked`, plus the project's attached folders through the same check.
+fn all_args(ws: &Workspace, o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
+    with_attached(o, rinne_core::project::add_dir_args(ws), checked)
+}
+
+fn with_attached(o: &StartOpts, attached: Vec<String>, check: impl Fn(&StartOpts) -> Result<(Vec<String>, Vec<String>), String>) -> Result<(Vec<String>, Vec<String>), String> {
+    check(o)?; // the form's own values first, so a message names the right thing
+    let mut all = o.clone();
+    for d in attached.into_iter().filter(|a| a != "--add-dir") {
+        if !all.add_dirs.contains(&d) {
+            all.add_dirs.push(d);
+        }
+    }
+    check(&all).map_err(|e| format!("An attached folder of this project can't be used: {e} Remove it on the Overview tab."))
+}
+
 /// Where a session keeps what it was started with, so Resume starts it the same way.
 const OPTS_FILE: &str = "session-options.json";
 /// The same from an older Rinne: ["--model", "opus", …].
@@ -404,11 +420,12 @@ fn x<E: std::fmt::Display>(e: E) -> String {
 }
 
 /// Start (or start again) what a session runs, in its own copy. `more` comes after the checked arguments.
-async fn launch(st: &AppState, slug: &str, s: &Session, o: &StartOpts, more: &[String], prompt: Option<&str>) -> Result<String, String> {
-    let (pre, mut extra) = checked(o)?;
+async fn launch(st: &AppState, ws: &Workspace, s: &Session, o: &StartOpts, more: &[String], prompt: Option<&str>) -> Result<String, String> {
+    let (pre, mut extra) = all_args(ws, o)?;
     extra.extend_from_slice(more);
+    let slug = &ws.slug;
     let term = terminal_name(slug, &s.name);
-    let env = HashMap::from([
+    let mut env = HashMap::from([
         ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
         ("RINNE_WORKSPACE".to_string(), slug.to_string()),
         ("RINNE_SESSION".to_string(), s.name.clone()),
@@ -416,6 +433,10 @@ async fn launch(st: &AppState, slug: &str, s: &Session, o: &StartOpts, more: &[S
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.to_string()), ("session".to_string(), s.name.clone())]);
+    // Off by default: then the hook has nothing to let through and every write there is an Inbox card.
+    if let Some(d) = rinne_core::project::free_notes_dir(ws).map_err(x)? {
+        env.insert("RINNE_WRITE_ALSO".into(), d.to_string_lossy().into_owned());
+    }
     if o.kind == "shell" {
         let hc = st.client().await?;
         return match hc.run(&term, &["/bin/zsh".into(), "-il".into()], &s.copy, &labels, &HashMap::new()).await {
@@ -438,13 +459,13 @@ pub async fn session_new(slug: String, name: String, opts: StartOpts, st: State<
 pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, opts: &StartOpts) -> Result<String, String> {
     valid_name(name).map_err(x)?;
     check_terminal(slug, name).map_err(x)?;
-    checked(opts)?; // before a copy is made for nothing
-    st.client().await?;
     let ws = Workspace::open(&home(), slug).map_err(x)?;
+    all_args(&ws, opts)?; // before a copy is made for nothing
+    st.client().await?;
     let s = ws.new_session(name, task).map_err(x)?;
     ws.edit(name, |r| (r.track, r.kind) = (opts.track.trim().into(), opts.kind.clone())).map_err(x)?;
     save_opts(&s.dir, opts)?;
-    launch(st, slug, &s, opts, &[], Some(&opts.prompt)).await
+    launch(st, &ws, &s, opts, &[], Some(&opts.prompt)).await
 }
 
 /// A new session that starts from this one's files and conversation. Both go on separately.
@@ -458,13 +479,13 @@ pub async fn session_fork(slug: String, name: String, new_name: String, st: Stat
         return Err("A plain terminal has no conversation to fork.".into());
     }
     let id = transcript(&ws, &name).and_then(|p| conversation_id(&p)).ok_or("This session has no conversation yet, so there is nothing to fork. Start a new session instead.")?;
-    checked(&o)?;
+    all_args(&ws, &o)?;
     st.client().await?;
     let (w, n) = (ws.clone(), new_name.clone());
     let s = tauri::async_runtime::spawn_blocking(move || w.fork_session(&name, &n)).await.map_err(x)?.map_err(x)?;
     save_opts(&s.dir, &o)?;
     // Claude Code finds a conversation by its id in every worktree of the same repo, and each copy is one.
-    launch(&st, &slug, &s, &o, &["--resume".into(), id, "--fork-session".into()], None).await
+    launch(&st, &ws, &s, &o, &["--resume".into(), id, "--fork-session".into()], None).await
 }
 
 /// Stop the session's program. Its copy, branch and conversation stay; Resume starts it again.
@@ -612,7 +633,7 @@ pub async fn session_resume(slug: String, name: String, opts: Option<StartOpts>,
     }
     let mut o = match &opts { Some(o) => o.clone(), None => read_opts(&s.dir)? };
     o.kind = rec.kind; // a session stays what it is
-    checked(&o).map_err(|e| if opts.is_some() { e } else { format!("{e} Use Resume with options… to change it.") })?;
+    all_args(&ws, &o).map_err(|e| if opts.is_some() { e } else { format!("{e} Use Resume with options… to change it.") })?;
     if let Ok(hc) = st.client().await {
         let _ = hc.kill(&terminal_name(&slug, &name)).await;
     }
@@ -622,7 +643,7 @@ pub async fn session_resume(slug: String, name: String, opts: Option<StartOpts>,
     if rec.archived {
         ws.edit(&name, |r| r.archived = false).map_err(x)?;
     }
-    launch(&st, &slug, &s, &o, &["--continue".into()], Some(&o.prompt)).await
+    launch(&st, &ws, &s, &o, &["--continue".into()], Some(&o.prompt)).await
 }
 
 /// A message from you to a session; it reads it on its next turn.
@@ -752,6 +773,19 @@ mod tests {
         for p in ["/", "relative", "-x", "--add-dir", "/no/such; id", &at(""), &at("Rinne"), &at("Rinne/workspaces"), &at(".ssh"), &at(".ssh/keys"), &at(".claude"), &at("code/link"), &at("code/file"), &at("code/../.ssh"), &format!("{ok}\n/")] {
             assert!(dir(p).is_err(), "dir {p:?}");
         }
+    }
+
+    #[test]
+    fn attached_folders_pass_the_same_check() {
+        let t = tempfile_dir("attached");
+        for d in ["home/.ssh", "home/Rinne", "work", "more"] { std::fs::create_dir_all(t.join(d)).unwrap(); }
+        let at = |s: &str| t.join(s).canonicalize().unwrap().to_string_lossy().into_owned();
+        let o = StartOpts { add_dirs: vec![at("work")], ..Default::default() };
+        let go = |dirs: &[String]| with_attached(&o, dirs.iter().flat_map(|d| ["--add-dir".to_string(), d.clone()]).collect(), |o| start_args(o, &t.join("home"), &t.join("home/Rinne")));
+        assert_eq!(go(&[]).unwrap().1, ["--add-dir".to_string(), at("work")]);
+        assert_eq!(go(&[at("work"), at("more")]).unwrap().1, ["--add-dir".to_string(), at("work"), "--add-dir".into(), at("more")]);
+        assert!(go(&[at("home/.ssh")]).unwrap_err().contains("attached folder"));
+        assert!(go(&["--dangerously-skip-permissions".into()]).is_err());
     }
 
     #[test]

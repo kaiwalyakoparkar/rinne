@@ -376,8 +376,9 @@ impl Workspace {
     }
 
     /// Take this repo out of Rinne. The repo, its files and branches stay; only Rinne's records and the own copies of
-    /// finished sessions go. Refuses while any session is active, so no unmerged work is dropped.
-    pub fn detach(&self) -> Result<()> {
+    /// finished sessions go. Refuses while any session is active, so no unmerged work is dropped. The project's notes are
+    /// the user's own writing: they go to `trash` (macOS's Trash) first, and if that fails nothing more is removed.
+    pub fn detach(&self, trash: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
         let active: Vec<String> = self.active()?.into_iter().map(|s| s.name).collect();
         if !active.is_empty() {
             bail!("Still active here: {}. Merge or discard them first.", active.join(", "));
@@ -390,6 +391,19 @@ impl Workspace {
             }
         }
         let _ = git(&self.repo, &["worktree", "prune"]);
+        let notes = self.dir.join("project");
+        if fs::symlink_metadata(&notes).is_ok() {
+            let named = self.dir.join(format!("{} project notes", self.slug)); // what the Trash shows
+            fs::rename(&notes, &named)?;
+            if let Err(e) = trash(&named) {
+                fs::rename(&named, &notes)?;
+                return Err(e.context("The project's notes could not be moved to the Trash, so the project stays"));
+            }
+            if fs::symlink_metadata(&named).is_ok() {
+                fs::rename(&named, &notes)?;
+                bail!("The project's notes are still there, so the project stays.");
+            }
+        }
         std::fs::remove_dir_all(&self.dir)?;
         Ok(())
     }

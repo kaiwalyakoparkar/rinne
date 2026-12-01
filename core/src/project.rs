@@ -434,6 +434,9 @@ pub struct State {
     pub links: BTreeMap<String, String>,
     /// task label -> the exact command text you accepted.
     pub tasks_ok: BTreeMap<String, String>,
+    /// Sessions may change plan.md, tracker.md, todos.md and memory.md without asking. Off unless you turn it on.
+    /// rinne-hook reads it too (engine/src/bin/rinne-hook.rs), so turning it off works at once.
+    pub free_notes: bool,
 }
 
 fn state_path(ws: &Workspace) -> PathBuf {
@@ -540,6 +543,15 @@ pub fn unattach(ws: &Workspace, path: &Path) -> Result<()> {
 pub fn add_dir_args(ws: &Workspace) -> Vec<String> {
     state(ws).unwrap_or_default().folders.into_iter().filter(|f| f.canonicalize().is_ok_and(|r| r == *f))
         .flat_map(|f| ["--add-dir".to_string(), f.to_string_lossy().into_owned()]).collect()
+}
+
+/// The notes folder sessions may write in (see `State::free_notes`); None while that is off. Made when it is on, so
+/// its real path is known when a session starts.
+pub fn free_notes_dir(ws: &Workspace) -> Result<Option<PathBuf>> {
+    if !state(ws)?.free_notes {
+        return Ok(None);
+    }
+    notes(ws, true).map(Some)
 }
 
 const ADD_LIMIT: u64 = 200 * 1024 * 1024;
@@ -1121,6 +1133,21 @@ mod tests {
         assert!(track().is_empty() && state(&f.ws).unwrap().tracks.is_empty());
         fs::write(state_path(&f.ws), "{").unwrap();
         assert!(set_label(&f.ws, "x").is_err(), "never overwrites a file it could not read");
+    }
+
+    #[test]
+    fn notes_are_free_only_when_turned_on_and_real() {
+        let f = fix();
+        assert!(!state(&f.ws).unwrap().free_notes && free_notes_dir(&f.ws).unwrap().is_none());
+        assert!(fs::symlink_metadata(notes_dir(&f.ws)).is_err(), "off makes nothing");
+        change(&f.ws, |s| { s.free_notes = true; Ok(()) }).unwrap();
+        assert_eq!(free_notes_dir(&f.ws).unwrap().unwrap(), f.ws.dir.canonicalize().unwrap().join("project"));
+        change(&f.ws, |s| { s.free_notes = false; Ok(()) }).unwrap();
+        assert!(free_notes_dir(&f.ws).unwrap().is_none());
+        change(&f.ws, |s| { s.free_notes = true; Ok(()) }).unwrap();
+        fs::remove_dir(notes_dir(&f.ws)).unwrap();
+        symlink(&f.base, notes_dir(&f.ws)).unwrap();
+        assert!(free_notes_dir(&f.ws).is_err(), "a link is never opened up");
     }
 
     #[test]
