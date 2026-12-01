@@ -9,6 +9,7 @@ use tauri::{Manager, State};
 
 mod bots;
 mod gate;
+mod insight;
 mod loops;
 mod native;
 mod selftest;
@@ -381,7 +382,18 @@ pub fn run() {
             sessions::terminal_states,
             native::app_notify,
             native::notify_permission,
-            native::notify_settings
+            native::notify_settings,
+            insight::usage_read,
+            insight::library_list,
+            insight::library_mark,
+            insight::library_folder,
+            insight::library_open,
+            insight::library_preview,
+            insight::docs_list,
+            insight::doc_read,
+            insight::doc_save,
+            insight::search_all,
+            insight::transcript_read
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

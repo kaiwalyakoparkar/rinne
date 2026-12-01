@@ -850,7 +850,9 @@ pub fn search(home: &Path, user_home: &Path, q: &str, titles_only: bool, files: 
     let hit = |kind: &str, title: &str, sub: String| Hit { kind: kind.into(), title: title.into(), sub, ..Default::default() };
     for ws in Workspace::list(home) {
         if w.hit(&ws.slug) {
-            out.push(Hit { project: ws.slug.clone(), ..hit("project", &ws.slug, ws.repo.to_string_lossy().into_owned()) });
+            // The Sessions page opens a project through one of its sessions: its newest.
+            let terminal = ws.registry().ok().and_then(|r| r.sessions.iter().rev().find(|s| s.status != "discarded").map(|s| format!("{}--{}", ws.slug, s.name))).unwrap_or_default();
+            out.push(Hit { project: ws.slug.clone(), terminal, ..hit("project", &ws.slug, ws.repo.to_string_lossy().into_owned()) });
         }
     }
     let mut places = places(home, user_home);

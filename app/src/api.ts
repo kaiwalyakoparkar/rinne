@@ -60,3 +60,23 @@ export const failed = (what: string, e: unknown) => `Could not ${what}. ${String
 export const count = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
 /** Gate items are keyed workspace--session; people read "session · workspace". */
 export const who = (key: string) => { const i = key.indexOf("--"); return i < 0 ? key : `${key.slice(i + 2)} · ${key.slice(0, i)}`; };
+
+export type UseRow = { day: number; project: string; kind: "session" | "bot"; name: string; title: string; terminal: string; bot: string | null; status: string; model: string; input: number; output: number; cache_read: number; cache_write: number; replies: number; cost: number | null };
+export type LibFile = { path: string; name: string; rel: string; kind: "image" | "document" | "code" | "sheet" | "media" | "other"; size: number; at_ms: number; origin: "changed" | "attachment" | "scratch"; project: string; owner: string; owner_kind: string; terminal: string; bot: string | null; favourite: boolean; folder: string };
+export type Preview = { kind: "image" | "pdf" | "text" | "none"; mime: string; data: string; note: string };
+export type Doc = { path: string; name: string; group: "plan" | "project" | "memory" | "you"; owner: string; size: number; at_ms: number; editable: boolean };
+export type Hit = { kind: "project" | "session" | "bot" | "message" | "file" | "plan" | "schedule" | "workflow"; title: string; sub: string; snippet: string; at_ms: number; project: string; terminal: string; bot: string | null; path: string; entry: number | null; archived: boolean; discarded: boolean; more: number };
+export type Entry = { role: "user" | "assistant" | "thinking" | "tool" | "note"; text: string; tool: { id: string; name: string; input: unknown; result: string | null; failed: boolean } | null; time: string; at_ms: number; usage: { input: number; output: number; cache_read: number; write_5m: number; write_1h: number } | null; model: string };
+export const insight = {
+  usage: (starts: number[]) => invoke<{ rows: UseRow[]; prices_read: string }>("usage_read", { starts }),
+  library: () => invoke<{ files: LibFile[]; folders: string[] }>("library_list"),
+  mark: (path: string, favourite: boolean, folder: string) => invoke<void>("library_mark", { path, favourite, folder }),
+  folder: (from: string, to: string) => invoke<void>("library_folder", { from, to }),
+  open: (path: string, reveal: boolean) => invoke<void>("library_open", { path, reveal }),
+  preview: (path: string) => invoke<Preview>("library_preview", { path }),
+  docs: () => invoke<Doc[]>("docs_list"),
+  docRead: (path: string) => invoke<string>("doc_read", { path }),
+  docSave: (path: string, base: string, text: string) => invoke<void>("doc_save", { path, base, text }),
+  search: (q: string, titlesOnly: boolean) => invoke<Hit[]>("search_all", { q, titlesOnly }),
+  transcript: (path: string) => invoke<Entry[]>("transcript_read", { path }),
+};
