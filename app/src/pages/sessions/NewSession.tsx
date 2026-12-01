@@ -33,7 +33,7 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
     }).catch(() => {});
   }, []);
   const room = nameRoom(ws.slug);
-  const valid = !!resume || (/^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room);
+  const valid = !!resume || (/^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-"));
   const shell = (resume ? resume.kind : o.kind) === "shell";
   const pre = o.pre.trim() === "" || /^[A-Za-z0-9@%+=:,./_ -]+$/.test(o.pre);
   async function start() {
@@ -59,7 +59,7 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
       <div className="card card--pad" style={{ width: "min(460px, 100%)", maxHeight: "100%", overflow: "auto", gap: 12 }}>
         <div className="row"><h2 id="ns-h" className="sx-trunc" style={{ minWidth: 0 }}>{resume ? `Resume ${resume.name} with options` : `New session in ${ws.slug}`}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         {!resume && <label className="field">Name<input id="ns-name" className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
-          {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>{name.length > room ? `At most ${room} characters in ${ws.slug}.` : "Lowercase letters, digits and dashes."}</span>}</label>}
+          {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>{name.startsWith("bot-") ? "Names starting with bot- are kept for bots." : name.length > room ? `At most ${room} characters in ${ws.slug}.` : "Lowercase letters, digits and dashes."}</span>}</label>}
         {!resume && <label className="field">Agent<select className="input" value={o.kind} onChange={(e) => set({ kind: e.target.value })}><option value="">Claude Code</option><option value="shell">Plain terminal, no agent</option><option disabled>Codex · planned</option></select></label>}
         {shell ? <span className="small">A terminal in this session’s own copy of the repo. Nothing in it goes through Rinne’s approvals: you type every command yourself.</span> : <>
           <label className="field">{resume ? "Say something first (optional)" : "First message (optional)"}<textarea className="textarea" rows={2} value={o.prompt} onChange={(e) => set({ prompt: e.target.value })} placeholder="What should it do?" /></label>

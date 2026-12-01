@@ -52,8 +52,8 @@ pub async fn workflow_run(name: String, slug: String, values: Vec<(String, Strin
     let prompt = draft::fill(&doc, &values);
     let ws = Workspace::open(&home(), &slug).map_err(e)?;
     let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
-    let base: String = rinne_core::bots::slugify(&name).chars().take(34).collect();
-    let sname = (1..).map(|n| format!("{base}-{n}")).find(|n| !taken.contains(n)).expect("a free name");
+    let sname = rinne_core::schedule::run_name(&slug, &name, &taken); // fits the terminal engine, never like a bot's
+    rinne_core::bots::check_session_name(&home(), &slug, &sname).map_err(e)?;
     let task = format!("{name}: {}", values.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>().join(", "));
     let s = ws.new_session(&sname, &task).map_err(e)?;
     let term = terminal_name(&slug, &sname);

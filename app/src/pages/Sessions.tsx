@@ -14,7 +14,7 @@ import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -248,7 +248,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   async function fork(s: SessInfo) {
     const taken = new Set(ws!.sessions.map((x) => x.name));
     const room = nameRoom(ws!.slug);
-    const make = (n: number) => { const end = n > 1 ? `-fork-${n}` : "-fork"; return s.name.slice(0, Math.max(1, room - end.length)).replace(/-+$/, "") + end; };
+    const make = (n: number) => { const end = n > 1 ? `-fork-${n}` : "-fork"; return (s.name.replace(/^(bot-)+/, "") || "session").slice(0, Math.max(1, room - end.length)).replace(/-+$/, "") + end; };
     let n = 1;
     while (taken.has(make(n))) n++;
     try { const t = await invoke<string>("session_fork", { slug: ws!.slug, name: s.name, newName: make(n) }); await refresh(); show(t); } catch (e) { onError(failed(`fork ${s.name}`, e)); }
@@ -367,8 +367,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     const hit = said(s), marked = !!s.mark && (!on || kept.current.has(s.terminal));
     const gone = s.status !== "active" && "Its copy was merged.";
     const menuItems = () => [
-      ...(live ? [{ label: "Stop", run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" ? [{ label: "Resume with options…", run: () => setResuming(s) }] : []),
-      ...(shell ? [] : [{ label: "Fork", run: () => { fork(s); }, off: gone || undefined }, { label: "View messages", run: () => { messages(s); } }, { label: "Copy session id", run: () => { copyId(s); } }]),
+      ...(live ? [{ label: "Stop", run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" && !s.bot ? [{ label: "Resume with options…", run: () => setResuming(s) }] : []),
+      ...(s.bot ? [{ label: "Open on the Bots page", run: () => go({ page: "bots", bot: s.bot! }) }] : []),
+      ...(shell ? [] : [...(s.bot ? [] : [{ label: "Fork", run: () => { fork(s); }, off: gone || undefined }]), { label: "View messages", run: () => { messages(s); } }, { label: "Copy session id", run: () => { copyId(s); } }]),
       null,
       { label: s.mark ? "Mark read" : "Mark unread", run: () => { if (!s.mark) kept.current.add(s.terminal); edit(s, { mark: s.mark ? "" : "unread" }); } },
       { label: "Rename…", run: () => setAsk({ kind: "title", s }) },
@@ -430,8 +431,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           : s.state === "live"
             ? <div style={{ flex: 1, minHeight: s.activity === "trust" ? 120 : 200, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? "This session is merged" : s.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>{s.status === "merged" ? `Its work is in ${ws!.base}.` : "Its own copy and branch are kept."}</p>
-                {s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>Resume</button>}
-                {s.status === "active" && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={() => setResuming(s)}>Resume with options…</button>}</div>}
+                {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>Open on the Bots page</button>}
+                {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>Resume</button>}
+                {s.status === "active" && !s.bot && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={() => setResuming(s)}>Resume with options…</button>}</div>}
       </div>
     );
   };

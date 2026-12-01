@@ -219,7 +219,7 @@ pub fn places(home: &Path, user_home: &Path) -> Vec<Place> {
 /// The bot whose session this is (also under names an older Rinne gave).
 /// Is this session one of a bot's? Bots live in project copies too, but a project's folders and notes rules are not theirs.
 pub fn is_bot(home: &Path, ws: &str, session: &str) -> bool {
-    bot_of(&bots::list(home), ws, session).is_some()
+    bots::owner(home, ws, session).is_some()
 }
 
 fn bot_of<'a>(bots: &'a [bots::Bot], ws: &str, session: &str) -> Option<&'a bots::Bot> {

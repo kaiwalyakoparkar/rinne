@@ -110,6 +110,8 @@ pub struct SessInfo {
     mark: String,
     /// "" = Claude Code, "shell" = a plain terminal.
     kind: String,
+    /// The bot whose session this is (its slug): it starts on the Bots page only.
+    bot: Option<String>,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
 }
@@ -214,6 +216,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
     tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
         let user_home = dirs::home_dir();
+        let bots: Vec<String> = rinne_core::bots::list(&home()).into_iter().map(|b| b.slug).collect();
         for ws in Workspace::list(&home()) {
             let Ok(reg) = ws.registry() else { continue }; // one unreadable registry must not hide the rest
             let sessions = reg.sessions.iter().filter(|s| s.status != "discarded").map(|s| {
@@ -224,6 +227,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                 SessInfo {
                     last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
                     title: s.title.clone(), star: s.star, archived: s.archived, mark: s.mark.clone(), kind: s.kind.clone(),
+                    bot: bots.iter().find(|b| rinne_core::bots::owns(&ws.slug, b, &bots, &s.name)).cloned(),
                     name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
                     state: t.map(|t| t.0.clone()), activity: t.and_then(|t| t.1.clone()),
                     changes: if active { ws.changes(&s.name).unwrap_or_default() } else { vec![] },
@@ -482,6 +486,7 @@ pub async fn session_new(slug: String, name: String, opts: StartOpts, st: State<
 pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, opts: &StartOpts) -> Result<String, String> {
     valid_name(name).map_err(x)?;
     check_terminal(slug, name).map_err(x)?;
+    rinne_core::bots::check_session_name(&home(), slug, name).map_err(x)?;
     let ws = Workspace::open(&home(), slug).map_err(x)?;
     all_args(&ws, name, opts)?; // before a copy is made for nothing
     st.client().await?;
@@ -496,6 +501,8 @@ pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, op
 pub async fn session_fork(slug: String, name: String, new_name: String, st: State<'_, AppState>) -> Result<String, String> {
     valid_name(&new_name).map_err(x)?;
     check_terminal(&slug, &new_name).map_err(x)?;
+    rinne_core::bots::refuse_bot_session(&home(), &slug, &name).map_err(x)?;
+    rinne_core::bots::check_session_name(&home(), &slug, &new_name).map_err(x)?;
     let ws = Workspace::open(&home(), &slug).map_err(x)?;
     let o = read_opts(&ws.session(&name).dir)?;
     if ws.record(&name).map_err(x)?.kind == "shell" {
@@ -657,6 +664,7 @@ pub fn session_update(slug: String, name: String) -> Result<String, String> {
 pub async fn session_resume(slug: String, name: String, opts: Option<StartOpts>, st: State<'_, AppState>) -> Result<String, String> {
     let ws = Workspace::open(&home(), &slug).map_err(x)?;
     let rec = ws.record(&name).map_err(x)?;
+    rinne_core::bots::refuse_bot_session(&home(), &slug, &name).map_err(x)?;
     let s = ws.session(&name);
     if !s.copy.exists() {
         return Err(format!("{name} has no own copy any more."));

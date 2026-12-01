@@ -366,6 +366,29 @@ pub fn owns(ws: &str, slug: &str, all: &[String], name: &str) -> bool {
             && !all.iter().filter(|o| *o != slug).any(|o| bases(ws, o).iter().any(|b| b == name)))
 }
 
+/// The bot whose session this is, if any.
+pub fn owner(home: &Path, ws: &str, session: &str) -> Option<Bot> {
+    let bots = list(home);
+    let all: Vec<String> = bots.iter().map(|b| b.slug.clone()).collect();
+    bots.into_iter().find(|b| owns(ws, &b.slug, &all, session))
+}
+
+/// A bot's session starts only as the bot: its own tools, folders and rules come with that.
+pub fn refuse_bot_session(home: &Path, ws: &str, session: &str) -> Result<()> {
+    match owner(home, ws, session) {
+        Some(b) => bail!("This is {}'s session. Start it on the Bots page, so its own limits apply.", b.name),
+        None => Ok(()),
+    }
+}
+
+/// For a session that is not a bot's: typed, forked, or made by a schedule, flow or workflow.
+pub fn check_session_name(home: &Path, ws: &str, name: &str) -> Result<()> {
+    if name.starts_with("bot-") || owner(home, ws, name).is_some() {
+        bail!("Names starting with bot- are kept for bots.");
+    }
+    Ok(())
+}
+
 /// Names no other bot may take for a new session, besides those already used.
 pub fn reserved(ws: &str, slug: &str, all: &[String]) -> Vec<String> {
     all.iter().filter(|o| *o != slug).flat_map(|o| bases(ws, o)).collect()
@@ -475,6 +498,31 @@ pub fn valid_skill(n: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bots_session_is_its_own_and_its_names_are_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("Rinne");
+        for slug in ["helper", "a-very-long-bot-name-that-is-cut"] {
+            let name = slug.replace('-', " ");
+            let b = Bot { name, role: "Helps".into(), job: "Help".into(), repo: t.path().to_string_lossy().into_owned(), slug: slug.into(), ..Default::default() };
+            save(&home, &b, None, true).unwrap();
+        }
+        let long = list(&home).into_iter().find(|b| b.slug != "helper").unwrap();
+        let cut = session_base("sixteen-chars-ab", &long.slug);
+        for (ws, n, who) in [("lantern", "bot-helper", "helper"), ("lantern", "bot-helper-2", "helper"), ("sixteen-chars-ab", cut.as_str(), long.name.as_str())] {
+            assert_eq!(refuse_bot_session(&home, ws, n).unwrap_err().to_string(), format!("This is {who}'s session. Start it on the Bots page, so its own limits apply."));
+            assert!(check_session_name(&home, ws, n).is_err(), "{n}");
+        }
+        // Yours that only look like a bot's go on working; new ones can't be named so.
+        for n in ["bot-other", "bot-helper-x", "bot-"] {
+            assert!(refuse_bot_session(&home, "lantern", n).is_ok(), "{n}");
+            assert_eq!(check_session_name(&home, "lantern", n).unwrap_err().to_string(), "Names starting with bot- are kept for bots.");
+        }
+        for n in ["fix", "bottle", "run-bot-1", "helper", "my-bot-helper", "b-side"] {
+            assert!(refuse_bot_session(&home, "lantern", n).is_ok() && check_session_name(&home, "lantern", n).is_ok(), "{n}");
+        }
+    }
 
     #[test]
     fn bot_md_roundtrips_and_memory_is_kept() {
