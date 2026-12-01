@@ -5,7 +5,7 @@ export type Route =
   | { page: "inbox"; approve?: string }
   | { page: "bots"; bot?: string }
   | { page: "newbot" }
-  | { page: "sessions"; session?: string; create?: boolean }
+  | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
   | { page: "harness" }
   | { page: "workflow"; name: string; tab?: string }
   | { page: "newworkflow" }

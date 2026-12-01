@@ -3,7 +3,7 @@
 
 use crate::loops::home;
 use crate::schedule::{deliver, e, terminal_state};
-use crate::sessions::{model_args, start_session};
+use crate::sessions::{model_args, start_session, StartOpts};
 use crate::AppState;
 use rinne_core::flow::{self as core, Action, Flow, Flows as Store, Input, Run};
 use rinne_core::schedule::{last_reply, run_name};
@@ -147,7 +147,7 @@ async fn one(app: &AppHandle, f: &Flow, i: usize, run: &mut Run, outputs: &[Opti
             let ws = Workspace::open(&home(), slug).map_err(|_| format!("The project {slug} is no longer in Rinne. Edit the step to pick another."))?;
             let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
             let name = run_name(&format!("{} {}", f.name.chars().take(18).collect::<String>(), step.name), &taken);
-            let term = start_session(&st, slug, &name, &format!("{}: {}", f.name, step.name), &text, track, model, effort).await?;
+            let term = start_session(&st, slug, &name, &format!("{}: {}", f.name, step.name), &StartOpts { prompt: text.clone(), track: track.clone(), model: model.clone(), effort: effort.clone(), ..Default::default() }).await?;
             run.steps[i].terminal = Some(term.clone());
             keep(run);
             wait_reply(app, run, i, &term, &ws.session(&name).copy, (None, 0), stop).await.map(Some)

@@ -93,25 +93,47 @@ export function Conversation({ path, at, q = "", onClose, onOpen, onError }: { p
   // ponytail: a window of the conversation around the hit; "earlier"/"later" grow it. Virtualise if people read whole ones here.
   const [to, setTo] = useState(STEP);
   const shown = list?.slice(from, from + to) ?? [];
+  // Find in this conversation: which entries have the words, and which of them is on screen.
+  const [find, setFind] = useState("");
+  const [cur, setCur] = useState(-1);
+  const [copied, setCopied] = useState(-1);
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (e: Entry) => { if (!words.length || e.role === "note") return false; const t = `${e.text} ${e.tool ? `${e.tool.name} ${JSON.stringify(e.tool.input)} ${e.tool.result ?? ""}` : ""}`.toLowerCase(); return words.every((w) => t.includes(w)); };
+  const finds = words.length ? (list ?? []).flatMap((e, i) => (has(e) ? [i] : [])) : [];
+  const target = finds[cur] ?? at;
+  const step = (d: number) => {
+    if (!finds.length) return;
+    const n = cur < 0 ? (d > 0 ? 0 : finds.length - 1) : (cur + d + finds.length) % finds.length;
+    setCur(n);
+    if (finds[n] < from || finds[n] >= from + to) { setFrom(Math.max(0, finds[n] - STEP / 2)); setTo(STEP); }
+  };
+  useEffect(() => { if (cur >= 0) hit.current?.scrollIntoView({ block: "center" }); }, [cur, find]);
+  const copy = (e: Entry, i: number) => navigator.clipboard.writeText(e.tool ? `${e.tool.name}\n${JSON.stringify(e.tool.input, null, 2)}${e.tool.result != null ? `\n\n${e.tool.result}` : ""}` : e.text).then(() => setCopied(i), (x) => onError(failed("copy", x)));
   return (
     <Over title="Conversation" onClose={onClose} head={onOpen && <button className="btn btn--secondary btn--sm" onClick={onOpen}>Open</button>}>
+      <div className="in-tools" style={{ padding: "8px 16px", borderBottom: "1px solid var(--line)" }}>
+        <input className="input in-grow" type="search" aria-label="Find in this conversation" placeholder="Find in this conversation…" style={{ minHeight: 32 }} value={find} onChange={(e) => { setFind(e.target.value); setCur(-1); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }} />
+        <span className="small" role="status">{words.length ? (finds.length ? `${cur < 0 ? "" : `${cur + 1} of `}${finds.length}` : "Not found") : ""}</span>
+        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label="Previous match" onClick={() => step(-1)}>↑</button>
+        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label="Next match" onClick={() => step(1)}>↓</button>
+      </div>
       <div className="in-dbody stack">
         {!list ? <p className="small">Reading the conversation…</p> : list.length === 0 ? <p className="small">Nothing was said in this conversation.</p> : null}
         {from > 0 && <button className="btn btn--ghost btn--sm" onClick={() => { const f = Math.max(0, from - STEP); setTo(to + from - f); setFrom(f); }}>Show earlier</button>}
         {shown.map((e, n) => {
-          const i = from + n, on = i === at;
+          const i = from + n, on = i === target, marks = cur >= 0 ? find : q;
           if (e.role === "note") return null;
           return (
             <div key={i} ref={on ? hit : undefined} className={`in-turn ${e.role === "user" ? "in-turn--user" : ""} ${on ? "in-turn--at" : ""}`}>
               {e.tool ? (
-                <details><summary className="small" style={{ cursor: "pointer" }}>{e.tool.failed ? "Failed: " : ""}<b>{e.tool.name}</b> {brief(e.tool.input)}</summary>
-                  <pre className="trace" style={{ maxHeight: 240 }}>{JSON.stringify(e.tool.input, null, 2)}{e.tool.result != null ? `\n\n${e.tool.result}` : ""}</pre></details>
+                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>{e.tool.failed ? "Failed: " : ""}<b>{e.tool.name}</b> {brief(e.tool.input)}</summary>
+                  <button className="btn btn--ghost btn--sm" onClick={() => copy(e, i)}>{copied === i ? "Copied" : "Copy"}</button><pre className="trace" style={{ maxHeight: 240 }}>{JSON.stringify(e.tool.input, null, 2)}{e.tool.result != null ? `\n\n${e.tool.result}` : ""}</pre></details>
               ) : e.role === "thinking" ? (
-                <details><summary className="small" style={{ cursor: "pointer" }}>Thinking</summary><p className="small" style={{ whiteSpace: "pre-wrap" }}>{e.text}</p></details>
+                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>Thinking</summary><p className="small" style={{ whiteSpace: "pre-wrap" }}>{e.text}</p></details>
               ) : (
                 <>
-                  <span className="small"><b>{e.role === "user" ? "You" : "Claude"}</b>{e.at_ms > 0 && ` · ${new Date(e.at_ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}</span>
-                  {on || e.role === "user" ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Marked text={e.text} q={on ? q : ""} /></div> : <Markdown text={e.text} />}
+                  <span className="small"><b>{e.role === "user" ? "You" : "Claude"}</b>{e.at_ms > 0 && ` · ${new Date(e.at_ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`} <button className="in-link small" onClick={() => copy(e, i)}>{copied === i ? "Copied" : "Copy"}</button></span>
+                  {on || e.role === "user" ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Marked text={e.text} q={on ? marks : ""} /></div> : <Markdown text={e.text} />}
                 </>
               )}
             </div>
