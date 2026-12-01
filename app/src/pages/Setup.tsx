@@ -101,7 +101,7 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
           <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Own copy</span><span className="small">Each session and bot works in its own copy of your repo, on its own branch. Your files stay as they are until you merge.</span></div>
           <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Inbox</span><span className="small">Anything that leaves the copy, like a push, a comment or a pull request, waits in the Inbox for your OK.</span></div>
           <div className="row" style={{ alignItems: "flex-start" }}><StatusChip s="needs" /><span className="small">Marks whatever is waiting for you, in the rail, the lists and the bar at the bottom. Then come Finished, Working and Idle.</span></div>
-          <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Mac</span><span className="small" style={{ flex: 1 }}>While Rinne is in the background, the Dock icon counts what needs you and a notification says when something needs you or finishes. No sounds. Turn notifications off in Connections.</span><TestNotice /></div>
+          <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>Mac</span><span className="small" style={{ flex: 1 }}>While Rinne is in the background, the Dock icon counts what needs you and a notification says when something needs you or finishes. No sounds unless you turn them on. Change this in Settings.</span><TestNotice /></div>
           <span className="small">Press <kbd>⌘K</kbd> to jump anywhere and <kbd>⌘/</kbd> for all shortcuts.</span>
         </section>
         </>
@@ -162,9 +162,8 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
       <GitHubCard onError={onError} />
       <section className="stack"><div className="row"><h2>Tools</h2><span className="small">Turn on what your agents can use. Applies to sessions started after the change.</span></div><ServerList onError={onError} /></section>
       <ContextCard />
-      <NoticeSwitch onError={onError} />
       <WorkflowSwitches wfs={wfs} onError={onError} />
-      <p className="small">New here? <a onClick={() => go({ page: "onboarding" })}>Show the welcome again</a> · <kbd>⌘K</kbd> jumps anywhere · <kbd>⌘/</kbd> lists the shortcuts</p>
+      <p className="small">Notifications, theme and shortcuts are in <a onClick={() => go({ page: "settings" })}>Settings</a>. New here? <a onClick={() => go({ page: "onboarding" })}>Show the welcome again</a> · <kbd>⌘K</kbd> jumps anywhere · <kbd>⌘/</kbd> lists the shortcuts</p>
       <section className="stack"><h2>Catalog</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
           {[["Agent CLIs", ["Claude Code", "Codex · planned"]], ["MCP servers", ["Sessions (bundled)"]], ["Workflows", wfs.map((w) => w.name)]].map(([n, items]) => (
@@ -325,7 +324,7 @@ function useNoticeState() {
 
 /** Asks macOS the first time (its own prompt), then sends one notification. macOS asks only once: when it blocks
  *  Rinne, this says so and opens System Settings instead. */
-function TestNotice() {
+export function TestNotice() {
   const [state, setState] = useNoticeState();
   const tryIt = async () => {
     setState("asking");
@@ -333,7 +332,7 @@ function TestNotice() {
     setState(s);
     // "unknown" sends too: an ad-hoc signed app may not ask through the modern API, and its first notification is
     // what makes macOS show the Allow prompt.
-    if (s !== "denied") invoke("app_notify", { title: "Rinne", body: "Notifications are on. Rinne tells you here when something needs you." }).catch(() => {});
+    if (s !== "denied") invoke("app_notify", { title: "Rinne", body: "Notifications are on. Rinne tells you here when something needs you.", kind: "test" }).catch(() => {});
   };
   if (state === "denied") return (
     <span className="row" style={{ flex: "none", gap: 8 }}>
@@ -342,23 +341,4 @@ function TestNotice() {
     </span>
   );
   return <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} disabled={state === "asking"} onClick={tryIt}>{state === "asking" ? "Answer the macOS prompt…" : "Try a notification"}</button>;
-}
-
-function NoticeSwitch({ onError }: { onError: (m: string) => void }) {
-  const [on, setOn] = useState(true);
-  useEffect(() => { invoke<{ notify?: boolean }>("settings_get").then((s) => setOn(s.notify !== false)).catch(() => {}); }, []);
-  const toggle = () => { setOn(!on); invoke("settings_set", { key: "notify", value: !on }).catch((e) => onError(failed("save the setting", e))); };
-  return (
-    <section className="stack">
-      <div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>Notifications</h2><span className="small">Only while Rinne is in the background. The Dock icon always counts what needs you.</span></div>
-      <div className="card card--list">
-        <div className="li" style={{ gap: 16 }}><span style={{ flex: 1, minWidth: 0 }}><b>Tell me when something needs me or finishes</b><br /><span className="small">Approvals, trust questions, and finished sessions or bots.</span></span>
-          {on && <TestNotice />}
-          <button role="switch" aria-checked={on} aria-label="Notifications" onClick={toggle}
-            style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
-            <span style={{ position: "absolute", top: 2, left: on ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
-          </button></div>
-      </div>
-    </section>
-  );
 }

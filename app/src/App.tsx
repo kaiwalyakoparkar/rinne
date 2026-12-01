@@ -17,21 +17,22 @@ import { STATUS } from "./status";
 import { Approval, Inbox, usePending } from "./pages/Inbox";
 import { Library } from "./pages/Library";
 import { Usage } from "./pages/Usage";
+import Flows from "./pages/Flows";
+import { Activity } from "./pages/Activity";
+import { Settings } from "./pages/Settings";
+import { keyLabel, loadPrefs, pressed, setPref, shortcuts, themeNow, usePrefs } from "./prefs";
 import { Search, paletteFind } from "./pages/Search";
 
 /** In rail order; the first nine are ⌘1–⌘9. */
-const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }];
+const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }, { page: "flows" }, { page: "activity" }];
 
 const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
   workflow: "Harness", newworkflow: "New workflow", connections: "Connections", onboarding: "Welcome",
   schedules: "Schedules",
   library: "Library", usage: "Usage", search: "Search",
+  flows: "Flows", activity: "Activity", settings: "Settings",
 };
-
-function loadTheme(): "light" | "dark" {
-  try { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
-}
 
 /** A render error shows here instead of blanking the window; the rail stays usable. Keyed by route, so moving on resets it. */
 class ErrorBoundary extends Component<{ children: ReactNode; onHome: () => void }, { error: Error | null }> {
@@ -58,7 +59,11 @@ export default function App() {
   const [error, setErrorText] = useState("");
   // Every page's errors come through here: drop the OS's "(os error 2)" tail, the words before it say it.
   const setError = (m: string) => setErrorText(m.replace(/\s*\(os error \d+\)/g, ""));
-  const [theme, setTheme] = useState(loadTheme);
+  const prefs = usePrefs();
+  const theme = themeNow(prefs);
+  const keys = shortcuts(prefs);
+  const flipTheme = () => setPref("theme", theme === "light" ? "dark" : "light").catch((e) => setError(String(e)));
+  useEffect(() => { loadPrefs(); }, []);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [tick, setTick] = useState(0);
@@ -67,7 +72,6 @@ export default function App() {
   const pending = usePending();
   const waiting = [...new Set(pending.map((p) => p.session))];
 
-  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("theme", theme); } catch {} }, [theme]);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, [route, running.length]);
   // Every terminal's (name, state, activity), for trust questions and "finished" notices. Bots and sessions alike.
   const [terms, setTerms] = useState<[string, string, string | null][]>([]);
@@ -77,7 +81,7 @@ export default function App() {
   // "Trust and continue" was clicked: stop counting it now, before the next poll sees Claude Code move on.
   const [trusted, setTrusted] = useState<Record<string, number>>({});
   useEffect(() => {
-    const f = (e: Event) => { setTrusted((t) => ({ ...t, [(e as CustomEvent<string>).detail]: Date.now() })); setTimeout(poll, 800); };
+    const f = (e: Event) => { invoke("activity_trust", { terminal: (e as CustomEvent<string>).detail }).catch(() => {}); setTrusted((t) => ({ ...t, [(e as CustomEvent<string>).detail]: Date.now() })); setTimeout(poll, 800); };
     window.addEventListener("rinne-trusted", f);
     return () => window.removeEventListener("rinne-trusted", f);
   }, []);
@@ -90,12 +94,12 @@ export default function App() {
   const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
 
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
-  const notify = (term: string, body: string) => { if (isTauri() && !document.hasFocus()) invoke("app_notify", { title: nameOf(term), body }).catch(() => {}); };
+  const notify = (term: string, body: string, kind = "") => { if (isTauri() && !document.hasFocus()) invoke("app_notify", { title: nameOf(term), body, kind }).catch(() => {}); };
   const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...asks.map((a) => `Asks to trust its folder|${a.term}`)];
   const seenNeeds = useRef<string[] | null>(null);
   useEffect(() => {
     if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
-    if (seenNeeds.current) for (const k of needs) if (!seenNeeds.current.includes(k)) { const i = k.indexOf("|"); notify(k.slice(i + 1), k.slice(0, i)); }
+    if (seenNeeds.current) for (const k of needs) if (!seenNeeds.current.includes(k)) { const i = k.indexOf("|"); notify(k.slice(i + 1), k.slice(0, i), "needs"); }
     seenNeeds.current = needs;
   }, [needs.join(",")]);
   const seenActivity = useRef<Record<string, string | null>>({});
@@ -114,7 +118,7 @@ export default function App() {
   useEffect(() => { invoke<string | null>("gate_status").then(setGateOff).catch(() => {}); }, []);
   const [reload, setReload] = useState(0);
 
-  // One owner per shortcut: in the app the menu bar owns ⌘N, ⌘1–⌘9, ⌘K, ⌘/ and ⌘, (src-tauri/src/native.rs) and
+  // One owner per shortcut: in the app the menu bar owns them (src-tauri/src/native.rs, changeable in Settings) and
   // sends "menu"; this key handler only runs in the browser preview, so nothing fires twice.
   const onMenu = useRef<(id: string) => void>(() => {});
   onMenu.current = (id: string) => {
@@ -125,9 +129,9 @@ export default function App() {
     else if (id === "new-session") { setSheet(null); go({ page: "sessions", create: true }); }
     else if (id === "new-bot") { setSheet(null); go({ page: "newbot" }); }
     else if (id === "new-workflow") { setSheet(null); go({ page: "newworkflow" }); }
-    else if (id === "settings") { setSheet(null); go({ page: "connections" }); }
+    else if (id === "settings") { setSheet(null); go({ page: "settings" }); }
     else if (id === "welcome") { setSheet(null); go({ page: "onboarding" }); }
-    else if (id === "theme") setTheme((t) => (t === "light" ? "dark" : "light"));
+    else if (id === "theme") flipTheme();
   };
   useEffect(() => {
     if (!isTauri()) return;
@@ -137,22 +141,24 @@ export default function App() {
   useEffect(() => {
     if (isTauri()) return;
     const k = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey || route.page === "onboarding") return;
+      if (!e.metaKey || e.defaultPrevented || route.page === "onboarding") return;
       if ((e.target as Element | null)?.closest?.(".xterm")) return; // a focused terminal keeps its keys
-      const n = Number(e.key), key = e.key.toLowerCase();
-      const id = n >= 1 && n <= PAGES.length ? `go-${n}` : key === "k" ? "palette" : key === "/" ? "keys" : key === "," ? "settings" : key === "n" && !document.querySelector("[role=dialog]") ? "new-session" : "";
-      if (id) { e.preventDefault(); onMenu.current(id); }
+      const k = pressed(e);
+      const id = k === "Cmd+," ? "settings" : Object.keys(keys).find((x) => !!k && keys[x] === k);
+      if (id && !(id === "new-session" && document.querySelector("[role=dialog]"))) { e.preventDefault(); onMenu.current(id); }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [route.page]);
+  }, [route.page, JSON.stringify(keys)]);
   const cmds: Cmd[] = [
-    ...PAGES.map((r, i) => ({ group: i < 9 ? `Page · ⌘${i + 1}` : "Page", label: TITLES[r.page], run: () => go(r) })),
+    ...PAGES.map((r, i) => ({ group: keys[`go-${i + 1}`] ? `Page · ${keyLabel(keys[`go-${i + 1}`])}` : "Page", label: TITLES[r.page], run: () => go(r) })),
     { group: "Page", label: "Plans and agent files", run: () => go({ page: "library", tab: "plans" }) },
+    { group: "Page · ⌘,", label: "Settings", run: () => go({ page: "settings" }) },
+    { group: "Action", label: "New flow", run: () => go({ page: "flows", flow: "new" }) },
     { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
     { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
-    { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: () => setTheme(theme === "light" ? "dark" : "light") },
+    { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: flipTheme },
     { group: "Action", label: "Keyboard shortcuts", run: () => setTimeout(() => setSheet("keys")) },
     { group: "Action", label: "Show the welcome again", run: () => go({ page: "onboarding" }) },
     ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: `Session · ${w.slug}`, label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
@@ -180,6 +186,9 @@ export default function App() {
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
     case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
+    case "flows": page = <Flows flow={route.flow} onError={setError} />; break;
+    case "activity": page = <Activity onError={setError} />; break;
+    case "settings": page = <Settings onError={setError} />; break;
     case "usage": page = <Usage onError={setError} />; break;
     case "search": page = <Search q={route.q} talk={route.talk} entry={route.entry} onError={setError} />; break;
     case "sessions": page = <Sessions open={route.session} create={route.create} onError={setError} />; break;
@@ -205,7 +214,7 @@ export default function App() {
           bots={bots.map((b) => { const st = justTrusted(b.terminal) && b.activity === "trust" ? "working" : botStatus(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "working" ? "running" : st === "needs" ? "waiting" : "idle", note: st === "working" || st === "finished" ? STATUS[st].label : undefined, count: st === "needs" ? Math.max(1, pending.filter((p) => p.session === b.terminal).length) : undefined }; })}
           workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? STATUS.working.label : undefined }))}
           theme={theme}
-          onTheme={() => setTheme(theme === "light" ? "dark" : "light")}
+          onTheme={flipTheme}
         />
         <div className="content">
           {banner}

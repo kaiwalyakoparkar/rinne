@@ -35,8 +35,11 @@ const others = [
     { name: "move-to-astro", task: "Move the site to Astro", status: "merged", created_ms: now - 40 * 86400e3, terminal: "old-site--move-to-astro", state: null, activity: null, changes: [], ahead: 0, copy: "", track: "" },
   ] },
 ];
+let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"] };
 const handlers: Record<string, (a: any) => unknown> = {
-  settings_get: () => ({ onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"] }),
+  settings_get: () => settings,
+  settings_set: ({ key, value }) => { const taken = key === "keys" && value && Object.values(value).some((k) => ["Cmd+Q", "Cmd+W", "Cmd+C", "Cmd+,"].includes(k as string)); if (taken) throw "That shortcut is already used."; settings = { ...settings, [key]: value }; if (value === null) delete settings[key]; return null; },
+  keys_recording: () => null, login_item: ({ on }) => (on ? "on" : "off"), activity_trust: () => null, app_notify: () => null,
   notify_permission: () => "allowed",
   workflow_list: () => [{ name: "issue-triage", cases: 40, has_cases: true, running: false, summary }, { name: "pr-type", cases: 0, has_cases: false, running: false, summary: null }],
   workflow_read: () => ({ has_cases: true, workflow: "# Issue triage\n\nInputs: {{Issue}}\n\n## Task\nSuggest labels for {{Issue}}\n\n## Steps\n1. Read the issue\n2. Pick labels (review stop)\n", instructions: "You label new GitHub issues for example/lantern.\nUse needs-repro only when the issue gives no steps, version or log. (F1)\n", failures: "# Failures\n\n- (F1) Added needs-repro to an issue with full steps and logs\n", journal: "", proposals: "# Proposals\n\n- R3: allow reading closed pull requests\n", summary, baseline: batch, rounds: rounds.map((r) => ({ round: r.round, scores: r.paired ? { old: batch, new: batch } : null })) }),
@@ -75,6 +78,27 @@ handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
+const flowRun = (state: string, o = {}) => ({ id: `r${state}`, flow: "f1", name: "Issue to fix", at_ms: now - 3600e3, trigger: "manual", state, input: { text: "#452", data: null }, steps: [
+  { name: "Sort", kind: "bot", state: "done", start_ms: now - 3600e3, end_ms: now - 3500e3, output: "bug, P2\nThe search index overflows past 2 GB.", reason: "", terminal: "lantern--bot-triage-bot", bot: "triage-bot" },
+  { name: "Fix", kind: "session", state: state === "running" ? "running" : state, start_ms: now - 3500e3, end_ms: state === "running" ? 0 : now - 3000e3, output: null, reason: state === "failed" ? "Its session ended before it answered. Open it to see why." : "Waiting for your answer or approval.", terminal: "lantern--upload-bug", bot: null },
+  { name: "Tell me", kind: "notify", state: state === "running" ? "waiting" : "skipped", start_ms: 0, end_ms: 0, output: null, reason: "", terminal: null, bot: null },
+], ...o });
+let flows: any[] = [{ id: "f1", name: "Issue to fix", running: true, last: flowRun("running"), steps: [
+  { name: "Sort", action: { kind: "bot", slug: "triage-bot", separate: false }, text: "Suggest labels for {{input}}" },
+  { name: "Fix", action: { kind: "session", slug: "lantern", track: "", model: "sonnet", effort: "" }, text: "Fix the issue described in {{step 1}}" },
+  { name: "Tell me", action: { kind: "notify" }, text: "Done: {{step 2}}" },
+] }];
+Object.assign(handlers, {
+  flow_list: () => flows, flow_runs: ({ id }: any) => (id === "f1" ? [flowRun("running"), flowRun("failed", { at_ms: now - 86400e3, trigger: "webhook", input: { text: "", data: "{}" } })] : []),
+  flow_save: ({ flow: f }: any) => { if (!f.name.trim()) throw "Give the flow a name of up to 60 characters."; const id = f.id || `f${flows.length + 1}`; flows = [...flows.filter((x) => x.id !== id), { running: false, last: null, ...f, id }]; return id; },
+  flow_delete: ({ id }: any) => { flows = flows.filter((f) => f.id !== id); return null; }, flow_run: () => "r1", flow_stop: () => { flows = flows.map((f) => ({ ...f, running: false })); return null; },
+  flow_export: ({ id }: any) => { const f = flows.find((x) => x.id === id); return JSON.stringify({ rinne_flow: 1, name: f.name, steps: f.steps }, null, 2); }, flow_export_file: () => "/Users/you/Rinne/flows/exports/issue-to-fix.json",
+  flow_import: ({ text }: any) => { const v = JSON.parse(text); if (v.rinne_flow !== 1) throw "That is not a Rinne flow, or it was made by a newer Rinne."; const id = `f${flows.length + 1}`; flows = [...flows, { id, name: v.name, steps: v.steps, running: false, last: null }]; return id; },
+  activity_list: () => [
+    ["approval", "You", "Bash git push origin rinne/docs-fix", "allowed", "", "lantern--docs-fix"], ["approval", "You", "Bash gh issue close 451", "denied", "Not yet", "lantern--upload-bug"], ["trust", "You", "Trusted the folder of a new copy", "trusted", "", "lantern--docs-fix"],
+    ["schedule", "Schedule", "Watch the build", "skipped", "The last run is still working.", null], ["flow", "Webhook", "Issue to fix", "failed", "Fix: Its session ended before it answered.", null], ["merge", "You", "Merged old-spike into main of lantern", "merged", "", "lantern--old-spike"],
+  ].map(([kind, who, what, result, detail, terminal], i) => ({ at_ms: now - i * 5 * 3600e3, kind, who, what, result, detail, terminal, bot: null, flow: kind === "flow" ? "f1" : null })),
+});
 const file = (name: string, kind: string, origin: string, h: number, size: number, more = {}) => ({ path: `/Users/you/Rinne/workspaces/lantern/sessions/upload-bug/copy/${name}`, name: name.split("/").pop(), rel: name, kind, size, at_ms: now - h * 3600e3, origin, project: "lantern", owner: "upload-bug", owner_kind: "session", terminal: "lantern--upload-bug", bot: null, favourite: false, folder: "", ...more });
 const PLAN = "# Retry uploads\n\nWhy: uploads fail when the cache is **busy**.\n\n## Steps\n\n1. Read `chunk.ts`\n2. Add a retry\n   - at most three times\n- [x] Tests\n\n| File | Change |\n|---|---|\n| chunk.ts | retry |\n\n```ts\nretry(3)\n```\n";
 let libFolders = ["Reports"];
@@ -111,7 +135,7 @@ Object.assign(handlers, {
 });
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
-  for (const k of ["schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
+  for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
   handlers.harness_overview = () => ({ patterns: [], latest: [] });
   handlers.usage_read = () => ({ rows: [], prices_read: "2026-11-03" });
   handlers.library_list = () => ({ files: [], folders: [] });

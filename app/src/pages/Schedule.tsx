@@ -6,10 +6,10 @@ import { listWorkspaces, WsInfo } from "./Sessions";
 import { BotInfo, listBots } from "./Bots";
 import { count, failed } from "../api";
 
-export type When = { kind: "every"; minutes: number } | { kind: "hourly"; minute: number } | { kind: "daily" | "weekdays"; time: number } | { kind: "weekly"; days: number[]; time: number };
-export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean };
+export type When = { kind: "every"; minutes: number } | { kind: "hourly"; minute: number } | { kind: "daily" | "weekdays"; time: number } | { kind: "weekly"; days: number[]; time: number } | { kind: "manual" };
+export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean } | { kind: "flow"; slug: string };
 export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run" };
-export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook"; terminal: string | null; bot: string | null };
+export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook"; terminal: string | null; bot: string | null; flow?: string | null };
 export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null };
 type Cal = { runs: ScheduleRun[]; coming: [string, number][] };
 
@@ -27,6 +27,7 @@ const stamp = (ms: number) => {
 
 /** When a schedule runs, in words. */
 export function whenWords(w: When): string {
+  if (w.kind === "manual") return "Only by hand or webhook";
   if (w.kind === "every") return `Every ${w.minutes} minutes`;
   if (w.kind === "hourly") return w.minute === 0 ? "Every hour, on the hour" : `Every hour at ${w.minute} past`;
   const at = `at ${clock(new Date(2000, 0, 1, 0, w.time))}`;
@@ -39,7 +40,7 @@ export function whenWords(w: When): string {
 
 const RESULT = { started: ["Started", "chip--ok"], skipped: ["Skipped", "chip--neutral"], failed: ["Failed", "chip--danger"] } as const;
 const TRIGGER = { timer: "On time", late: "Late: Rinne was closed or the Mac was asleep", manual: "Run by you", webhook: "Webhook" };
-const runRoute = (r: ScheduleRun): Route | null => (r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
+const runRoute = (r: ScheduleRun): Route | null => (r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
 const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.slug === b.slug;
 
 /** The clock on a session a schedule started. `on` = SessInfo.scheduled. */
@@ -57,6 +58,9 @@ function useSchedules(onError: (m: string) => void) {
   }
   return { list, broken, refresh, act };
 }
+
+type FlowRef = { id: string; name: string };
+const listFlows = () => invoke<FlowRef[]>("flow_list");
 
 type Edit = { schedule?: ScheduleInfo; at?: Date };
 
@@ -87,12 +91,13 @@ export default function Schedules({ onError }: { onError: (m: string) => void })
   const [edit, setEdit] = useState<Edit | null>(null);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [wss, setWss] = useState<WsInfo[] | null>(null);
-  useEffect(() => { listBots().then(setBots).catch(() => {}); listWorkspaces().then(setWss).catch(() => setWss([])); }, []);
+  const [flows, setFlows] = useState<FlowRef[]>([]);
+  useEffect(() => { listBots().then(setBots).catch(() => {}); listWorkspaces().then(setWss).catch(() => setWss([])); listFlows().then(setFlows).catch(() => {}); }, []);
   const groups = new Map<string, ScheduleInfo[]>();
   for (const x of s.list ?? []) { const k = `${x.target.kind} ${x.target.slug}`; groups.set(k, [...(groups.get(k) ?? []), x]); }
-  const groupName = (t: Target) => (t.kind === "bot" ? bots.find((b) => b.slug === t.slug)?.name ?? t.slug : t.slug);
+  const groupName = (t: Target) => (t.kind === "bot" ? bots.find((b) => b.slug === t.slug)?.name ?? t.slug : t.kind === "flow" ? flows.find((f) => f.id === t.slug)?.name ?? "A deleted flow" : t.slug);
   const missing = (t: Target) => t.kind === "project" && wss !== null && !wss.some((w) => w.slug === t.slug);
-  const nothingToRun = wss !== null && wss.length === 0 && bots.length === 0;
+  const nothingToRun = wss !== null && wss.length === 0 && bots.length === 0 && flows.length === 0;
   return (
     <div className="main">
       <header className="header">
@@ -111,7 +116,7 @@ export default function Schedules({ onError }: { onError: (m: string) => void })
       )}
       {view === "list" && [...groups.values()].map((g) => (
         <section key={g[0].target.kind + g[0].target.slug} className="card card--list" aria-label={groupName(g[0].target)}>
-          <div className="li" style={{ minHeight: 44 }}><span className="sc-mark">{g[0].target.kind === "bot" ? icons.bots : icons.sessions}</span><h2 className="sx-trunc">{groupName(g[0].target)}</h2><span className="small">{g[0].target.kind === "bot" ? "Bot" : "Project"}</span>
+          <div className="li" style={{ minHeight: 44 }}><span className="sc-mark">{g[0].target.kind === "bot" ? icons.bots : g[0].target.kind === "flow" ? icons.flow : icons.sessions}</span><h2 className="sx-trunc">{groupName(g[0].target)}</h2><span className="small">{g[0].target.kind === "bot" ? "Bot" : g[0].target.kind === "flow" ? "Flow" : "Project"}</span>
             {missing(g[0].target) && <span className="chip chip--danger">No longer in Rinne</span>}</div>
           {g.map((x) => <Row key={x.id} s={x} act={s.act} onEdit={() => setEdit({ schedule: x })} />)}
         </section>
@@ -143,7 +148,7 @@ function Row({ s, act, onEdit }: { s: ScheduleInfo; act: (what: string, cmd: str
           <span className="small">{whenWords(s.when)}{s.target.kind === "project" && s.target.track ? <> · track <span className="mono">{s.target.track}</span></> : ""}{s.model ? ` · ${s.model}` : ""}{s.webhook ? " · webhook" : ""}</span>
         </div>
         <div className="sc-when">
-          <span className="small">{s.next_ms ? <>Next: <b style={{ color: "var(--ink)" }}>{stamp(s.next_ms)}</b></> : "Off"}</span>
+          <span className="small">{s.next_ms ? <>Next: <b style={{ color: "var(--ink)" }}>{stamp(s.next_ms)}</b></> : s.on ? "No set time" : "Off"}</span>
           {s.last && <span className="small" title={s.last.reason || TRIGGER[s.last.trigger]}><span className={`chip ${RESULT[s.last.result][1]}`}>{RESULT[s.last.result][0]}</span> {stamp(s.last.at_ms)}</span>}
         </div>
         <div className="row sc-acts">
@@ -181,14 +186,14 @@ function History({ id }: { id: string }) {
       <tbody>{runs.map((r, i) => {
         const to = runRoute(r);
         return <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{stamp(r.at_ms)}</td><td><span className={`chip ${RESULT[r.result][1]}`}>{RESULT[r.result][0]}</span></td><td className="small">{r.reason || TRIGGER[r.trigger]}</td>
-          <td>{to && <button className="btn btn--ghost btn--sm" onClick={() => go(to)}>{r.bot ? "Open bot" : "Open session"}</button>}</td></tr>;
+          <td>{to && <button className="btn btn--ghost btn--sm" onClick={() => go(to)}>{r.flow ? "Open flow" : r.bot ? "Open bot" : "Open session"}</button>}</td></tr>;
       })}</tbody>
     </table></div>
   );
 }
 
-type Kind = "every15" | "every30" | "hourly" | "daily" | "weekdays" | "weekly";
-const KINDS: [Kind, string][] = [["every15", "Every 15 minutes"], ["every30", "Every 30 minutes"], ["hourly", "Every hour"], ["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Chosen days of the week"]];
+type Kind = "every15" | "every30" | "hourly" | "daily" | "weekdays" | "weekly" | "manual";
+const KINDS: [Kind, string][] = [["every15", "Every 15 minutes"], ["every30", "Every 30 minutes"], ["hourly", "Every hour"], ["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Chosen days of the week"], ["manual", "Only by hand or webhook"]];
 
 /** New or edit. `target` fixes where it runs (else it is asked for); `at` prefills the day and time. */
 export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError }: { schedule?: ScheduleInfo; target?: Target; at?: Date; onClose: () => void; onSaved: (id: string) => void; onError: (m: string) => void }) {
@@ -206,22 +211,24 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
   const [on, setOn] = useState(schedule?.on ?? true);
   const [wss, setWss] = useState<WsInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
+  const [flows, setFlows] = useState<FlowRef[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   useEffect(() => {
     listWorkspaces().then((l) => { setWss(l); setTo((t) => t ?? (l.length ? { kind: "project", slug: l[0].slug, track: "" } : null)); }).catch((e) => onError(String(e)));
     listBots().then((l) => { setBots(l); setTo((t) => t ?? (l.length ? { kind: "bot", slug: l[0].slug, separate: false } : null)); }).catch(() => {});
+    listFlows().then(setFlows).catch(() => {});
   }, []);
-  const when: When = kind === "every15" ? { kind: "every", minutes: 15 } : kind === "every30" ? { kind: "every", minutes: 30 } : kind === "hourly" ? { kind, minute } : kind === "weekly" ? { kind, days, time } : { kind, time };
-  const need = !name.trim() ? "Give it a name." : !prompt.trim() ? "Write what it should do." : !to ? "Pick a project or a bot." : kind === "weekly" && !days.length ? "Pick at least one day." : "";
+  const when: When = kind === "every15" ? { kind: "every", minutes: 15 } : kind === "every30" ? { kind: "every", minutes: 30 } : kind === "manual" ? { kind } : kind === "hourly" ? { kind, minute } : kind === "weekly" ? { kind, days, time } : { kind, time };
+  const need = !name.trim() ? "Give it a name." : !prompt.trim() && to?.kind !== "flow" ? "Write what it should do." : !to ? "Pick a project, a bot or a flow." : kind === "weekly" && !days.length ? "Pick at least one day." : "";
   async function save() {
     if (need || busy || !to) return;
     setBusy(true); setProblem("");
-    try { onSaved(await invoke<string>("schedule_save", { schedule: { id: schedule?.id ?? "", name, prompt, target: to, when, model: to.kind === "bot" ? "" : model, effort: to.kind === "bot" ? "" : effort, on, missed } })); }
+    try { onSaved(await invoke<string>("schedule_save", { schedule: { id: schedule?.id ?? "", name, prompt, target: to, when, model: to.kind === "project" ? model : "", effort: to.kind === "project" ? effort : "", on, missed } })); }
     catch (e) { setProblem(failed("save the schedule", e)); setBusy(false); }
   }
   const tracks = to?.kind === "project" ? [...new Set(wss.find((x) => x.slug === to.slug)?.sessions.map((x) => x.track).filter(Boolean))] : [];
-  const pickTarget = (v: string) => { const i = v.indexOf(" "), slug = v.slice(i + 1); setTo(v.startsWith("bot ") ? { kind: "bot", slug, separate: false } : { kind: "project", slug, track: "" }); };
+  const pickTarget = (v: string) => { const i = v.indexOf(" "), slug = v.slice(i + 1); setTo(v.startsWith("flow ") ? { kind: "flow", slug } : v.startsWith("bot ") ? { kind: "bot", slug, separate: false } : { kind: "project", slug, track: "" }); };
   const box = useRef<HTMLDivElement>(null);
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="sc-h" className="sc-overlay" onKeyDown={(e) => {
@@ -236,11 +243,12 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
       <div ref={box} className="card card--pad sc-dialog">
         <div className="row"><h2 id="sc-h">{schedule ? "Edit schedule" : "New schedule"}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         <label className="field">Name<input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Morning issue check" /></label>
-        <label className="field">What should it do?<textarea className="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Read issues opened since yesterday and suggest labels." /></label>
+        <label className="field">{to?.kind === "flow" ? "Input for the flow (optional)" : "What should it do?"}<textarea className="textarea" rows={to?.kind === "flow" ? 2 : 4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={to?.kind === "flow" ? "Goes where a step says {{input}}" : "Read issues opened since yesterday and suggest labels."} /></label>
         {!target && <label className="field">Run in<select className="input" value={to ? `${to.kind} ${to.slug}` : ""} onChange={(e) => pickTarget(e.target.value)}>
-          {to && !(to.kind === "bot" ? bots.some((b) => b.slug === to.slug) : wss.some((x) => x.slug === to.slug)) && <option value={`${to.kind} ${to.slug}`}>{to.slug}</option>}
+          {to && !(to.kind === "flow" ? flows.some((f) => f.id === to.slug) : to.kind === "bot" ? bots.some((b) => b.slug === to.slug) : wss.some((x) => x.slug === to.slug)) && <option value={`${to.kind} ${to.slug}`}>{to.slug}</option>}
           {wss.length > 0 && <optgroup label="A new session in a project">{wss.map((x) => <option key={x.slug} value={`project ${x.slug}`}>{x.slug}</option>)}</optgroup>}
           {bots.length > 0 && <optgroup label="A bot">{bots.map((b) => <option key={b.slug} value={`bot ${b.slug}`}>{b.name}</option>)}</optgroup>}
+          {flows.length > 0 && <optgroup label="A flow">{flows.map((f) => <option key={f.id} value={`flow ${f.id}`}>{f.name}</option>)}</optgroup>}
         </select></label>}
         {to?.kind === "project" && <label className="field">Track (optional)<input className="input mono" list="sc-tracks" value={to.track} onChange={(e) => setTo({ ...to, track: e.target.value })} placeholder="src/upload/" /><datalist id="sc-tracks">{tracks.map((t) => <option key={t} value={t} />)}</datalist></label>}
         {to?.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={to.separate} onChange={(e) => setTo({ ...to, separate: e.target.checked })} />Start a separate chat for each run (restarts the bot when it is free)</label>}
@@ -250,12 +258,12 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
           {(kind === "daily" || kind === "weekdays" || kind === "weekly") && <label className="field">Time<input className="input" type="time" value={hhmm(time)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!isNaN(h) && !isNaN(m)) setTime(h * 60 + m); }} /></label>}
         </div>
         {kind === "weekly" && <div className="row" role="group" aria-label="Days" style={{ gap: 4, flexWrap: "wrap" }}>{DAYS.map((d, i) => <button key={d} type="button" className={`btn btn--sm ${days.includes(i) ? "btn--primary" : "btn--secondary"}`} aria-pressed={days.includes(i)} aria-label={d} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d.slice(0, 3)}</button>)}</div>}
-        <p className="small" role="status">{whenWords(when)}, your Mac’s local time. If the last run is still working, that run is skipped.</p>
+        <p className="small" role="status">{whenWords(when)}{kind === "manual" ? "" : ", your Mac’s local time"}. If the last run is still working, that run is skipped.</p>
         {to?.kind === "project" && <div className="sc-two">
           <label className="field">Model<select className="input" value={model} onChange={(e) => setModel(e.target.value)}>{[["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className="field">Effort<select className="input" value={effort} onChange={(e) => setEffort(e.target.value)}>{["", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v} value={v}>{v || "Default"}</option>)}</select></label>
         </div>}
-        <label className="field">If Rinne was closed or the Mac was asleep at that time<select className="input" value={missed} onChange={(e) => setMissed(e.target.value as "skip" | "run")}><option value="skip">Skip it</option><option value="run">Run once, next time Rinne is open</option></select></label>
+        {kind !== "manual" && <label className="field">If Rinne was closed or the Mac was asleep at that time<select className="input" value={missed} onChange={(e) => setMissed(e.target.value as "skip" | "run")}><option value="skip">Skip it</option><option value="run">Run once, next time Rinne is open</option></select></label>}
         {schedule && <Webhook id={schedule.id} url={schedule.webhook} on={on} onError={setProblem} />}
         {!schedule && <p className="small">Webhook: save first, then Edit, to let a program on this Mac start it.</p>}
         {problem && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{problem}</p>}

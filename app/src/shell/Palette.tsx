@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ACTIONS, keyLabel, shortcuts, usePrefs } from "../prefs";
 
 /** ⌘K command palette and the ⌘/ shortcuts sheet. Both are role=dialog, so page shortcuts like ⌘N stay quiet under them. */
 export type Cmd = { label: string; group: string; run: () => void };
@@ -50,12 +51,8 @@ export function Palette({ cmds, find, onClose }: { cmds: Cmd[]; find?: (q: strin
 }
 
 const KEYS: [string, string][] = [
-  ["⌘K", "Open the command palette"],
-  ["⌘1 – ⌘9", "Home, Inbox, Bots, Sessions, Harness, Schedules, Library, Usage, Search"],
-  ["⌘/", "Show these shortcuts"],
-  ["⌘N", "New session"],
   ["⌘\\", "Show or hide the sessions list"],
-  ["⌘,", "Settings (Connections)"],
+  ["⌘,", "Settings"],
   ["⌘↵", "Submit: start a task on Home, create a bot, approve in Inbox"],
   ["↵ / ⇧↵", "In a bot chat: send / new line"],
   ["↑ ↓ / ↵", "In the sessions list: move / open the session"],
@@ -63,13 +60,15 @@ const KEYS: [string, string][] = [
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
+  const now = shortcuts(usePrefs());
+  const all = [...ACTIONS.filter(([id]) => now[id]).map(([id, what]) => [keyLabel(now[id]), what]), ...KEYS];
   return (
     <div style={overlay} onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="keys-h" className="card card--pad" style={{ width: "min(480px, calc(100vw - 32px))" }} onMouseDown={(e) => e.stopPropagation()}
+      <div role="dialog" aria-modal="true" aria-labelledby="keys-h" className="card card--pad" style={{ width: "min(480px, calc(100vw - 32px))", maxHeight: "80vh", overflow: "auto" }} onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="row"><h2 id="keys-h">Keyboard shortcuts</h2><button className="btn btn--ghost btn--sm" autoFocus style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
-        <table className="t"><tbody>{KEYS.map(([k, d]) => <tr key={k}><td style={{ whiteSpace: "nowrap" }}><kbd>{k}</kbd></td><td className="small">{d}</td></tr>)}</tbody></table>
-        <p className="small">The menu bar lists them too. In a terminal, ⌘ shortcuts still work; every other key goes to the agent.</p>
+        <table className="t"><tbody>{all.map(([k, d]) => <tr key={k}><td style={{ whiteSpace: "nowrap" }}><kbd>{k}</kbd></td><td className="small">{d}</td></tr>)}</tbody></table>
+        <p className="small">Change them in Settings; the menu bar follows. In a terminal, ⌘ shortcuts still work; every other key goes to the agent.</p>
       </div>
     </div>
   );
