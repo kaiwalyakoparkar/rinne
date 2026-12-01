@@ -264,9 +264,10 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 
 /* Project tabs and file viewer (pages/project/). */
 .pj-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
-.pj-item { display: flex; align-items: center; gap: 8px; min-height: 32px; min-width: 0; }
+@container (max-width: 760px) { .pj-cols { grid-template-columns: minmax(0, 1fr); } }
+.pj-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; min-width: 0; }
 .pj-item > input { flex: none; }
-.pj-acts { flex: none; display: flex; opacity: 0; }
+.pj-acts { position: absolute; right: 0; top: 0; display: flex; background: var(--surface); opacity: 0; }
 .pj-item:hover .pj-acts, .pj-item:focus-within .pj-acts { opacity: 1; }
 .pj-node { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 13px; text-align: left; cursor: pointer; min-width: 0; }
 .pj-node:hover:not(:disabled) { background: var(--ink-a04); }

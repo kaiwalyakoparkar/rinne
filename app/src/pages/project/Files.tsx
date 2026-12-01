@@ -118,7 +118,7 @@ export function FilePanel({ onError }: { onError: (m: string) => void }) {
   if (!at) return null;
   return <>
     <Grip label="Resize the file panel" value={w} min={300} max={Math.max(320, Math.round(innerWidth * 0.6))} from="right" onChange={setW} onReset={() => setW(null)} />
-    <aside className="pj-panel" style={{ width: w }} aria-label="File from the terminal">
+    <aside className="pj-panel" style={{ width: w, maxWidth: "60%" }} aria-label="File from the terminal">
       <Viewer key={`${at.slug}\n${at.at}\n${at.rel}\n${at.n}`} slug={at.slug} at={at.at} rel={at.rel} line={at.line} onError={onError} onClose={() => setAt(null)} onMoved={(to) => setAt(to ? { ...at, rel: to, line: undefined } : null)} />
     </aside>
   </>;

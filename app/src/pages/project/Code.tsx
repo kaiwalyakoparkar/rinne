@@ -122,7 +122,7 @@ export function DiffView({ patch, side }: { patch: string; side: boolean }) {
   }
   return (
     <div className="pj-code" tabIndex={0} aria-label="Changes">
-      <table className="pj-diff" style={side ? { tableLayout: "fixed" } : undefined}><tbody>
+      <table className="pj-diff" style={side ? { tableLayout: "fixed" } : undefined}>{side && <colgroup><col style={{ width: 44 }} /><col /><col style={{ width: 44 }} /><col /></colgroup>}<tbody>
         {side
           ? pairs.map(([l, r], i) => (l?.kind === "@" ? <tr key={i}><td colSpan={4} className="pj-hunk">{l.text}</td></tr> : <tr key={i}>{cell(l, l?.a)}{cell(r, r?.b)}</tr>))
           : rows.map((r, i) => (r.kind === "@" ? <tr key={i}><td colSpan={3} className="pj-hunk">{r.text}</td></tr> : <tr key={i}><td className="pj-no">{r.a ?? ""}</td>{cell(r, r.b)}</tr>))}

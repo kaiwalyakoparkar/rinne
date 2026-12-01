@@ -117,7 +117,7 @@ export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOp
     );
   };
   return (
-    <div className="scroll"><div className="main">
+    <div className="scroll" style={{ containerType: "inline-size" }}><div className="main">
       <div className="pj-cols">
         <div className="stack" style={{ gap: 16 }}>
           <div className="row"><span className="eyebrow">Tracks</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => setTrack({ from: "", to: "", folder: "" })}>{icons.plus}New track</button></div>
