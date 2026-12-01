@@ -32,6 +32,7 @@ export const icons = {
   git: I(["M6 3v12M18 9a9 9 0 0 1-9 9"], <><circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" /></>),
   beside: I(["M12 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
   close: I(["M6 6l12 12M18 6L6 18"]),
+  clock: I(["M12 7.5V12l3 2"], <circle cx="12" cy="12" r="9" />),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
@@ -65,6 +66,7 @@ export function Rail(p: {
     ["sessions", "Sessions", icons.sessions, { page: "sessions" }],
     ["harness", "Harness", icons.harness, { page: "harness" }],
     ["connections", "Connections", icons.connections, { page: "connections" }],
+    ["schedules", "Schedules", icons.clock, { page: "schedules" }],
   ];
   const item = (on: boolean): React.CSSProperties => ({
     display: "flex", alignItems: "center", gap: 12, minHeight: 32, padding: "0 12px", borderRadius: 10, border: 0, width: "100%", textAlign: "left", cursor: "pointer",

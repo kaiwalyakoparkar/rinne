@@ -59,9 +59,25 @@ const handlers: Record<string, (a: any) => unknown> = {
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
   project_context: () => [{ workspace: "lantern", repo: "/Users/you/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }],
 };
+const at = (d: number, h: number, m = 0) => { const x = new Date(); return +new Date(x.getFullYear(), x.getMonth(), x.getDate() + d, h, m); };
+const schedRun = (id: string, name: string, at_ms: number, result = "started", reason = "", o = {}) => ({ id, name, at_ms, result, reason, trigger: "timer", terminal: result === "started" ? "lantern--triage-1" : null, bot: null, ...o });
+let schedules: any[] = [
+  { id: "s1", name: "Morning issue check", prompt: "Read issues opened since yesterday and suggest labels.", target: { kind: "project", slug: "lantern", track: "src/upload/" }, when: { kind: "weekdays", time: 540 }, model: "sonnet", effort: "", on: true, missed: "run", next_ms: at(1, 9), last: schedRun("s1", "Morning issue check", at(0, 9)), webhook: "http://127.0.0.1:52814/hook/5f1c0a" },
+  { id: "s2", name: "Watch the build", prompt: "Check CI.", target: { kind: "project", slug: "lantern", track: "" }, when: { kind: "every", minutes: 15 }, model: "", effort: "", on: true, missed: "skip", next_ms: now + 9 * 60e3, last: schedRun("s2", "Watch the build", now - 6 * 60e3, "skipped", "The last run is still working."), webhook: null },
+  { id: "s3", name: "Weekly triage summary", prompt: "Summarise the week.", target: { kind: "bot", slug: "triage-bot", separate: false }, when: { kind: "weekly", days: [0, 4], time: 990 }, model: "", effort: "", on: false, missed: "skip", next_ms: null, last: schedRun("s3", "Weekly triage summary", at(-3, 16, 30), "failed", "The bot stopped before the prompt could be sent. Open it to see why.", { bot: "triage-bot" }), webhook: null },
+];
+const schedRuns = () => [...schedules.map((s) => s.last).filter(Boolean), schedRun("s1", "Morning issue check", at(-1, 9)), schedRun("s1", "Morning issue check", at(-2, 9), "skipped", "Rinne was closed or the Mac was asleep at that time.")];
+handlers.schedule_list = () => schedules;
+handlers.schedule_save = ({ schedule: s }) => { const id = s.id || `s${schedules.length + 1}`; const old = schedules.find((x) => x.id === id); const n = { last: null, webhook: null, ...old, ...s, id, next_ms: s.on ? at(1, 9) : null }; schedules = old ? schedules.map((x) => (x.id === id ? n : x)) : [...schedules, n]; return id; };
+handlers.schedule_delete = ({ id }) => { schedules = schedules.filter((s) => s.id !== id); return null; };
+handlers.schedule_run = ({ id }) => { const s = schedules.find((x) => x.id === id); return (s.last = schedRun(id, s.name, Date.now(), "started", "", { trigger: "manual" })); };
+handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
+handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
+handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
+handlers.reply_quiet = () => false;
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
-  for (const k of ["workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context"]) handlers[k] = () => [];
+  for (const k of ["schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context"]) handlers[k] = () => [];
   handlers.harness_overview = () => ({ patterns: [], latest: [] });
 }
 // ?trust: a session and the bot wait on Claude Code's folder-trust question.
