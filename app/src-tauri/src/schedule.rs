@@ -2,7 +2,7 @@
 //! sends its prompt to the bot. When a run is due is decided in rinne_core::schedule; this file does it.
 
 use crate::loops::home;
-use crate::sessions::{model_args, start_session, terminals};
+use crate::sessions::{model_args, start_session, terminals, StartOpts};
 use crate::{bots, AppState};
 use rinne_core::schedule::{self as core, Clock, Due, Record, Run, Schedule, Store, Target};
 use rinne_core::workspace::Workspace;
@@ -132,7 +132,7 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
             }
             let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
             let name = core::run_name(&rec.s.name, &taken);
-            let term = start_session(&st, slug, &name, &rec.s.name, &prompt, track, &rec.s.model, &rec.s.effort).await?;
+            let term = start_session(&st, slug, &name, &rec.s.name, &StartOpts { prompt, track: track.clone(), model: rec.s.model.clone(), effort: rec.s.effort.clone(), ..Default::default() }).await?;
             let _ = std::fs::write(ws.session(&name).dir.join("schedule"), &rec.s.id); // the clock mark in Sessions
             let id = rec.s.id.clone();
             let _ = app.state::<Schedules>().change(|all| {
