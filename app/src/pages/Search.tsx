@@ -10,18 +10,20 @@ import { Markdown } from "./Markdown";
 export function hitRoute(h: Hit): Route {
   switch (h.kind) {
     case "bot": return { page: "bots", bot: h.bot ?? undefined };
+    case "channel": return { page: "bots", channel: h.channel ?? undefined };
     case "workflow": return { page: "workflow", name: h.title };
     case "file": return { page: "library", tab: "files", path: h.path };
     case "plan": return { page: "library", tab: "plans", path: h.path };
     case "schedule": return { page: "schedules" };
     default:
+      if (h.channel) return { page: "bots", channel: h.channel };
       if (h.path) return { page: "search", talk: h.path, entry: h.entry ?? undefined };
       // A discarded session is not on the Sessions page: look for its conversation instead.
       return h.discarded ? { page: "search", q: h.title } : { page: "sessions", session: h.terminal || undefined };
   }
 }
 const KIND: Record<Hit["kind"], [string, string]> = {
-  project: ["Project", "Projects"], session: ["Session", "Sessions"], bot: ["Bot", "Bots"], message: ["Conversation", "Conversations"],
+  project: ["Project", "Projects"], session: ["Session", "Sessions"], bot: ["Bot", "Bots"], channel: ["Channel", "Channels"], message: ["Conversation", "Conversations"],
   file: ["File", "Files"], plan: ["Plan or agent file", "Plans and agent files"], schedule: ["Schedule", "Schedules"], workflow: ["Workflow", "Workflows"],
 };
 const KINDS = Object.keys(KIND) as Hit["kind"][];

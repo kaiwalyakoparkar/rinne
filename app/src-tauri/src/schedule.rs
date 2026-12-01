@@ -20,9 +20,6 @@ pub struct Schedules {
     file: Mutex<()>,
     /// Schedules being started now: a second start at the same moment is skipped.
     busy: Mutex<HashSet<String>>,
-    /// One prompt at a time per bot, and which schedule sent the last one.
-    bots: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    bot_last: Mutex<HashMap<String, String>>,
     /// Webhook listener (port, task): only while some schedule has its webhook on.
     hook: tokio::sync::Mutex<Option<(u16, tauri::async_runtime::JoinHandle<()>)>>,
     port: Mutex<Option<u16>>,
@@ -105,6 +102,21 @@ async fn fire(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>) 
     run
 }
 
+/// What became of a prompt that waited for a bot: its own history line.
+pub(crate) fn later(app: &AppHandle, id: &str, trigger: &str, result: &str, reason: &str) {
+    let sch = app.state::<Schedules>();
+    if let Some(rec) = sch.load().unwrap_or_default().into_iter().find(|r| r.s.id == id) {
+        let run = new_run(&rec, trigger, result, reason);
+        sch.log(&run);
+        tell_failed(app, &run);
+    }
+}
+
+/// Unreadable counts as there: a prompt is not dropped because the list could not be read.
+pub(crate) fn exists(app: &AppHandle, id: &str) -> bool {
+    app.state::<Schedules>().load().map_or(true, |all| all.iter().any(|r| r.s.id == id))
+}
+
 /// A run that failed while you look elsewhere: say so.
 fn tell_failed(app: &AppHandle, run: &Run) {
     if run.result == "failed" && !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
@@ -145,37 +157,25 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
         }
         Target::Bot { slug, separate } => {
             let b = bot(app, slug).await?;
-            let sch = app.state::<Schedules>();
-            if busy_word(b.state.as_deref(), b.activity.as_deref()) && sch.bot_last.lock().unwrap().get(slug) == Some(&rec.s.id) {
+            let waits = rinne_core::bots::ChatStore::load(&home(), slug).queue.iter().any(|q| q.schedule == rec.s.id);
+            if waits {
+                return Err(Stop::Skip("The last run's prompt still waits for the bot.".into()));
+            }
+            if busy_word(b.state.as_deref(), b.activity.as_deref()) && bots::last_sent(slug).as_ref() == Some(&rec.s.id) {
                 return Err(Stop::Skip("The bot is still working on the last run.".into()));
             }
-            let (a, r, t, separate) = (app.clone(), rec.clone(), trigger.to_string(), *separate);
-            let mut task = tauri::async_runtime::spawn(async move {
-                let r = deliver(&a, &r, &prompt, separate).await;
-                drop(busy);
-                r
-            });
-            match tokio::time::timeout(Duration::from_secs(6), &mut task).await {
-                Ok(r) => Ok((r.map_err(e)??, String::new())),
-                // Busy or just starting: it waits its turn. A failure after this gets its own history line.
-                Err(_) => {
-                    let (a, rec) = (app.clone(), rec.clone());
-                    tauri::async_runtime::spawn(async move {
-                        if let Ok(Err(why)) = task.await {
-                            let run = new_run(&rec, &t, "failed", &why);
-                            a.state::<Schedules>().log(&run);
-                            tell_failed(&a, &run);
-                        }
-                    });
-                    Ok((b.terminal, "The bot was busy or not running: the prompt is sent as soon as it is ready.".into()))
-                }
-            }
+            let q = rinne_core::bots::Queued { id: rinne_core::bots::uuid(), text: prompt, schedule: rec.s.id.clone(), trigger: trigger.into(), separate: *separate };
+            let note = match bots::deliver(app, slug, q).await? {
+                bots::Delivered::Sent => String::new(),
+                bots::Delivered::Waits(why) => why.into(),
+            };
+            drop(busy);
+            Ok((bots::bot_terminal(slug).ok(), note))
         }
     }
 }
 
 struct BotNow {
-    terminal: Option<String>,
     state: Option<String>,
     activity: Option<String>,
 }
@@ -184,72 +184,7 @@ async fn bot(app: &AppHandle, slug: &str) -> Result<BotNow, String> {
     let list = serde_json::to_value(bots::bot_list(app.state::<AppState>()).await?).map_err(e)?;
     let b = list.as_array().into_iter().flatten().find(|b| b["slug"] == slug).ok_or_else(|| format!("The bot {slug} no longer exists. Edit the schedule to pick another, or delete it."))?;
     let s = |k: &str| b[k].as_str().map(str::to_owned);
-    Ok(BotNow { terminal: s("terminal"), state: s("state"), activity: s("activity") })
-}
-
-/// What to do for a bot right now, so its prompt gets in: Start it, Restart it (fresh conversation), Send, or Wait.
-#[derive(Debug, PartialEq)]
-enum Step {
-    Start,
-    Restart,
-    Send,
-    Wait,
-    Gone,
-}
-
-/// `started`: this run started it. A bot just started reads "idle" before its opening turn (and during the trust
-/// question on some screens), so then only a finished turn counts.
-fn step(state: Option<&str>, activity: Option<&str>, separate: bool, started: bool, saw_work: bool) -> Step {
-    match (state == Some("live"), activity) {
-        (false, _) if started => Step::Gone,
-        (false, _) => Step::Start,
-        (true, Some("done" | "idle")) if separate && !started => Step::Restart,
-        (true, Some("done")) => Step::Send,
-        (true, Some("idle")) if !started || saw_work => Step::Send,
-        _ => Step::Wait,
-    }
-}
-
-/// Send a prompt to a bot once it is at its prompt. Goes through the bot's own commands, so its tools, folders and the
-/// gate are exactly those of a bot you start by hand.
-async fn deliver(app: &AppHandle, rec: &Record, prompt: &str, separate: bool) -> Result<Option<String>, String> {
-    let Target::Bot { slug, .. } = &rec.s.target else { return Err("not a bot schedule".into()) };
-    let sch = app.state::<Schedules>();
-    let lock = Arc::clone(sch.bots.lock().unwrap().entry(slug.clone()).or_default());
-    let turn = lock.lock_owned().await;
-    let until = Instant::now() + Duration::from_secs(15 * 60);
-    let (mut started, mut saw_work) = (false, false);
-    loop {
-        let st = app.state::<AppState>();
-        terminals(&st).await?; // bot_list reads "not running" when the engine does not answer; do not start twice
-        let b = bot(app, slug).await?;
-        saw_work |= started && b.activity.as_deref() == Some("working");
-        match step(b.state.as_deref(), b.activity.as_deref(), separate, started, saw_work) {
-            Step::Send => {
-                bots::bot_say(slug.clone(), prompt.into(), st).await?;
-                sch.bot_last.lock().unwrap().insert(slug.clone(), rec.s.id.clone());
-                // Let its state catch up before the next schedule looks at this bot.
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(8)).await;
-                    drop(turn);
-                });
-                return Ok(b.terminal);
-            }
-            s @ (Step::Start | Step::Restart) => {
-                if s == Step::Restart {
-                    bots::bot_stop(slug.clone(), app.state::<AppState>()).await?;
-                }
-                bots::bot_start(slug.clone(), st).await?;
-                started = true;
-            }
-            Step::Gone => return Err("The bot stopped before the prompt could be sent. Open it to see why.".into()),
-            Step::Wait => {}
-        }
-        if Instant::now() > until {
-            return Err(if b.activity.as_deref() == Some("trust") { "Claude Code is asking whether to trust the bot's folder. Answer it, then run this again." } else { "The bot stayed busy for 15 minutes, so the prompt was not sent." }.into());
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
+    Ok(BotNow { state: s("state"), activity: s("activity") })
 }
 
 /// The timer. Only in the app that owns this data folder (the caller checks), so two open Rinnes never both fire.
@@ -689,22 +624,6 @@ mod tests {
         assert_eq!(all[0].clock, Clock { cursor: 9500, day: None });
         s.id = "gone".into();
         assert!(put(&mut all, s, 1).is_err());
-    }
-
-    #[test]
-    fn a_bot_gets_its_prompt_only_at_its_prompt() {
-        let s = |st, act, sep, started, saw| step(st, act, sep, started, saw);
-        assert_eq!(s(None, None, false, false, false), Step::Start);
-        assert_eq!(s(Some("finished"), None, false, false, false), Step::Start);
-        assert_eq!(s(Some("live"), Some("done"), false, false, false), Step::Send);
-        assert_eq!(s(Some("live"), Some("working"), false, false, false), Step::Wait);
-        assert_eq!(s(Some("live"), Some("trust"), false, true, false), Step::Wait);
-        assert_eq!(s(Some("live"), Some("blocked"), true, false, false), Step::Wait, "never restarts a bot that waits for you");
-        assert_eq!(s(Some("live"), Some("idle"), false, true, false), Step::Wait, "not before its opening turn");
-        assert_eq!(s(Some("live"), Some("idle"), false, true, true), Step::Send);
-        assert_eq!(s(Some("live"), Some("idle"), true, false, false), Step::Restart);
-        assert_eq!(s(Some("live"), Some("done"), true, true, true), Step::Send);
-        assert_eq!(s(None, None, true, true, true), Step::Gone, "does not start it again and again");
     }
 
     #[test]

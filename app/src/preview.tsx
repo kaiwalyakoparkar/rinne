@@ -5,6 +5,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import * as P from "./pages/Project";
+import { botHandlers } from "./pages/bots/preview";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -49,12 +50,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
-  bot_list: () => [{ slug: "triage-bot", name: "Triage bot", role: "Sorts new issues", colour: "gold", repo: "/Users/you/code/lantern", model: "sonnet", tools: ["shell"], job: "When I ask, read new issues and suggest labels and a priority.", effort: "medium", pinned: true, memory: "Labels: bug, docs", workspace: "lantern", terminal: "lantern--bot-triage-bot", state: null, activity: null }],
-  bot_thread: () => [
-    { kind: "user", text: "Any new issues today?", at: new Date(now - 300e3).toISOString() },
-    { kind: "progress", text: "Read issues #450–#452", at: new Date(now - 280e3).toISOString() },
-    { kind: "bot", text: "Three new issues.\n#450 docs typo → docs, P3\n#451 crash when the cache folder is missing → bug, P1\n#452 search fails over 2 GB → bug, P2", at: new Date(now - 240e3).toISOString() },
-  ],
+  ...botHandlers,
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }],
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
@@ -110,7 +106,7 @@ Object.assign(handlers, {
     { role: "tool", text: "", tool: { id: "t", name: "Edit", input: { file_path: "src/upload/chunk.ts" }, result: "ok", failed: false } },
   ].map((e, i) => ({ ...e, time: "", at_ms: now - 3600e3 + i * 60e3, usage: null, model: "claude-opus-5-5" })),
 });
-const pMarks: Record<string, any> = { "old-site": { label: "", snooze_until: 0, done: true }, "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
+const pMarks: Record<string, any> = { "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
 const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
@@ -136,6 +132,8 @@ Object.assign(handlers, {
   session_screens: () => [...sessions, ...others.flatMap((o) => o.sessions)].filter((s) => s.state === "live").map((s) => [s.terminal, ["● Read(src/upload/chunk.ts)", "  ⎿ 214 lines", "● The crash comes from the missing folder.", "", `> ${s.name}`]]),
   session_defaults_get: () => ({ project: null, global: null, session: { model: "opus", effort: "high", mode: "plan" } }),
   session_defaults_set: () => null,
+  session_draft: () => ({ name: "", task: "Suggest labels for #452", inputs: [], steps: [{ text: "Read the issue", review: false }, { text: "Post the labels", review: true }], rules: ["Use only labels the repo has."] }),
+  workflow_save_draft: ({ draft }: any) => draft.name,
 });
 handlers.terminal_states = () => [...sessions, ...(handlers.bot_list({}) as typeof sessions)].filter((s) => s.terminal && s.state).map((s) => [s.terminal, s.state, s.activity]);
 // ?project: the project tabs on their own, until the Sessions page mounts them.
@@ -151,7 +149,7 @@ const pFiles: Record<string, string> = {
 let pTask: any = { state: null, exit_code: null }, pOk = "", pStamp = 1;
 Object.assign(handlers, {
   project_read: () => pInfo, project_marks: () => ({ lantern: pInfo.state, ...pMarks }), project_free_notes: ({ on }: any) => { (pInfo.state as any).free_notes = on; return null; },
-  project_label: ({ slug, label }: any) => { pState(slug).label = label; return null; }, project_snooze: ({ slug, until }: any) => { pState(slug).snooze_until = until; return null; }, project_done: ({ slug, done }: any) => { pState(slug).done = done; return null; },
+  project_label: ({ slug, label }: any) => { pState(slug).label = label; return null; }, project_snooze: ({ slug, until }: any) => { pState(slug).snooze_until = until; return null; }, project_done: ({ slug, done }: any) => { Object.assign(pState(slug), { done, kept_active: !done }); return null; },
   project_track: ({ from, to, folder }: any) => { pInfo.state.tracks = [...pInfo.state.tracks.filter((t) => t.name !== from), ...(to ? [{ name: to, folder }] : [])]; return null; },
   project_unattach: () => { pInfo.state.folders = []; return null; }, project_link: () => null,
   project_list_change: ({ file, op, line, value }: any) => { const all = file === "todos.md" ? [pInfo.notes.todos] : pInfo.notes.phases.map((p) => p.items); for (const l of all) { const i = l.findIndex((x) => x.line === line); if (op === "tick" && i >= 0) l[i] = { ...l[i], done: !l[i].done }; if (op === "edit" && i >= 0) l[i] = { ...l[i], text: value }; if (op === "remove" && i >= 0) l.splice(i, 1); } if (op === "add") (file === "todos.md" ? pInfo.notes.todos : pInfo.notes.phases.find((p) => p.line === line)!.items).push({ line: Math.random(), text: value, done: false }); return null; },

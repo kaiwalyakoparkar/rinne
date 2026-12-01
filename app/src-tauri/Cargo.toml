@@ -36,5 +36,5 @@ tauri-plugin-notification = "2"
 objc2 = "0.6.5" # already in the tree via tao; used to catch Dock Quit (native.rs)
 # Already in the tree too: ask macOS whether Rinne may show notifications, and ask the user (native.rs)
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] } # NSFileManager: the Trash (project.rs)
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] } # NSFileManager: move files to the Trash
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }

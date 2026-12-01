@@ -1,0 +1,151 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { icons } from "../../shell/Shell";
+import { pick } from "../../pick";
+import { failed } from "../../api";
+import { Bot, BotInfo } from "./types";
+import { Identity, ModelEffort, NotGit, notGitPath, Tools } from "./Form";
+import { BotRoutines } from "./BotRoutines";
+import { Confirm } from "./Roster";
+import { bytes } from "./rows";
+
+const MODES: [string, string, string][] = [
+  ["", "Claude Code’s default", "Whatever your own Claude Code uses."],
+  ["manual", "Ask", "Claude Code asks before edits and commands."],
+  ["plan", "Plan only", "Reads and plans; you approve the plan before it edits."],
+  ["acceptEdits", "Accept edits", "Edits its copy without asking."],
+  ["auto", "Auto", "Claude Code judges each call and blocks risky ones."],
+  ["dontAsk", "Don’t ask", "Refuses anything it would have to ask about."],
+];
+const FIELDS: (keyof Bot)[] = ["name", "role", "colour", "face", "model", "backup_model", "effort", "job", "repo", "tools", "mode", "add_dirs", "deny_dirs", "skills_off", "when_busy", "plan_first", "notify"];
+const botOf = (b: BotInfo): Bot => Object.fromEntries([["slug", b.slug], ["pinned", b.pinned], ...FIELDS.map((k) => [k, b[k]])]) as Bot;
+
+function Sec({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+  return <details className="bt-sec" open={open}><summary>{title}</summary><div className="stack">{children}</div></details>;
+}
+
+function Memories({ b, onError }: { b: BotInfo; onError: (m: string) => void }) {
+  const [list, setList] = useState<string[] | null>(null);
+  const [q, setQ] = useState("");
+  const [add, setAdd] = useState("");
+  const [edit, setEdit] = useState<{ old: string; text: string } | null>(null);
+  // The bot edits memory.md too: its text arrives with every roster refresh, so re-read when that changes.
+  useEffect(() => { invoke<string[]>("bot_memories", { slug: b.slug }).then(setList).catch((e) => onError(failed("read its memories", e))); }, [b.slug, b.memory]);
+  const set = (old: string | null, now: string | null) => invoke<string[]>("bot_memory_set", { slug: b.slug, old, new: now }).then((l) => { setList(l); setEdit(null); if (!old) setAdd(""); }, (e) => onError(failed("change its memories", e)));
+  const show = (m: string) => m.replace(/^- /, "").replace(/\n\s+/g, "\n");
+  const shown = (list ?? []).filter((m) => m.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <>
+      <p className="small">Short notes it reads at the start of each chat. You and the bot both add to them.</p>
+      {(list?.length ?? 0) > 5 && <input className="input sx-search" type="search" aria-label="Search memories" placeholder="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {list && !list.length && <p className="small">Nothing yet.</p>}
+      {list && list.length > 0 && !shown.length && <p className="small">No memory matches.</p>}
+      {shown.map((m, i) => edit?.old === m ? (
+        <form key={m + i} className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); set(m, edit.text); }}><textarea className="textarea" rows={2} autoFocus aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ old: m, text: e.target.value })} /><div className="row"><button className="btn btn--primary btn--sm" disabled={!edit.text.trim()}>Save</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setEdit(null)}>Cancel</button></div></form>
+      ) : (
+        <div key={m + i} className="bt-mem"><span style={{ whiteSpace: "pre-wrap", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{show(m)}</span><button className="btn btn--ghost btn--sm" onClick={() => setEdit({ old: m, text: show(m) })}>Edit</button><button className="btn btn--ghost btn--sm" aria-label={`Delete memory: ${show(m)}`} onClick={() => set(m, null)}>Delete</button></div>
+      ))}
+      <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (add.trim()) set(null, add); }}><input className="input sx-search" aria-label="New memory" placeholder="Add a memory" value={add} onChange={(e) => setAdd(e.target.value)} /><button className="btn btn--secondary btn--sm" disabled={!add.trim()}>Add</button></form>
+    </>
+  );
+}
+
+function Dirs({ label, hint, list, set, onError }: { label: string; hint: string; list: string[]; set: (l: string[]) => void; onError: (m: string) => void }) {
+  return (
+    <div className="stack" style={{ gap: 8 }}><b style={{ fontSize: 13 }}>{label}</b><span className="small">{hint}</span>
+      {list.map((d) => <div key={d} className="bt-mem"><span className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{d}</span><button className="btn btn--ghost btn--sm" aria-label={`Remove ${d}`} onClick={() => set(list.filter((x) => x !== d))}>Remove</button></div>)}
+      <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => pick("folder", label).then((p) => { if (p && !list.includes(p)) set([...list, p]); }).catch((e) => onError(failed("choose a folder", e)))}>Add a folder…</button></div>
+  );
+}
+
+type Files = { copy: string | null; changes: string[]; attachments: [string, number][]; chats: number; chat_bytes: number };
+function FilesSec({ b, onError }: { b: BotInfo; onError: (m: string) => void }) {
+  const [f, setF] = useState<Files | null>(null);
+  const load = () => invoke<Files>("bot_files", { slug: b.slug }).then(setF).catch((e) => onError(failed("list its files", e)));
+  useEffect(() => { load(); }, [b.slug, b.last_at]);
+  const reveal = (what: string) => invoke("bot_reveal", { slug: b.slug, what }).catch((e) => onError(failed("open Finder", e)));
+  if (!f) return <p className="small">Loading…</p>;
+  return (
+    <>
+      <b style={{ fontSize: 13 }}>Its copy of the repo</b>
+      {f.copy ? <><span className="mono" style={{ overflowWrap: "anywhere" }}>{f.copy}</span><span className="small">{f.changes.length ? `${f.changes.length} changed: ${f.changes.slice(0, 6).join(", ")}${f.changes.length > 6 ? "…" : ""}` : "No changes."}</span><button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => reveal("copy")}>Show in Finder</button></> : <span className="small">Made when the bot first starts.</span>}
+      <b style={{ fontSize: 13 }}>Attachments</b>
+      {!f.attachments.length && <span className="small">None. Attach files from the message box.</span>}
+      {f.attachments.map(([n, size]) => <div key={n} className="bt-mem"><button className="btn btn--ghost btn--sm sx-trunc" style={{ flex: 1, minWidth: 0, justifyContent: "flex-start" }} title="Show in Finder" onClick={() => reveal(n)}>{n}</button><span className="small">{bytes(size)}</span><button className="btn btn--ghost btn--sm" aria-label={`Move ${n} to the Trash`} onClick={() => invoke("bot_attachment_remove", { slug: b.slug, name: n }).then(load, (e) => onError(failed("remove the file", e)))}>Remove</button></div>)}
+      <span className="small">Chats: {f.chats}, {bytes(f.chat_bytes)}.</span>
+    </>
+  );
+}
+
+function Skills({ b, f, set, onError }: { b: BotInfo; f: Bot; set: (b: Bot) => void; onError: (m: string) => void }) {
+  const [list, setList] = useState<[string, string][] | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => { invoke<[string, string][]>("bot_skills", { slug: b.slug }).then(setList).catch((e) => onError(failed("list skills", e))); }, [b.slug]);
+  if (!list) return <p className="small">Loading…</p>;
+  if (!list.length) return <p className="small">No Claude Code skills are installed.</p>;
+  const shown = list.filter(([n, w]) => (n + w).toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <>
+      <p className="small">Claude Code skills on this Mac. Switch off what this bot should not use.</p>
+      {list.length > 8 && <input className="input sx-search" type="search" aria-label="Search skills" placeholder="Search skills" value={q} onChange={(e) => setQ(e.target.value)} />}
+      <div className="stack" style={{ gap: 4, maxHeight: 260, overflow: "auto" }}>{shown.map(([n, where]) => <label key={n} className="row" style={{ gap: 8, minHeight: 28 }}><input type="checkbox" checked={!f.skills_off.includes(n)} onChange={(e) => set({ ...f, skills_off: e.target.checked ? f.skills_off.filter((x) => x !== n) : [...f.skills_off, n] })} /><span className="sx-trunc" style={{ flex: 1 }}>{n}</span><span className="small">{where}</span></label>)}</div>
+    </>
+  );
+}
+
+/** Bot settings, beside the chat. Switches are saved with Save; memories and files at once. */
+export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClose: () => void; onRefresh: () => void; onError: (m: string) => void }) {
+  const [f, setF] = useState<Bot>(() => botOf(b));
+  const [notGit, setNotGit] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [sure, setSure] = useState<"history" | "chat" | null>(null);
+  const dirty = FIELDS.some((k) => JSON.stringify(f[k]) !== JSON.stringify(b[k]));
+  const set = (n: Bot) => { setSaved(false); setF(n); };
+  async function save() {
+    setNotGit(null);
+    try { await invoke("bot_save", { bot: { ...f, pinned: b.pinned }, memory: null, create: false }); setSaved(true); onRefresh(); } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(failed("save the bot", e)); }
+  }
+  // Saving turns picked folders into real paths: take what was saved.
+  useEffect(() => { if (saved) setF(botOf(b)); }, [JSON.stringify(botOf(b))]);
+  const run = (cmd: string, what: string) => { setSure(null); invoke(cmd, { slug: b.slug }).then(onRefresh, (e) => onError(failed(what, e))); };
+  const mode = MODES.find(([k]) => k === f.mode) ?? MODES[0];
+  return (
+    <aside className="bt-panel" aria-label={`Settings of ${b.name}`}>
+      <header className="row bt-panelhead"><h2>Settings</h2><button className="btn--icon" style={{ marginLeft: "auto" }} aria-label="Close settings" onClick={onClose}>{icons.close}</button></header>
+      <div className="bt-panelbody">
+        <Sec title="Identity" open><Identity b={f} set={set} /><span className="mono">~/Rinne/bots/{b.slug}</span></Sec>
+        <Sec title="Model and effort"><ModelEffort b={f} set={set} backup /></Sec>
+        <Sec title="Instructions"><label className="field">What it helps with<textarea className="textarea" rows={8} value={f.job} onChange={(e) => set({ ...f, job: e.target.value })} /></label><span className="small">Kept in bot.md. A chat keeps the instructions it began with: new ones apply from the next new chat.</span><button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke("bot_reveal", { slug: b.slug, what: "bot" }).catch((e) => onError(failed("open Finder", e)))}>Show bot.md in Finder</button></Sec>
+        <Sec title="Memories"><Memories b={b} onError={onError} /></Sec>
+        <Sec title="Skills"><Skills b={b} f={f} set={set} onError={onError} /></Sec>
+        <Sec title="Files"><FilesSec b={b} onError={onError} /></Sec>
+        <Sec title="Routines"><BotRoutines bot={b.slug} onError={onError} /></Sec>
+        <Sec title="Permissions">
+          <label className="field">Permission mode<select className="input" value={f.mode} onChange={(e) => set({ ...f, mode: e.target.value })}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><span className="small" style={{ fontWeight: 400 }}>{mode[2]} In every mode, anything that leaves its copy waits for you.</span></label>
+          <Tools b={f} set={set} />
+        </Sec>
+        <Sec title="Folders">
+          <Dirs label="Also allowed" hint="Claude Code may read and search these. Writing there still waits for you. It asks once when the bot starts." list={f.add_dirs} set={(l) => set({ ...f, add_dirs: l })} onError={onError} />
+          <Dirs label="Excluded" hint="Its file tools are refused here. Shell commands can still name them, and wait for you as always." list={f.deny_dirs} set={(l) => set({ ...f, deny_dirs: l })} onError={onError} />
+        </Sec>
+        <Sec title="Notices">
+          <label className="field">Notify me about<select className="input" value={f.notify} onChange={(e) => set({ ...f, notify: e.target.value })}><option value="">Everything</option><option value="needs">Only when it needs me</option><option value="none">Nothing</option></select></label>
+          {b.muted && <span className="small">This bot is muted in the list, so it sends no notices now.</span>}
+        </Sec>
+        <Sec title="Advanced">
+          <label className="field">While it works, a new message<select className="input" value={f.when_busy} onChange={(e) => set({ ...f, when_busy: e.target.value })}><option value="">Waits until the turn ends</option><option value="interrupt">Stops it and is sent now</option></select></label>
+          <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={f.plan_first} onChange={(e) => set({ ...f, plan_first: e.target.checked })} />Show a plan first, then wait for my go</label>
+          <label className="field">Repo<input className="input mono" value={f.repo} onChange={(e) => set({ ...f, repo: e.target.value })} /></label>
+          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}><button className="btn btn--secondary btn--sm" onClick={() => setSure("chat")}>New chat</button><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => setSure("history")}>Delete chat history…</button></div>
+        </Sec>
+        {notGit && <NotGit path={notGit} onDone={save} onCancel={() => setNotGit(null)} onError={onError} />}
+      </div>
+      {(dirty || saved) && <footer className="bt-panelfoot">
+        {dirty ? <><span className="small">Not saved yet</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => setF(botOf(b))}>Undo</button><button className="btn btn--primary btn--sm" onClick={save}>Save</button></>
+          : <><span className="small">{b.state === "live" ? "Saved. Applies when the bot next starts." : "Saved."}</span>{b.state === "live" && <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => { setSaved(false); run("bot_start", "restart the bot"); }}>Restart now</button>}</>}
+      </footer>}
+      {sure === "history" && <Confirm title="Delete chat history?" action="Move to Trash" onNo={() => setSure(null)} onYes={() => run("bot_history_delete", "delete the history")} body={<span>Every chat of {b.name} {b.state === "live" ? "except the one running now " : ""}goes to the Trash. Its memories and files stay.</span>} />}
+      {sure === "chat" && <Confirm title="Start a new chat?" action="New chat" onNo={() => setSure(null)} onYes={() => run("bot_new_chat", "start a new chat")} body={<span>{b.activity === "working" ? "What it is doing now stops. " : ""}This chat stays in the list, and you can carry on with it later.</span>} />}
+    </aside>
+  );
+}

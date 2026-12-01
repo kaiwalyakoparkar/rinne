@@ -9,7 +9,7 @@
 //! - [`Words`]: "all these words, any case" matching plus a snippet around the hit.
 
 use crate::workspace::Workspace;
-use crate::{bots, draft};
+use crate::{bots, channels, draft};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -197,7 +197,7 @@ pub fn places(home: &Path, user_home: &Path) -> Vec<Place> {
         for s in reg.sessions {
             let dir = root.join("sessions").join(&s.name);
             let copy = dir.join("copy");
-            let bot = bot_of(&bots, &s.name);
+            let bot = bot_of(&bots, &ws.slug, &s.name);
             out.push(Place {
                 kind: if bot.is_some() { "bot" } else { "session" }.into(),
                 title: bot.map(|b| b.name.clone()).unwrap_or_else(|| s.task.lines().next().unwrap_or("").trim().to_owned()),
@@ -216,11 +216,10 @@ pub fn places(home: &Path, user_home: &Path) -> Vec<Place> {
     out
 }
 
-/// The bot whose session this is: `bot-<slug>` or `bot-<slug>-<n>` (Rinne keeps the first 36 letters of `bot-<slug>`).
-fn bot_of<'a>(bots: &'a [bots::Bot], session: &str) -> Option<&'a bots::Bot> {
-    let base = |b: &bots::Bot| format!("bot-{}", b.slug).chars().take(36).collect::<String>();
-    bots.iter().find(|b| base(b) == session)
-        .or_else(|| bots.iter().find(|b| session.strip_prefix(&format!("{}-", base(b))).is_some_and(|n| n.parse::<u32>().is_ok())))
+/// The bot whose session this is (also under names an older Rinne gave).
+fn bot_of<'a>(bots: &'a [bots::Bot], ws: &str, session: &str) -> Option<&'a bots::Bot> {
+    let all: Vec<String> = bots.iter().map(|b| b.slug.clone()).collect();
+    bots.iter().find(|b| bots::owns(ws, &b.slug, &all, session))
 }
 
 pub(crate) fn modified_ms(m: &fs::Metadata) -> i64 {
@@ -565,7 +564,7 @@ fn roots(home: &Path, place: &Place) -> Vec<(&'static str, PathBuf)> {
 
 fn bot_roots(home: &Path, slug: &str) -> Vec<(&'static str, PathBuf)> {
     let d = bots::dir(home, slug);
-    inside(home, vec![("attachment", d.join("attachments")), ("scratch", d.join("scratch")), ("changed", d.join("files"))])
+    inside(home, vec![("attachment", d.join("attachments"))])
 }
 
 fn inside(home: &Path, v: Vec<(&'static str, PathBuf)>) -> Vec<(&'static str, PathBuf)> {
@@ -720,6 +719,10 @@ pub fn docs(home: &Path, user_home: &Path) -> Vec<Doc> {
         let d = bots::dir(home, &b.slug);
         add("memory", &b.name, "memory.md".into(), &d, d.join("memory.md"), false);
     }
+    for c in channels::list(home) {
+        let d = channels::dir(home, &c.slug);
+        add("memory", &format!("#{}", c.name), "memory.md".into(), &d, d.join("memory.md"), false);
+    }
     out.retain(|d| d.size > 0 || d.group == "project");
     out.sort_by_key(|d| std::cmp::Reverse(d.at_ms));
     out
@@ -815,7 +818,7 @@ impl Words {
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Hit {
-    /// "project" | "session" | "bot" | "message" | "file" | "plan" | "schedule" | "workflow"
+    /// "project" | "session" | "bot" | "channel" | "message" | "file" | "plan" | "schedule" | "workflow"
     pub kind: String,
     pub title: String,
     pub sub: String,
@@ -824,6 +827,8 @@ pub struct Hit {
     pub project: String,
     pub terminal: String,
     pub bot: Option<String>,
+    /// A post in this channel, or the channel itself.
+    pub channel: Option<String>,
     /// A file, a plan, or (kind "message") the transcript.
     pub path: String,
     /// Which entry of the transcript (see [`entries`]).
@@ -863,6 +868,9 @@ pub fn search(home: &Path, user_home: &Path, q: &str, titles_only: bool, files: 
     }
     for b in bots::list(home).into_iter().filter(|b| w.hit(&format!("{} {}", b.name, b.role))) {
         out.push(Hit { bot: Some(b.slug.clone()), ..hit("bot", &b.name, b.role) });
+    }
+    for c in channels::list(home).into_iter().filter(|c| w.hit(&c.name)) {
+        out.push(Hit { channel: Some(c.slug.clone()), ..hit("channel", &format!("#{}", c.name), c.bots.join(", ")) });
     }
     for e in fs::read_dir(home.join("workflows")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -908,12 +916,8 @@ pub fn search(home: &Path, user_home: &Path, q: &str, titles_only: bool, files: 
             });
         }
     }
-    // Messages between sessions, and posts in channels.
-    let boxes = Workspace::list(home).into_iter().map(|w| (w.slug.clone(), w.dir.join("messages.jsonl")))
-        .chain(fs::read_dir(home.join("channels")).into_iter().flatten().flatten().flat_map(|c| {
-            let name = c.file_name().to_string_lossy().into_owned();
-            fs::read_dir(c.path()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).map(move |p| (name.clone(), p)).collect::<Vec<_>>()
-        })).collect::<Vec<_>>();
+    // Messages between sessions.
+    let boxes = Workspace::list(home).into_iter().map(|w| (w.slug.clone(), w.dir.join("messages.jsonl"))).collect::<Vec<_>>();
     for (name, path) in boxes {
         for v in fs::read_to_string(path).unwrap_or_default().lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
             let text = v["text"].as_str().unwrap_or("");
@@ -921,6 +925,14 @@ pub fn search(home: &Path, user_home: &Path, q: &str, titles_only: bool, files: 
                 let sub = match v["to"].as_str() { Some(to) => format!("{name} · {} to {to}", v["from"].as_str().unwrap_or("?")), None => format!("{name} · {}", v["from"].as_str().unwrap_or("channel")) };
                 let terminal = v["to"].as_str().map(|to| format!("{name}--{to}")).unwrap_or_default();
                 out.push(Hit { snippet: w.snippet(text), at_ms: v["at_ms"].as_i64().unwrap_or(0), project: name.clone(), terminal, ..hit("message", "Message", sub) });
+            }
+        }
+    }
+    for c in channels::list(home) {
+        for m in channels::messages(home, &c.slug).into_iter().rev().filter(|m| !m.from.is_empty() && w.hit(&m.text)) {
+            if out.len() < HIT_LIMIT {
+                let who = if m.from == "you" { "You".to_owned() } else { format!("@{}", m.from) };
+                out.push(Hit { snippet: w.snippet(&m.text), at_ms: m.at_ms as i64, channel: Some(c.slug.clone()), ..hit("message", &format!("#{}", c.name), format!("Channel · {who}")) });
             }
         }
     }
@@ -1004,7 +1016,7 @@ not json
         let ws = Workspace::open_or_create(&home, &repo).unwrap();
         ws.new_session("upload-bug", "Crash when the cache is missing").unwrap();
         ws.new_session("bot-triage", "job").unwrap();
-        let b = bots::Bot { slug: "triage".into(), name: "Triage".into(), role: "Sorts issues".into(), colour: "gold".into(), repo: repo.to_string_lossy().into(), model: String::new(), tools: vec![], job: "Sort".into(), effort: String::new(), pinned: false };
+        let b = bots::Bot { slug: "triage".into(), name: "Triage".into(), role: "Sorts issues".into(), colour: "gold".into(), repo: repo.to_string_lossy().into(), job: "Sort".into(), ..Default::default() };
         bots::save(&home, &b, Some("remember labels"), true).unwrap();
         let f = Fix { home, user, repo, _t: t };
         for p in places(&f.home, &f.user) { fs::create_dir_all(&p.talks).unwrap(); }
@@ -1181,6 +1193,31 @@ not json
         assert!(own_transcript(&f.home, &f.user, &t).is_ok());
         fs::write(f.user.join(".claude/other.jsonl"), T).unwrap();
         assert!(own_transcript(&f.home, &f.user, &f.user.join(".claude/other.jsonl")).is_err());
+    }
+
+    #[test]
+    fn bots_channels_and_their_files_are_found() {
+        let f = fix();
+        let ws = Workspace::open(&f.home, "lantern").unwrap();
+        let long = bots::Bot { name: "A bot with quite a long name to fit".into(), repo: f.repo.to_string_lossy().into(), job: "j".into(), ..Default::default() };
+        let slug = bots::save(&f.home, &long, None, true).unwrap();
+        ws.new_session(&bots::session_base("lantern", &slug), "job").unwrap();
+        let p = f.place(&bots::session_base("lantern", &slug));
+        assert_eq!((p.kind.as_str(), p.bot.as_deref()), ("bot", Some(slug.as_str())), "a name cut to fit the terminal engine");
+        let c = channels::Channel { name: "Release room".into(), bots: vec!["triage".into()], ..Default::default() };
+        channels::save(&f.home, &c).unwrap();
+        let post = |from: &str, text: &str| channels::append(&f.home, "release-room", &channels::Message { from: from.into(), text: text.into(), at_ms: 5, ..Default::default() }).unwrap();
+        post("you", "is the gasket ready?");
+        post("triage", "the gasket is ready");
+        post("", "gasket note from Rinne");
+        let h = search(&f.home, &f.user, "gasket", false, &[], &|| true);
+        assert_eq!(h.iter().map(|x| (x.kind.as_str(), x.title.as_str(), x.channel.as_deref())).collect::<Vec<_>>(), [("message", "#Release room", Some("release-room")); 2]);
+        assert_eq!(search(&f.home, &f.user, "release", true, &[], &|| true)[0].kind, "channel");
+        let src = f.user.join("log.txt");
+        fs::write(&src, "x").unwrap();
+        let a = bots::attach(&f.home, &slug, &src).unwrap();
+        assert!(library(&f.home, &f.user).unwrap().iter().any(|l| l.name == "log.txt" && l.bot.as_deref() == Some(slug.as_str())));
+        assert!(library_path(&f.home, &a).is_ok());
     }
 
     #[test]

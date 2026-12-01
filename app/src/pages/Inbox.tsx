@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { err, failed, who } from "../api";
 import { icons } from "../shell/Shell";
-import { Ask, Route, useNav } from "../shell/nav";
+import { Ask, askWhat, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
 
@@ -81,8 +81,8 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
       )}
       {asks.length > 0 && (
         <section className="card card--list">
-          <div className="li"><h2>Questions · {asks.length}</h2><span className="small">Claude Code asks once before it works in a new copy</span></div>
-          {asks.map((a) => row(a.term, "var(--warn-dot)", `${a.name} asks to trust its folder`, "Answer it on its screen with Trust and continue", "Answer", () => go(a.route)))}
+          <div className="li"><h2>Questions · {asks.length}</h2><span className="small">They wait until you answer</span></div>
+          {asks.map((a) => row(a.term, "var(--warn-dot)", `${a.name} ${askWhat(a)}`, a.what ? "It waits for your answer in its chat" : "Answer it on its screen with Trust and continue", "Answer", () => go(a.route)))}
         </section>
       )}
       {conflicts.length > 0 && (

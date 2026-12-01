@@ -243,7 +243,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
           {bots.length > 0 && <optgroup label="A bot">{bots.map((b) => <option key={b.slug} value={`bot ${b.slug}`}>{b.name}</option>)}</optgroup>}
         </select></label>}
         {to?.kind === "project" && <label className="field">Track (optional)<input className="input mono" list="sc-tracks" value={to.track} onChange={(e) => setTo({ ...to, track: e.target.value })} placeholder="src/upload/" /><datalist id="sc-tracks">{tracks.map((t) => <option key={t} value={t} />)}</datalist></label>}
-        {to?.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={to.separate} onChange={(e) => setTo({ ...to, separate: e.target.checked })} />Start a separate chat for each run (restarts the bot when it is free)</label>}
+        {to?.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={to.separate} onChange={(e) => setTo({ ...to, separate: e.target.checked })} />Start a new chat for each run (when the bot is free; the chat before it stays in the list)</label>}
         <div className="sc-two">
           <label className="field">When<select className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           {kind === "hourly" && <label className="field">Minutes past the hour<input className="input" type="number" min={0} max={59} value={minute} onChange={(e) => setMinute(Math.max(0, Math.min(59, Math.floor(Number(e.target.value) || 0))))} /></label>}
