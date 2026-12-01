@@ -11,6 +11,7 @@ mod bots;
 mod gate;
 mod loops;
 mod native;
+mod schedule;
 mod selftest;
 mod sessions;
 mod setup;
@@ -301,6 +302,11 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            app.manage(schedule::Schedules::default());
+            // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
+            if app.state::<gate::GateStatus>().0.is_none() {
+                schedule::run(app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -381,7 +387,15 @@ pub fn run() {
             sessions::terminal_states,
             native::app_notify,
             native::notify_permission,
-            native::notify_settings
+            native::notify_settings,
+            schedule::schedule_list,
+            schedule::schedule_save,
+            schedule::schedule_delete,
+            schedule::schedule_run,
+            schedule::schedule_history,
+            schedule::schedule_calendar,
+            schedule::schedule_webhook,
+            schedule::reply_quiet
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -94,6 +94,8 @@ pub struct SessInfo {
     ahead: usize,
     copy: String,
     track: String,
+    /// Started by a schedule (shown with a clock).
+    scheduled: bool,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
 }
@@ -189,6 +191,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                     ahead: if active { ws.ahead(&s.name).unwrap_or(0) } else { 0 },
                     copy: copy.to_string_lossy().into_owned(),
                     track: s.track.clone(),
+                    scheduled: ws.session(&s.name).dir.join("schedule").exists(),
                     terminal: term,
                 }
             }).collect();
@@ -234,7 +237,7 @@ pub fn workspace_init(path: String) -> Result<String, String> {
 }
 
 /// `--model` / `--effort` for Claude Code; "" leaves Claude Code's own default. These reach a shell line, so check them.
-fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
+pub fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
     let mut a = vec![];
     if !model.is_empty() {
         if model.len() > 64 || !model.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
@@ -257,12 +260,19 @@ const ARGS_FILE: &str = "claude-args.json";
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn session_new(slug: String, name: String, task: String, track: Option<String>, model: Option<String>, effort: Option<String>, st: State<'_, AppState>) -> Result<String, String> {
-    valid_name(&name).map_err(|e| e.to_string())?;
-    let extra = model_args(model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or(""))?;
+    start_session(&st, &slug, &name, &task, &task, track.as_deref().unwrap_or(""), model.as_deref().unwrap_or(""), effort.as_deref().unwrap_or("")).await
+}
+
+/// A new session in its own copy. `task` is its title, `prompt` its first message.
+#[allow(clippy::too_many_arguments)]
+pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, prompt: &str, track: &str, model: &str, effort: &str) -> Result<String, String> {
+    valid_name(name).map_err(|e| e.to_string())?;
+    let extra = model_args(model, effort)?;
+    let (slug, name) = (slug.to_string(), name.to_string());
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
-    let s = ws.new_session(&name, &task).map_err(|e| format!("{e:#}"))?;
-    if let Some(t) = track.filter(|t| !t.trim().is_empty()) {
-        ws.set_track(&name, &t).map_err(|e| format!("{e:#}"))?;
+    let s = ws.new_session(&name, task).map_err(|e| format!("{e:#}"))?;
+    if !track.trim().is_empty() {
+        ws.set_track(&name, track).map_err(|e| format!("{e:#}"))?;
     }
     let term = terminal_name(&slug, &name);
     let env = HashMap::from([
@@ -276,7 +286,7 @@ pub async fn session_new(slug: String, name: String, task: String, track: Option
     if !extra.is_empty() {
         let _ = std::fs::create_dir_all(&s.dir).and_then(|_| std::fs::write(s.dir.join(ARGS_FILE), serde_json::to_vec(&extra).unwrap()));
     }
-    start_claude(&st, &term, &s.dir, &s.copy, env, labels, &extra, Some(&task)).await?;
+    start_claude(st, &term, &s.dir, &s.copy, env, labels, &extra, Some(prompt)).await?;
     Ok(term)
 }
 
