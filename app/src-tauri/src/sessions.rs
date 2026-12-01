@@ -141,9 +141,8 @@ fn trust_keys(screen: &str) -> Option<&'static [&'static str]> {
     Some(if cursor.contains("Yes, I trust") { &["enter"] } else { &["down", "enter"] })
 }
 
-/// "Trust and continue": answer Claude Code's folder-trust question with Yes. Only ever on the user's click.
-#[tauri::command]
-pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
+/// Answer the folder-trust question on one terminal's screen, if that is what it shows now.
+async fn answer_trust(id: &str, st: &AppState) -> Result<(), String> {
     let hc = st.client().await?;
     let screen = match hc.call("terminal.read", json!({"terminal": id})).await {
         Ok(v) => v["text"].as_str().unwrap_or("").to_owned(),
@@ -154,6 +153,28 @@ pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), St
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
+}
+
+/// The other active sessions of `id`'s workspace that show the trust question now (live, activity "trust"). Goes by
+/// the registries, not by splitting the name: a slug may itself contain "--".
+fn same_question(workspaces: &[(String, Vec<String>)], id: &str, terms: &HashMap<String, (String, Option<String>)>) -> Vec<String> {
+    let of = |(slug, names): &(String, Vec<String>)| names.iter().map(|n| terminal_name(slug, n)).collect::<Vec<_>>();
+    let Some(all) = workspaces.iter().map(of).find(|t| t.iter().any(|x| x == id)) else { return vec![] };
+    all.into_iter().filter(|t| t != id && terms.get(t).is_some_and(|(s, a)| s == "live" && a.as_deref() == Some("trust"))).collect()
+}
+
+/// "Trust and continue": answer Claude Code's folder-trust question with Yes. Only ever on the user's click. Claude
+/// Code keeps the answer per repo, so copies of the same repo that already show the question get the same answer.
+#[tauri::command]
+pub async fn session_trust(id: String, st: State<'_, AppState>) -> Result<(), String> {
+    answer_trust(&id, &st).await?;
+    let workspaces: Vec<(String, Vec<String>)> = Workspace::list(&home()).into_iter()
+        .map(|ws| { let names = ws.active().unwrap_or_default().into_iter().map(|s| s.name).collect(); (ws.slug, names) }).collect();
+    // The clicked session is answered; a failure on another one leaves its own card up to click.
+    for other in same_question(&workspaces, &id, &terminals(&st).await.unwrap_or_default()) {
+        let _ = answer_trust(&other, &st).await;
+    }
+    Ok(())
 }
 
 /// Type a message into a session and press Enter. hc refuses while Claude Code shows a question on screen (a new
@@ -395,6 +416,18 @@ mod tests {
         assert_eq!(trust_keys(screen), Some(&["down", "enter"][..]));
         assert_eq!(trust_keys(&screen.replace("❯ No", "  No").replace("  Yes, I", "❯ Yes, I")), Some(&["enter"][..]));
         assert_eq!(trust_keys(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"), None);
+    }
+
+    #[test]
+    fn trust_click_covers_only_the_same_repos_sessions_that_ask_now() {
+        let w = |slug: &str, names: &[&str]| (slug.to_string(), names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        let wss = [w("a", &["one", "two", "busy", "gone", "none"]), w("a--b", &["one"]), w("a-2", &["one"])];
+        let t = |name: &str, state: &str, act: &str| (name.to_string(), (state.to_string(), Some(act.to_string())));
+        let terms = HashMap::from([t("a--one", "live", "trust"), t("a--two", "live", "trust"), t("a--busy", "live", "blocked"), t("a--gone", "finished", "trust"),
+            t("a--b--one", "live", "trust"), t("a-2--one", "live", "trust"), t("a--stray", "live", "trust")]);
+        assert_eq!(same_question(&wss, "a--one", &terms), ["a--two"]);
+        assert!(same_question(&wss, "a--b--one", &terms).is_empty());
+        assert!(same_question(&wss, "not-ours", &terms).is_empty());
     }
 
     #[test]
