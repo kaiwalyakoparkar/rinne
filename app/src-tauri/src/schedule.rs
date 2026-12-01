@@ -29,7 +29,7 @@ pub struct Schedules {
     hits: Mutex<HashMap<String, Instant>>,
 }
 
-fn e<E: std::fmt::Display>(x: E) -> String {
+pub fn e<E: std::fmt::Display>(x: E) -> String {
     format!("{x:#}")
 }
 
@@ -78,11 +78,12 @@ impl From<String> for Stop {
 }
 
 fn new_run(rec: &Record, trigger: &str, result: &str, reason: &str) -> Run {
-    let bot = match &rec.s.target {
-        Target::Bot { slug, .. } => Some(slug.clone()),
-        _ => None,
+    let (bot, flow) = match &rec.s.target {
+        Target::Bot { slug, .. } => (Some(slug.clone()), None),
+        Target::Flow { slug } => (None, Some(slug.clone())),
+        Target::Project { .. } => (None, None),
     };
-    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot }
+    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot, flow }
 }
 
 /// Start one run and write it to history.
@@ -107,8 +108,8 @@ async fn fire(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>) 
 
 /// A run that failed while you look elsewhere: say so.
 fn tell_failed(app: &AppHandle, run: &Run) {
-    if run.result == "failed" && !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
-        let _ = crate::native::app_notify(app.clone(), run.name.clone(), format!("The scheduled run failed: {}", run.reason));
+    if run.result == "failed" {
+        crate::native::notify_away(app, &run.name, &format!("The scheduled run failed: {}", run.reason));
     }
 }
 
@@ -116,12 +117,29 @@ fn busy_word(state: Option<&str>, activity: Option<&str>) -> bool {
     state == Some("live") && !matches!(activity, Some("done") | Some("idle"))
 }
 
+/// A terminal's (state, activity) in a listing.
+pub fn terminal_state(terms: &HashMap<String, (String, Option<String>)>, term: &str) -> (Option<String>, Option<String>) {
+    terms.get(term).map_or((None, None), |(s, a)| (Some(s.clone()), a.clone()))
+}
+
 async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>, busy: Busy) -> Result<(Option<String>, String), Stop> {
+    if let Target::Flow { slug } = &rec.s.target {
+        if crate::flow::name_of(slug).is_none() {
+            return Err(Stop::Fail("Its flow was deleted. Delete the schedule too.".into()));
+        }
+        if crate::flow::is_running(app, slug) {
+            return Err(Stop::Skip("The flow is still running.".into()));
+        }
+        let input = rinne_core::flow::Input { text: rec.s.prompt.trim().into(), data: body.map(str::to_owned) };
+        crate::flow::begin(app, slug, input, trigger, None)?;
+        return Ok((None, String::new()));
+    }
     let st = app.state::<AppState>();
     // Also the check that the terminal engine answers, before a copy is made for nothing.
     let terms = terminals(&st).await?;
     let prompt = core::compose(&rec.s.prompt, body);
     match &rec.s.target {
+        Target::Flow { .. } => unreachable!("handled above"),
         Target::Project { slug, track } => {
             let ws = Workspace::open(&home(), slug).map_err(|_| format!("The project {slug} is no longer in Rinne. Edit the schedule to pick another, or delete it."))?;
             if let Some(t) = rec.last_term.as_ref().and_then(|t| terms.get(t)) {
@@ -149,11 +167,19 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
             if busy_word(b.state.as_deref(), b.activity.as_deref()) && sch.bot_last.lock().unwrap().get(slug) == Some(&rec.s.id) {
                 return Err(Stop::Skip("The bot is still working on the last run.".into()));
             }
-            let (a, r, t, separate) = (app.clone(), rec.clone(), trigger.to_string(), *separate);
+            let (a, slug, owner, t, separate) = (app.clone(), slug.clone(), rec.s.id.clone(), trigger.to_string(), *separate);
             let mut task = tauri::async_runtime::spawn(async move {
-                let r = deliver(&a, &r, &prompt, separate).await;
+                let r = deliver(&a, &slug, &owner, &prompt, separate).await;
                 drop(busy);
-                r
+                r.map(|sent| {
+                    let term = sent.terminal.clone();
+                    // Let its state catch up before the next prompt goes to this bot.
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(8)).await;
+                        drop(sent);
+                    });
+                    term
+                })
             });
             match tokio::time::timeout(Duration::from_secs(6), &mut task).await {
                 Ok(r) => Ok((r.map_err(e)??, String::new())),
@@ -178,13 +204,14 @@ struct BotNow {
     terminal: Option<String>,
     state: Option<String>,
     activity: Option<String>,
+    copy: Option<String>,
 }
 
 async fn bot(app: &AppHandle, slug: &str) -> Result<BotNow, String> {
     let list = serde_json::to_value(bots::bot_list(app.state::<AppState>()).await?).map_err(e)?;
-    let b = list.as_array().into_iter().flatten().find(|b| b["slug"] == slug).ok_or_else(|| format!("The bot {slug} no longer exists. Edit the schedule to pick another, or delete it."))?;
+    let b = list.as_array().into_iter().flatten().find(|b| b["slug"] == slug).ok_or_else(|| format!("The bot {slug} no longer exists. Pick another one."))?;
     let s = |k: &str| b[k].as_str().map(str::to_owned);
-    Ok(BotNow { terminal: s("terminal"), state: s("state"), activity: s("activity") })
+    Ok(BotNow { terminal: s("terminal"), state: s("state"), activity: s("activity"), copy: s("copy") })
 }
 
 /// What to do for a bot right now, so its prompt gets in: Start it, Restart it (fresh conversation), Send, or Wait.
@@ -210,12 +237,20 @@ fn step(state: Option<&str>, activity: Option<&str>, separate: bool, started: bo
     }
 }
 
+/// A delivered prompt. While it is held, no other schedule or flow sends to the same bot.
+pub struct Sent {
+    pub terminal: Option<String>,
+    pub copy: Option<String>,
+    /// Where its transcript ended when the prompt went in.
+    pub mark: (Option<std::path::PathBuf>, u64),
+    _turn: tokio::sync::OwnedMutexGuard<()>,
+}
+
 /// Send a prompt to a bot once it is at its prompt. Goes through the bot's own commands, so its tools, folders and the
-/// gate are exactly those of a bot you start by hand.
-async fn deliver(app: &AppHandle, rec: &Record, prompt: &str, separate: bool) -> Result<Option<String>, String> {
-    let Target::Bot { slug, .. } = &rec.s.target else { return Err("not a bot schedule".into()) };
+/// gate are exactly those of a bot you start by hand. `owner`: the schedule or flow that sends it.
+pub async fn deliver(app: &AppHandle, slug: &str, owner: &str, prompt: &str, separate: bool) -> Result<Sent, String> {
     let sch = app.state::<Schedules>();
-    let lock = Arc::clone(sch.bots.lock().unwrap().entry(slug.clone()).or_default());
+    let lock = Arc::clone(sch.bots.lock().unwrap().entry(slug.to_string()).or_default());
     let turn = lock.lock_owned().await;
     let until = Instant::now() + Duration::from_secs(15 * 60);
     let (mut started, mut saw_work) = (false, false);
@@ -226,20 +261,16 @@ async fn deliver(app: &AppHandle, rec: &Record, prompt: &str, separate: bool) ->
         saw_work |= started && b.activity.as_deref() == Some("working");
         match step(b.state.as_deref(), b.activity.as_deref(), separate, started, saw_work) {
             Step::Send => {
-                bots::bot_say(slug.clone(), prompt.into(), st).await?;
-                sch.bot_last.lock().unwrap().insert(slug.clone(), rec.s.id.clone());
-                // Let its state catch up before the next schedule looks at this bot.
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(8)).await;
-                    drop(turn);
-                });
-                return Ok(b.terminal);
+                let mark = b.copy.as_ref().map_or((None, 0), |c| crate::flow::transcript_mark(std::path::Path::new(c)));
+                bots::bot_say(slug.into(), prompt.into(), st).await?;
+                sch.bot_last.lock().unwrap().insert(slug.into(), owner.into());
+                return Ok(Sent { terminal: b.terminal, copy: b.copy, mark, _turn: turn });
             }
             s @ (Step::Start | Step::Restart) => {
                 if s == Step::Restart {
-                    bots::bot_stop(slug.clone(), app.state::<AppState>()).await?;
+                    bots::bot_stop(slug.into(), app.state::<AppState>()).await?;
                 }
-                bots::bot_start(slug.clone(), st).await?;
+                bots::bot_start(slug.into(), st).await?;
                 started = true;
             }
             Step::Gone => return Err("The bot stopped before the prompt could be sent. Open it to see why.".into()),
@@ -337,6 +368,7 @@ pub async fn schedule_save(schedule: Schedule, app: AppHandle) -> Result<String,
     match &s.target {
         Target::Project { slug, .. } if !Workspace::list(&home()).iter().any(|w| w.slug == *slug) => return Err("Pick a project.".into()),
         Target::Bot { slug, .. } if !rinne_core::bots::list(&home()).iter().any(|b| b.slug == *slug) => return Err("Pick a bot.".into()),
+        Target::Flow { slug } if crate::flow::name_of(slug).is_none() => return Err("Pick a flow.".into()),
         _ => {}
     }
     let sch = app.state::<Schedules>();
@@ -374,6 +406,16 @@ pub async fn schedule_delete(id: String, app: AppHandle) -> Result<(), String> {
         Ok(())
     })?;
     listen(&app).await;
+    Ok(())
+}
+
+/// A flow is deleted: its schedules and webhooks go too.
+pub async fn drop_flow(app: &AppHandle, flow: &str) -> Result<(), String> {
+    app.state::<Schedules>().change(|all| {
+        all.retain(|r| !matches!(&r.s.target, Target::Flow { slug } if slug == flow));
+        Ok(())
+    })?;
+    listen(app).await;
     Ok(())
 }
 

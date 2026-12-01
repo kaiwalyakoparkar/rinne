@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
+mod activity;
 mod bots;
+mod flow;
 mod gate;
 mod insight;
 mod loops;
@@ -304,8 +306,11 @@ pub fn run() {
             }
             sessions::wake_on_messages(app.handle().clone());
             app.manage(schedule::Schedules::default());
+            app.manage(flow::Flows::default());
+            native::keep_awake(app.handle().clone());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
+                flow::init();
                 schedule::run(app.handle().clone());
             }
             Ok(())
@@ -397,6 +402,20 @@ pub fn run() {
             schedule::schedule_calendar,
             schedule::schedule_webhook,
             schedule::reply_quiet,
+            flow::flow_list,
+            flow::flow_save,
+            flow::flow_delete,
+            flow::flow_run,
+            flow::flow_stop,
+            flow::flow_runs,
+            flow::flow_export,
+            flow::flow_export_file,
+            flow::flow_import,
+            activity::activity_list,
+            activity::activity_trust,
+            native::keys_recording,
+            native::app_zoom,
+            native::login_item,
             insight::usage_read,
             insight::library_list,
             insight::library_mark,
