@@ -274,6 +274,7 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .bt-panel { flex: none; width: clamp(272px, 27vw, 380px); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface-2); }
 .bt-panelhead { flex: none; min-height: 64px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .bt-panelbody { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.bt-panelbody .sc-acts { flex-wrap: wrap; }
 .bt-panelfoot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
 .bt-sec { border-bottom: 1px solid var(--line); }
 .bt-sec > summary { padding: 10px 0; font-weight: 600; cursor: pointer; }

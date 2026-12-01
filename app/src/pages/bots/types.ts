@@ -12,7 +12,7 @@ export type BotInfo = Bot & {
 };
 export type Question = { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] };
 export type Asking = { id: string; questions: Question[]; plan: string | null };
-export type Queued = { id: string; text: string };
+export type Queued = { id: string; text: string; schedule?: string; separate?: boolean };
 export type ChatView = {
   stamp: string; id: string; current: boolean; title: string; items: Item[]; model: string; used: number; window: number; asking: Asking | null; limit: string | null;
   model_now: string; reactions: Record<string, string[]>; pins: string[]; hidden: string[]; queue: Queued[];

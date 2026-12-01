@@ -17,11 +17,11 @@ export type { Bot, BotInfo } from "./bots/types";
 let last: { bots: BotInfo[]; folders: string[]; channels: Channel[] } | null = null;
 
 /** B1–B7 · Bots */
-export function Bots({ bot, onError, onChanged }: { bot?: string; onError: (m: string) => void; onChanged: () => void }) {
+export function Bots({ bot, channel: opened, onError, onChanged }: { bot?: string; channel?: string; onError: (m: string) => void; onChanged: () => void }) {
   const go = useNav();
   const pending = usePending();
   const [data, setData] = useState(last);
-  const [channel, setChannel] = useState<string | null>(null); // "" = new channel
+  const [channel, setChannel] = useState<string | null>(opened ?? null); // "" = new channel
   const [panel, setPanel] = useState(panelPref);
   const refresh = () => Promise.all([listBots(), invoke<string[]>("bot_folders"), invoke<Channel[]>("channel_list")])
     .then(([bots, folders, channels]) => { last = { bots, folders, channels }; setData(last); }).catch((e) => onError(String(e)));

@@ -15,6 +15,8 @@ import { duration, Item, rowsOf } from "./rows";
 import { BotInfo, ChatRow, ChatView, dayOf, pref, timeOf } from "./types";
 
 const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔"];
+/** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
+const SCHED = /\n\n\(Started by a Rinne schedule\.[^)]*\)/;
 const CHANNEL = /^\[#([^\s\]]+) [0-9a-f]{8}\]/;
 
 /** A turn's steps: "5 steps · 1 min 4 s", opens to the list; Replay walks through them one by one. */
@@ -49,6 +51,8 @@ function Steps({ steps, working }: { steps: Item[]; working: boolean }) {
 function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: BotInfo; reactions: string[]; pinned: boolean; hit: boolean; mark: (kind: string, id: string, value?: string) => void; quote: (t: string) => void }) {
   const [copied, setCopied] = useState(false);
   const ch = it.kind === "user" ? CHANNEL.exec(it.text) : null;
+  const sched = it.kind === "user" && SCHED.test(it.text);
+  if (it.kind === "bot" && it.text.trim() === "[[no-update]]") return <div className="small" style={{ paddingLeft: 40 }}>Nothing to report · {timeOf(it.at)}</div>;
   const tools = (
     <div className="bt-tools" role="toolbar" aria-label="Message actions">
       <button title="Copy" onClick={() => navigator.clipboard.writeText(it.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>{copied ? "Copied" : "Copy"}</button>
@@ -62,7 +66,7 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
   if (it.kind === "user") {
     return (
       <div className="bt-msg bt-msg--you" id={`m-${it.id}`} data-hit={hit || undefined}>
-        <div className="bt-you">{pinned && <span className="bt-pin" title="Pinned">pinned</span>}{ch ? <details><summary>From channel #{ch[1]}</summary><span className="small">{it.text.replace(CHANNEL, "").trim()}</span></details> : it.text}<span className="bt-time">{timeOf(it.at)}</span></div>
+        <div className="bt-you">{pinned && <span className="bt-pin" title="Pinned">pinned</span>}{ch ? <details><summary>From channel #{ch[1]}</summary><span className="small">{it.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">From a schedule</span>{it.text.replace(SCHED, "")}</> : it.text}<span className="bt-time">{timeOf(it.at)}</span></div>
         {foot}{tools}
       </div>
     );
@@ -277,7 +281,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
       {current && (v?.queue.length ?? 0) > 0 && <section className="bt-queue" aria-label="Waiting messages"><span className="small">{working ? "Sent one by one when its turn ends" : live ? "Sending…" : `Sent when ${b.name} runs again`}</span>
         {v!.queue.map((q) => qEdit?.id === q.id
           ? <form key={q.id} className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); run("bot_queue_set", { id: q.id, text: qEdit.text }, "change the message").then(() => setQEdit(null)); }}><textarea className="textarea" rows={2} autoFocus aria-label="Waiting message" value={qEdit.text} onChange={(e) => setQEdit({ id: q.id, text: e.target.value })} /><button className="btn btn--primary btn--sm">Save</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setQEdit(null)}>Cancel</button></form>
-          : <div key={q.id} className="bt-mem"><span className="bt-clamp" style={{ flex: 1, minWidth: 0 }}>{q.text}</span>{live && !blocked && <button className="btn btn--ghost btn--sm" title={working ? "Stops what it is doing and sends this" : "Send this now"} onClick={() => run("bot_queue_now", { id: q.id }, "send the message")}>Send now</button>}<button className="btn btn--ghost btn--sm" onClick={() => setQEdit({ ...q })}>Edit</button><button className="btn btn--ghost btn--sm" onClick={() => run("bot_queue_set", { id: q.id, text: null }, "remove the message")}>Remove</button></div>)}
+          : <div key={q.id} className="bt-mem"><span className="bt-clamp" style={{ flex: 1, minWidth: 0 }}>{q.schedule && <span className="bt-pin">From a schedule{q.separate ? " · in a new chat" : ""}</span>}{q.text.replace(SCHED, "")}</span>{live && !blocked && <button className="btn btn--ghost btn--sm" title={working ? "Stops what it is doing and sends this" : "Send this now"} onClick={() => run("bot_queue_now", { id: q.id }, "send the message")}>Send now</button>}<button className="btn btn--ghost btn--sm" onClick={() => setQEdit({ ...q })}>Edit</button><button className="btn btn--ghost btn--sm" onClick={() => run("bot_queue_set", { id: q.id, text: null }, "remove the message")}>Remove</button></div>)}
       </section>}
       {current && <form className="bt-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {files.length > 0 && <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>{files.map((f) => <span key={f} className="chip chip--neutral">{f.split("/").pop()}<button type="button" className="bt-x" aria-label={`Do not send ${f.split("/").pop()}`} onClick={() => setFiles(files.filter((x) => x !== f))}>✕</button></span>)}</div>}

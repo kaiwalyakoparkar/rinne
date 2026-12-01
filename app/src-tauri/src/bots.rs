@@ -4,12 +4,12 @@
 
 use crate::botscreen::{self, Answer};
 use crate::loops::{home, which};
-use crate::sessions::{at_prompt, model_args, send_text, start_claude, terminal_name, terminals};
+use crate::sessions::{at_prompt, checked, model_args, send_text, start_claude, terminal_name, terminals, StartOpts};
 use crate::AppState;
 use rinne_core::botchat::{self, Asking, Chat, Item};
 use rinne_core::bots::{self, Bot, ChatStore, Queued, Roster};
 use rinne_core::draft::project_dir;
-use rinne_core::workspace::Workspace;
+use rinne_core::workspace::{check_terminal, Workspace};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -52,21 +52,6 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// The names a bot's sessions start with: today's (fits hc) and the one an older Rinne used.
-fn bases(ws: &str, slug: &str) -> [String; 2] {
-    [bots::session_base(ws, slug), format!("bot-{slug}").chars().take(36).collect()]
-}
-
-/// Is session `name` one of this bot's? "bot-a-2" is bot "a"'s second copy, unless there is a bot "a-2".
-fn owns(ws: &str, slug: &str, others: &[String], name: &str) -> bool {
-    let mine = bases(ws, slug);
-    if mine.iter().any(|b| b == name) {
-        return true;
-    }
-    mine.iter().any(|b| name.strip_prefix(&format!("{b}-")).is_some_and(|n| n.parse::<u32>().is_ok()))
-        && !others.iter().filter(|o| *o != slug).any(|o| bases(ws, o).iter().any(|b| b == name))
-}
-
 fn slugs() -> Vec<String> {
     bots::list(&home()).into_iter().map(|b| b.slug).collect()
 }
@@ -74,15 +59,14 @@ fn slugs() -> Vec<String> {
 /// The bot's current session: its newest active one.
 fn current_session(ws: &Workspace, slug: &str) -> Option<String> {
     let others = slugs();
-    ws.registry().ok()?.sessions.iter().rev().find(|s| s.status == "active" && owns(&ws.slug, slug, &others, &s.name)).map(|s| s.name.clone())
+    ws.registry().ok()?.sessions.iter().rev().find(|s| s.status == "active" && bots::owns(&ws.slug, slug, &others, &s.name)).map(|s| s.name.clone())
 }
 
 /// A fresh name after the last copy was merged or discarded.
 fn next_session(ws: &Workspace, slug: &str) -> Result<String, String> {
     let base = bots::session_base(&ws.slug, slug);
-    let others = slugs();
     let mut taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
-    taken.extend(others.iter().filter(|o| *o != slug).flat_map(|o| bases(&ws.slug, o)));
+    taken.extend(bots::reserved(&ws.slug, slug, &slugs()));
     Ok(std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|n| !taken.contains(n)).expect("a free name"))
 }
 
@@ -198,8 +182,9 @@ pub async fn bot_list(st: State<'_, AppState>) -> Result<Vec<BotInfo>, String> {
             let t = term.as_ref().and_then(|t| terms.get(t));
             let store = ChatStore::load(&home(), &b.slug);
             let chat = copy.as_ref().and_then(|c| current_chat(c, &store).map(|x| parsed(&x.3, c)));
-            let last = chat.as_ref().and_then(|c| c.items.iter().rev().find(|i| i.kind == "bot"));
             let en = roster.bots.get(&b.slug).cloned().unwrap_or_default();
+            let working = t.is_some_and(|t| t.1.as_deref() == Some("working"));
+            let last = chat.as_ref().and_then(|c| botchat::last_news(c, working));
             let last_at = last.map(|i| i.at.clone()).unwrap_or_default();
             let live = t.is_some_and(|t| t.0 == "live");
             BotInfo {
@@ -290,15 +275,16 @@ pub fn bot_save(bot: Bot, memory: Option<String>, create: bool) -> Result<String
     bots::save(&home(), &bot, memory.as_deref(), create).map_err(e)
 }
 
-const MODES: &[&str] = &["", "manual", "plan", "acceptEdits", "auto", "dontAsk"];
+/// Model, effort, permission mode and allowed folders: the same check sessions go through.
+fn start_flags(b: &Bot, model: &str) -> Result<Vec<String>, String> {
+    Ok(checked(&StartOpts { model: model.into(), effort: b.effort.clone(), mode: b.mode.clone(), add_dirs: b.add_dirs.clone(), ..Default::default() })?.1)
+}
 
 /// Everything that later becomes a Claude Code flag, against allow-lists; folders are made real paths.
 fn check_settings(b: &mut Bot) -> Result<(), String> {
-    model_args(&b.model, &b.effort)?;
     model_args(&b.backup_model, "")?;
-    if !MODES.contains(&b.mode.as_str()) {
-        return Err(format!("Unknown permission mode {:?}.", b.mode));
-    }
+    let flags = start_flags(b, &b.model)?;
+    b.add_dirs = flags.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].clone()).collect();
     if !["", "interrupt"].contains(&b.when_busy.as_str()) || !["", "needs", "none"].contains(&b.notify.as_str()) {
         return Err("Unknown setting.".into());
     }
@@ -309,7 +295,7 @@ fn check_settings(b: &mut Bot) -> Result<(), String> {
         return Err(format!("Unknown skill {s:?}."));
     }
     let h = user_home()?;
-    for d in b.add_dirs.iter_mut().chain(b.deny_dirs.iter_mut()) {
+    for d in b.deny_dirs.iter_mut() {
         *d = bots::check_dir(d, &h).map_err(e)?;
     }
     Ok(())
@@ -321,14 +307,7 @@ fn bot_args(b: &Bot, model_now: &str, system: &str) -> Result<Vec<String>, Strin
     let mut b = b.clone();
     check_settings(&mut b)?;
     let mut a = vec!["--append-system-prompt".to_string(), system.to_owned()];
-    a.extend(model_args(if model_now.is_empty() { &b.model } else { model_now }, &b.effort)?);
-    if !b.mode.is_empty() {
-        a.extend(["--permission-mode".to_string(), b.mode.clone()]);
-    }
-    if !b.add_dirs.is_empty() {
-        a.push("--add-dir".into());
-        a.extend(b.add_dirs.iter().cloned());
-    }
+    a.extend(start_flags(&b, if model_now.is_empty() { &b.model } else { model_now })?);
     let mut deny: Vec<String> = vec![];
     if !b.tools.iter().any(|t| t == "shell") {
         deny.push("Bash".into());
@@ -365,6 +344,8 @@ enum How {
     /// Carry on the current chat; the very first time, start on the job.
     Continue,
     New,
+    /// A new chat that starts with this message.
+    NewWith(String),
     Resume(String),
 }
 
@@ -374,16 +355,20 @@ async fn start(st: &AppState, slug: &str, how: How) -> Result<String, String> {
     // Same own copy as last run; a fresh one once the last was merged or discarded.
     let (name, s) = match current_session(&ws, slug) {
         Some(n) => (n.clone(), ws.session(&n)),
-        None => { let n = next_session(&ws, slug)?; let s = ws.new_session(&n, &b.job).map_err(e)?; (n, s) }
+        None => {
+            let n = next_session(&ws, slug)?;
+            check_terminal(&ws.slug, &n).map_err(e)?; // before a copy is made for nothing
+            let s = ws.new_session(&n, &b.job).map_err(e)?;
+            (n, s)
+        }
     };
+    check_terminal(&ws.slug, &name).map_err(e)?;
     let term = terminal_name(&ws.slug, &name);
-    if term.len() > 32 {
-        return Err(format!("{term} is too long a name for a terminal (32 letters at most). Use a shorter bot name or repo folder name."));
-    }
     let store = ChatStore::load(&home(), slug);
     let have = transcripts(&s.copy);
     let (id, resume, prompt) = match how {
         How::New => (bots::uuid(), false, None),
+        How::NewWith(text) => (bots::uuid(), false, Some(text)),
         How::Resume(id) => {
             if !have.iter().any(|t| t.0 == id) {
                 return Err("That chat belongs to an earlier copy of the repo, so it can be read but not continued.".into());
@@ -519,6 +504,35 @@ pub(crate) fn word(status: &Value) -> &str {
     status["state"].as_str().or(status.as_str()).unwrap_or("")
 }
 
+/// Which schedule sent a bot its last message ("" = you or a channel), and at which turn that was.
+static LAST: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+static SENT: Mutex<Option<HashMap<String, (u64, std::time::Instant)>>> = Mutex::new(None);
+/// Held while a message that waited, or a schedule's, goes out: never two at once.
+static SEND: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn set_last(slug: &str, schedule: &str) {
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().insert(slug.into(), schedule.into());
+}
+
+pub(crate) fn last_sent(slug: &str) -> Option<String> {
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).as_ref()?.get(slug).cloned()
+}
+
+/// At its prompt with nothing open, so a message goes straight in.
+pub(crate) async fn ready(st: &AppState, slug: &str) -> Result<bool, String> {
+    let (state, status, turn) = term_status(st, slug).await?;
+    // hc may still say "done" for the turn before our last message: wait for the turn to change.
+    if SENT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(slug)).is_some_and(|(t, when)| *t == turn && when.elapsed() < Duration::from_secs(20)) {
+        return Ok(false);
+    }
+    if chat_of(slug).is_some_and(|c| c.asking.is_some()) {
+        return Ok(false);
+    }
+    // Continued or new chats have had no turn yet: idle for a while is their prompt (send_checked looks at the screen).
+    let fresh = state == "live" && turn == 0 && word(&status) == "idle" && now_ms().saturating_sub(ChatStore::load(&home(), slug).current_ms) > 8000;
+    Ok(fresh || at_prompt(&json!(state), &status, &json!(turn)))
+}
+
 /// Type a message, unless the folder-trust question is up (hc may call that screen idle before its first turn).
 pub(crate) async fn send_checked(st: &AppState, slug: &str, text: &str) -> Result<(), String> {
     let (term, hc) = bot_term(slug, st).await?;
@@ -526,7 +540,14 @@ pub(crate) async fn send_checked(st: &AppState, slug: &str, text: &str) -> Resul
     if screen.contains("Yes, I trust this folder") || botchat::folder_ask(&screen).is_some() {
         return Err("Claude Code asks whether to trust its folder. Answer that first; your message was not sent.".into());
     }
-    send_text(st, &term, text).await
+    if botchat::menu_up(&screen) {
+        return Err("Claude Code shows a choice on the bot's screen. Open its session and answer that first; your message was not sent.".into());
+    }
+    let turn = term_status(st, slug).await?.2;
+    send_text(st, &term, text).await?;
+    SENT.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().insert(slug.into(), (turn, std::time::Instant::now()));
+    set_last(slug, "");
+    Ok(())
 }
 
 /// The bot's chat (B1–B7): its current Claude Code transcript as messages and progress lines.
@@ -575,7 +596,7 @@ fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     let Some(ws) = workspace_of(&b, &Workspace::list(&home())) else { return Ok(vec![]) };
     let (cur, others) = (current_session(&ws, slug), slugs());
     let mut out = vec![];
-    for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| owns(&ws.slug, slug, &others, &s.name)) {
+    for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| bots::owns(&ws.slug, slug, &others, &s.name)) {
         let copy = ws.session(&s.name).copy;
         out.extend(transcripts(&copy).into_iter().map(|(id, at_ms, size, path)| ChatFile { id, at_ms, size, path, copy: copy.clone(), here: cur.as_deref() == Some(&s.name) }));
     }
@@ -747,7 +768,7 @@ pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Re
         return Ok("sent".into());
     }
     if word(&status) == "working" || !ChatStore::load(&home(), &slug).queue.is_empty() {
-        ChatStore::update(&home(), &slug, |c| c.queue.push(Queued { id: bots::uuid(), text })).map_err(e)?;
+        ChatStore::update(&home(), &slug, |c| c.queue.push(Queued { id: bots::uuid(), text, ..Queued::default() })).map_err(e)?;
         return Ok("queued".into());
     }
     send_checked(&st, &slug, &text).await?;
@@ -756,20 +777,80 @@ pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Re
 
 /// Edit a waiting message; no text = remove it.
 #[tauri::command(async)]
-pub fn bot_queue_set(slug: String, id: String, text: Option<String>) -> Result<(), String> {
-    ChatStore::update(&home(), &slug, |c| {
+pub fn bot_queue_set(slug: String, id: String, text: Option<String>, app: tauri::AppHandle) -> Result<(), String> {
+    let gone = ChatStore::update(&home(), &slug, |c| {
         let i = c.queue.iter().position(|q| q.id == id).ok_or("That message was sent meanwhile.")?;
-        match text.filter(|t| !t.trim().is_empty()) { Some(t) => c.queue[i].text = t, None => { c.queue.remove(i); } }
-        Ok(())
-    }).map_err(e)?
+        Ok::<_, String>(match text.filter(|t| !t.trim().is_empty()) { Some(t) => { c.queue[i].text = t; None } None => Some(c.queue.remove(i)) })
+    }).map_err(e)??;
+    if let Some(q) = gone.filter(|q| !q.schedule.is_empty()) {
+        crate::schedule::later(&app, &q.schedule, &q.trigger, "skipped", "You removed it from the bot's waiting messages.");
+    }
+    Ok(())
+}
+
+/// Send one message that waited: into the chat, or as the start of a chat of its own.
+async fn send_item(app: &tauri::AppHandle, slug: &str, q: &Queued) -> Result<(), String> {
+    use tauri::Manager;
+    let st = app.state::<AppState>();
+    if q.separate {
+        start(&st, slug, How::NewWith(q.text.clone())).await?;
+    } else {
+        send_checked(&st, slug, &q.text).await?;
+    }
+    if !q.schedule.is_empty() {
+        set_last(slug, &q.schedule);
+        crate::schedule::later(app, &q.schedule, &q.trigger, "started", "It waited for the bot and was sent now.");
+    }
+    Ok(())
+}
+
+pub(crate) enum Delivered {
+    Sent,
+    /// Kept in the bot's waiting messages (chat.json), also when Rinne quits; why it waits.
+    Waits(&'static str),
+}
+
+/// A schedule's prompt for a bot: sent now when the bot is free, else it waits with the bot's other messages.
+pub(crate) async fn deliver(app: &tauri::AppHandle, slug: &str, q: Queued) -> Result<Delivered, String> {
+    use tauri::Manager;
+    let st = app.state::<AppState>();
+    let _one = SEND.lock().await;
+    let live = term_status(&st, slug).await?.0 == "live";
+    let waiting = !ChatStore::load(&home(), slug).queue.is_empty();
+    let id = q.schedule.clone();
+    if q.separate && !waiting && (!live || ready(&st, slug).await?) {
+        start(&st, slug, How::NewWith(q.text)).await?;
+        set_last(slug, &id);
+        return Ok(Delivered::Sent);
+    }
+    if live && !waiting && ready(&st, slug).await? {
+        send_checked(&st, slug, &q.text).await?;
+        set_last(slug, &id);
+        return Ok(Delivered::Sent);
+    }
+    let qid = q.id.clone();
+    ChatStore::update(&home(), slug, |c| c.queue.push(q)).map_err(e)?;
+    if live {
+        return Ok(Delivered::Waits("The bot is busy or waits for you: the prompt is sent when it is free."));
+    }
+    if let Err(x) = start(&st, slug, How::Continue).await {
+        ChatStore::update(&home(), slug, |c| c.queue.retain(|q| q.id != qid)).map_err(e)?;
+        return Err(x);
+    }
+    Ok(Delivered::Waits("The bot was not running: it is starting, and the prompt is sent when it is ready."))
 }
 
 /// Send a waiting message now: stops what the bot is doing.
 #[tauri::command]
-pub async fn bot_queue_now(slug: String, id: String, st: State<'_, AppState>) -> Result<(), String> {
+pub async fn bot_queue_now(slug: String, id: String, app: tauri::AppHandle, st: State<'_, AppState>) -> Result<(), String> {
+    let _one = SEND.lock().await;
     let working = word(&term_status(&st, &slug).await?.1) == "working";
     let q = ChatStore::update(&home(), &slug, |c| c.queue.iter().position(|q| q.id == id).map(|i| c.queue.remove(i))).map_err(e)?.ok_or("That message was sent meanwhile.")?;
-    let r = if working { interrupt_and_send(&st, &slug, &q.text).await } else { send_checked(&st, &slug, &q.text).await };
+    // Its own chat replaces the running one, so there is nothing to interrupt first.
+    let r = if working && !q.separate { interrupt_and_send(&st, &slug, &q.text).await.map(|_| if !q.schedule.is_empty() {
+        set_last(&slug, &q.schedule);
+        crate::schedule::later(&app, &q.schedule, &q.trigger, "started", "You sent it from the bot's waiting messages.");
+    }) } else { send_item(&app, &slug, &q).await };
     if r.is_err() {
         ChatStore::update(&home(), &slug, |c| c.queue.insert(0, q)).map_err(e)?;
     }
@@ -781,25 +862,23 @@ pub async fn bot_queue_now(slug: String, id: String, st: State<'_, AppState>) ->
 pub fn run_queues(app: tauri::AppHandle) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
-        let mut sent: HashMap<String, (u64, std::time::Instant)> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
             let due: Vec<String> = tauri::async_runtime::spawn_blocking(|| slugs().into_iter().filter(|s| !ChatStore::load(&home(), s).queue.is_empty()).collect()).await.unwrap_or_default();
             for slug in due {
-                let st = app.state::<AppState>();
-                let Ok((state, status, turn)) = term_status(&st, &slug).await else { continue };
-                if !at_prompt(&json!(state), &status, &json!(turn)) || chat_of(&slug).is_some_and(|c| c.asking.is_some()) {
-                    continue;
-                }
-                // hc may still say "done" for the turn before our last message: wait for the turn to change.
-                if sent.get(&slug).is_some_and(|(t, when)| *t == turn && when.elapsed() < Duration::from_secs(20)) {
+                let _one = SEND.lock().await;
+                if !ready(&app.state::<AppState>(), &slug).await.unwrap_or(false) {
                     continue;
                 }
                 let Ok(Some(q)) = ChatStore::update(&home(), &slug, |c| if c.queue.is_empty() { None } else { Some(c.queue.remove(0)) }) else { continue };
-                if send_checked(&st, &slug, &q.text).await.is_ok() {
-                    sent.insert(slug, (turn, std::time::Instant::now()));
-                } else {
-                    let _ = ChatStore::update(&home(), &slug, |c| c.queue.insert(0, q));
+                if !q.schedule.is_empty() && !crate::schedule::exists(&app, &q.schedule) {
+                    continue; // its schedule was deleted while it waited
+                }
+                match send_item(&app, &slug, &q).await {
+                    Ok(()) => {}
+                    // A chat of its own that does not start would be tried again and again.
+                    Err(x) if q.separate => crate::schedule::later(&app, &q.schedule, &q.trigger, "failed", &x),
+                    Err(_) => { let _ = ChatStore::update(&home(), &slug, |c| c.queue.insert(0, q)); }
                 }
             }
         }
@@ -990,19 +1069,6 @@ fn link_ok(u: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_bot_never_takes_another_bots_session() {
-        let all: Vec<String> = ["triage", "triage-2"].iter().map(|s| s.to_string()).collect();
-        assert!(owns("lantern", "triage", &all, "bot-triage"));
-        assert!(owns("lantern", "triage", &all, "bot-triage-3"));
-        assert!(!owns("lantern", "triage", &all, "bot-triage-2"), "that is bot triage-2");
-        assert!(owns("lantern", "triage-2", &all, "bot-triage-2"));
-        assert!(!owns("lantern", "triage", &all, "bot-triage-x"));
-        let long = "a-bot-with-quite-a-long-name-to-fit-in-a";
-        assert!(owns("lantern", long, &[], &format!("bot-{long}").chars().take(36).collect::<String>()), "a session named by an older Rinne");
-        assert!(owns("lantern", long, &[], &bots::session_base("lantern", long)));
-    }
 
     #[test]
     fn settings_become_flags_and_bad_ones_are_refused() {

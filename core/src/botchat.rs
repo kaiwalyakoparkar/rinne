@@ -187,6 +187,34 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
     c
 }
 
+/// A prompt a schedule sent (schedule::compose says so in it).
+pub fn scheduled(text: &str) -> bool {
+    text.contains("(Started by a Rinne schedule.")
+}
+
+/// The newest reply that is news: a scheduled turn that ended in only [[no-update]], or is still working, is not.
+pub fn last_news(c: &Chat, working: bool) -> Option<&Item> {
+    let mut end = c.items.len();
+    let mut last = true;
+    while end > 0 {
+        let start = c.items[..end].iter().rposition(|i| i.kind == "user").unwrap_or(0);
+        let turn = &c.items[start..end];
+        let reply = turn.iter().rev().find(|i| i.kind == "bot");
+        let quiet = turn[0].kind == "user" && scheduled(&turn[0].text) && ((last && working) || reply.is_some_and(|r| r.text.trim() == crate::schedule::NO_UPDATE));
+        if let Some(r) = reply.filter(|_| !quiet) {
+            return Some(r);
+        }
+        (end, last) = (start, false);
+    }
+    None
+}
+
+/// Some menu is up (resume an old chat, pick an option): its key hints are the last thing on screen. Typing there would
+/// answer it.
+pub fn menu_up(screen: &str) -> bool {
+    screen.lines().rev().filter(|l| !l.trim().is_empty()).take(3).any(|l| ["Enter to confirm", "Enter to select", "Esc to cancel", "Esc to exit"].iter().any(|h| l.contains(h)))
+}
+
 /// Which transcript is the running chat: the newest one written since the bot was started (covers /clear in its
 /// terminal), else the one it was started with, else (nothing written yet) none. Before chat.json: the newest.
 pub fn current_of(files: &[(String, u64)], current: &str, since: u64) -> Option<usize> {
@@ -373,6 +401,28 @@ mod tests {
         assert_eq!(current_of(&f, "new", 30), None, "a new chat before its first message is empty");
         assert_eq!(current_of(&f, "a", 15), Some(1), "cleared in the terminal: the newer file");
         assert_eq!(current_of(&[], "", 0), None);
+    }
+
+    #[test]
+    fn a_quiet_scheduled_turn_is_no_news() {
+        let i = |id: &str, kind: &str, text: &str| Item { id: id.into(), kind: kind.into(), text: text.into(), at: id.into(), step: None };
+        let sched = crate::schedule::compose("check", None);
+        let mut c = Chat { items: vec![i("1", "user", "hi"), i("2", "bot", "hello"), i("3", "user", &sched), i("4", "bot", "Looking."), i("5", "bot", "[[no-update]]")], ..Chat::default() };
+        assert_eq!(last_news(&c, false).unwrap().id, "2", "also not the words on the way to it");
+        c.items.push(i("6", "user", &sched));
+        c.items.push(i("7", "bot", "Looking."));
+        assert_eq!(last_news(&c, true).unwrap().id, "2", "not while it works");
+        assert_eq!(last_news(&c, false).unwrap().id, "7");
+        c.items.push(i("8", "user", "mine"));
+        c.items.push(i("9", "bot", "Reading"));
+        assert_eq!(last_news(&c, true).unwrap().id, "9", "your own turn counts at once");
+        assert!(last_news(&Chat::default(), false).is_none());
+    }
+
+    #[test]
+    fn menus_are_not_typed_into() {
+        assert!(menu_up(" ❯ 1. Resume from summary\n   2. Resume full\n\n Enter to confirm · Esc to cancel\n\n"));
+        assert!(!menu_up("he said Esc to cancel\n\nmore\n────\n❯ \n────\n  auto mode on (shift+tab to cycle)\n"));
     }
 
     #[test]

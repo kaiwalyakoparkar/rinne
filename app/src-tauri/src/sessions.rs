@@ -342,7 +342,7 @@ fn extra_dir(d: &str, user_home: &Path, rinne: &Path) -> Result<String, String> 
     }
     let p = rinne_core::workspace::clean_path(d);
     let real = p.canonicalize().ok().filter(|r| p.is_absolute() && r.is_dir()).ok_or_else(|| format!("No folder at {d}. Choose one that exists, with its full path."))?;
-    let closed = [rinne.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude")];
+    let closed = [rinne.to_path_buf(), user_home.join(".ssh"), user_home.join(".aws"), user_home.join(".claude"), user_home.join(".gnupg"), user_home.join("Library/Keychains")];
     for c in closed {
         let c = c.canonicalize().unwrap_or(c);
         // macOS's disk ignores case, and canonicalize gives the case on disk.
@@ -362,7 +362,7 @@ fn start_args(o: &StartOpts, user_home: &Path, rinne: &Path) -> Result<(Vec<Stri
     let mut a = model_args(&o.model, &o.effort)?;
     match o.mode.as_str() {
         "" | "default" => {}
-        "plan" | "acceptEdits" | "auto" | "dontAsk" => a.extend(["--permission-mode".to_string(), o.mode.clone()]),
+        "manual" | "plan" | "acceptEdits" | "auto" | "dontAsk" => a.extend(["--permission-mode".to_string(), o.mode.clone()]),
         m => return Err(format!("Rinne does not start sessions with the permission mode {m:?}.")),
     }
     for d in &o.add_dirs {
@@ -376,7 +376,7 @@ fn start_args(o: &StartOpts, user_home: &Path, rinne: &Path) -> Result<(Vec<Stri
     Ok((pre_words(&o.pre)?, a))
 }
 
-fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
+pub fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
     start_args(o, &dirs::home_dir().ok_or("macOS did not say where your home folder is.")?, &home())
 }
 
@@ -866,7 +866,9 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
                             let was = old.as_ref().and_then(|o| o.get(&term)).map(String::as_str);
                             let newer = was.is_none() && a == "done" && s.opened_ms > 0
                                 && rinne_core::draft::last_activity_ms(&user_home, &ws.session(&s.name).copy).is_some_and(|t| t > s.opened_ms as u128);
-                            if let Some(m) = mark_for(was, a, newer).filter(|m| *m != s.mark) {
+                            // A reply of only [[no-update]] is not news.
+                            let quiet = || rinne_core::draft::latest_transcript(&user_home, &ws.session(&s.name).copy).and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| rinne_core::schedule::quiet_reply(&t));
+                            if let Some(m) = mark_for(was, a, newer).filter(|m| *m != s.mark && !(*m == "unread" && quiet())) {
                                 let _ = ws.edit(&s.name, |r| r.mark = m.into());
                             }
                         }

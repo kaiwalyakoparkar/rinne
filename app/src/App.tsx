@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Connections, Home, Onboarding } from "./pages/Setup";
 import { api, who, WorkflowInfo } from "./api";
 import { Attention, Rail, TitleBar } from "./shell/Shell";
-import { Ask, NavContext, Route } from "./shell/nav";
+import { Ask, askWhat, NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
 import { Bots, NewBot, listBots, BotInfo, botStatus, mayNotify } from "./pages/Bots";
@@ -88,11 +88,16 @@ export default function App() {
     const b = bots.find((x) => x.terminal === n);
     return b ? { term: n, name: b.name, route: { page: "bots", bot: b.slug } } : { term: n, name: who(n), route: { page: "sessions", session: n } };
   });
+  // Bots that wait on a question, a plan or a folder: the same list, so the Inbox, the footer and the Dock agree.
+  for (const b of bots) {
+    if (b.terminal && b.state === "live" && (b.asking || b.folder_ask) && !waiting.includes(b.terminal) && !asks.some((a) => a.term === b.terminal))
+      asks.push({ term: b.terminal, name: b.name, route: { page: "bots", bot: b.slug }, what: b.asking ? "asks you something" : "asks to add a folder" });
+  }
   const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
 
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
   const notify = (term: string, body: string) => { if (isTauri() && !document.hasFocus() && mayNotify(bots.find((b) => b.terminal === term), body !== "Finished")) invoke("app_notify", { title: nameOf(term), body }).catch(() => {}); };
-  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...bots.filter((b) => b.terminal && b.state === "live" && (b.asking || b.folder_ask) && !waiting.includes(b.terminal)).map((b) => `Asks you something|${b.terminal}`), ...asks.map((a) => `Asks to trust its folder|${a.term}`)];
+  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...asks.map((a) => `${askWhat(a)[0].toUpperCase()}${askWhat(a).slice(1)}|${a.term}`)];
   const seenNeeds = useRef<string[] | null>(null);
   useEffect(() => {
     if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
@@ -177,7 +182,7 @@ export default function App() {
     case "newworkflow": page = <NewWorkflow onError={setError} />; break;
     case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
-    case "bots": page = <Bots bot={route.bot} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
+    case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
     case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
@@ -212,7 +217,7 @@ export default function App() {
           {banner}
           <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div>
           <Attention
-            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> wants your approval</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> asks to trust its folder</>, route: a.route })))}
+            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> wants your approval</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> {askWhat(a)}</>, route: a.route })))}
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>

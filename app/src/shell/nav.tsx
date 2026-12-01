@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 export type Route =
   | { page: "home" }
   | { page: "inbox"; approve?: string }
-  | { page: "bots"; bot?: string }
+  | { page: "bots"; bot?: string; channel?: string }
   | { page: "newbot" }
   | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
   | { page: "harness" }
@@ -16,8 +16,9 @@ export type Route =
   | { page: "usage" }
   | { page: "search"; q?: string; talk?: string; entry?: number };
 
-/** Claude Code asks whether to trust a new copy's folder: a session or bot that needs you. `term` is its terminal. */
-export type Ask = { term: string; name: string; route: Route };
+/** A session or bot that needs you. `what` it wants; none = Claude Code asks whether to trust its new copy's folder. `term` is its terminal. */
+export type Ask = { term: string; name: string; route: Route; what?: string };
+export const askWhat = (a: Ask) => a.what ?? "asks to trust its folder";
 
 export const NavContext = createContext<(r: Route) => void>(() => {});
 export const useNav = () => useContext(NavContext);

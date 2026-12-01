@@ -1,7 +1,7 @@
 //! Channels: you post in a group chat; the bots you mention answer in turn, each in its own running chat (so the
 //! approval gate and its settings apply as always). A bot's reply may mention another, at most HOPS times per post.
 
-use crate::bots::{chat_of, e, ensure_started, send_checked, term_status, trash, word};
+use crate::bots::{chat_of, e, ensure_started, ready, send_checked, term_status, trash, word};
 use crate::loops::home;
 use crate::sessions::at_prompt;
 use crate::AppState;
@@ -157,16 +157,14 @@ async fn turn(app: &AppHandle, slug: &str, c: &Channel, bot: &str) -> Result<Opt
         if stop() {
             return Ok(None);
         }
-        let (state, status, turn) = term_status(&st, bot).await?;
+        if ready(&st, bot).await? {
+            break;
+        }
+        let (state, status, _) = term_status(&st, bot).await?;
         if state != "live" {
             return Err("It stopped.".into());
         }
         let asking = chat_of(bot).is_some_and(|c| c.asking.is_some());
-        // A bot started just now has had no turn yet: idle for a while is its prompt (send_checked looks at the screen).
-        let fresh = turn == 0 && word(&status) == "idle" && began.elapsed() > Duration::from_secs(6);
-        if !asking && (at_prompt(&json!(state), &status, &json!(turn)) || fresh) {
-            break;
-        }
         if began.elapsed() > Duration::from_secs(600) {
             return Err(if asking || word(&status) == "blocked" { "It waits for your answer in its own chat." } else { "It was busy for 10 minutes." }.into());
         }

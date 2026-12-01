@@ -239,6 +239,14 @@ impl Roster {
 pub struct Queued {
     pub id: String,
     pub text: String,
+    /// Set when a schedule put it here: its id and what started that run.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub schedule: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub trigger: String,
+    /// Goes into a new chat of its own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub separate: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -338,14 +346,33 @@ pub fn session_base(workspace: &str, slug: &str) -> String {
     let mut x: u32 = 0x811c9dc5; // FNV-1a
     for b in slug.bytes() { x ^= b as u32; x = x.wrapping_mul(0x01000193); }
     if room < 11 {
-        return format!("b-{:04x}", x & 0xffff); // ponytail: a repo name over 21 characters still does not fit hc
+        return format!("b-{:04x}", x & 0xffff); // a workspace name over 21 characters: check_terminal says what to do
     }
     let keep = room - 5;
     format!("{}-{:04x}", full.chars().take(keep).collect::<String>().trim_end_matches('-'), x & 0xffff)
 }
 
-/// A folder the user allows or excludes: absolute, real (symlinks resolved), no characters that mean something inside a
-/// permission rule, and not so wide (/, the home folder) or so private that it makes no sense.
+/// The names a bot's sessions start with: today's (fits hc) and the one an older Rinne used.
+fn bases(ws: &str, slug: &str) -> [String; 2] {
+    [session_base(ws, slug), format!("bot-{slug}").chars().take(36).collect()]
+}
+
+/// Is session `name` of workspace `ws` one of this bot's? "bot-a-2" is bot "a"'s second copy, unless there is a bot "a-2".
+/// `all` = every bot's slug.
+pub fn owns(ws: &str, slug: &str, all: &[String], name: &str) -> bool {
+    let mine = bases(ws, slug);
+    mine.iter().any(|b| b == name)
+        || (mine.iter().any(|b| name.strip_prefix(&format!("{b}-")).is_some_and(|n| n.parse::<u32>().is_ok()))
+            && !all.iter().filter(|o| *o != slug).any(|o| bases(ws, o).iter().any(|b| b == name)))
+}
+
+/// Names no other bot may take for a new session, besides those already used.
+pub fn reserved(ws: &str, slug: &str, all: &[String]) -> Vec<String> {
+    all.iter().filter(|o| *o != slug).flat_map(|o| bases(ws, o)).collect()
+}
+
+/// A folder the user excludes: absolute, real (symlinks resolved), no characters that mean something inside a
+/// permission rule, and not so wide (/, the home folder) that nothing is left. (Allowed folders: sessions::checked.)
 pub fn check_dir(p: &str, home: &Path) -> Result<String> {
     let real = crate::workspace::clean_path(p).canonicalize().map_err(|_| anyhow::anyhow!("No folder at {p}."))?;
     let s = real.to_string_lossy().into_owned();
@@ -358,11 +385,6 @@ pub fn check_dir(p: &str, home: &Path) -> Result<String> {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     if real.components().count() < 3 || home.starts_with(&real) {
         bail!("{s} is too wide. Pick a folder inside it.");
-    }
-    for private in [".ssh", ".aws", ".gnupg", "Library/Keychains", ".claude"] {
-        if real.starts_with(home.join(private)) {
-            bail!("{s} holds secrets; Rinne does not hand it to a bot.");
-        }
     }
     Ok(s)
 }
@@ -568,13 +590,39 @@ Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() }
     }
 
     #[test]
+    fn a_bot_never_takes_another_bots_session() {
+        let all: Vec<String> = ["triage", "triage-2"].iter().map(|s| s.to_string()).collect();
+        assert!(owns("lantern", "triage", &all, "bot-triage"));
+        assert!(owns("lantern", "triage", &all, "bot-triage-3"));
+        assert!(!owns("lantern", "triage", &all, "bot-triage-2"), "that is bot triage-2");
+        assert!(owns("lantern", "triage-2", &all, "bot-triage-2"));
+        assert!(!owns("lantern", "triage", &all, "bot-triage-x"));
+        assert!(reserved("lantern", "triage", &all).contains(&"bot-triage-2".to_string()));
+        let long = "a-bot-with-quite-a-long-name-to-fit-in-a";
+        assert!(owns("lantern", long, &[], &format!("bot-{long}").chars().take(36).collect::<String>()), "a session named by an older Rinne");
+        assert!(owns("lantern", long, &[], &session_base("lantern", long)));
+    }
+
+    #[test]
+    fn a_waiting_message_of_an_older_file_loads_and_a_schedules_is_kept() {
+        let c: ChatStore = serde_json::from_str(r#"{"queue":[{"id":"1","text":"hi"}]}"#).unwrap();
+        assert_eq!((c.queue[0].schedule.as_str(), c.queue[0].separate), ("", false));
+        assert!(!serde_json::to_string(&c).unwrap().contains("schedule"));
+        let t = tempfile::tempdir().unwrap();
+        save(t.path(), &Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), ..Bot::default() }, None, true).unwrap();
+        ChatStore::update(t.path(), "a", |c| c.queue.push(Queued { id: "q".into(), text: "t".into(), schedule: "s1".into(), trigger: "timer".into(), separate: true })).unwrap();
+        let q = ChatStore::load(t.path(), "a").queue.remove(0);
+        assert_eq!((q.schedule.as_str(), q.separate), ("s1", true), "a prompt that waits survives a restart of Rinne");
+    }
+
+    #[test]
     fn folders_for_rules_are_checked() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path().join("home");
-        for d in ["home/.ssh", "home/work", "odd(name)"] { fs::create_dir_all(t.path().join(d)).unwrap(); }
-        std::os::unix::fs::symlink(home.join(".ssh"), home.join("link")).unwrap();
+        for d in ["home/work", "odd(name)"] { fs::create_dir_all(t.path().join(d)).unwrap(); }
+        std::os::unix::fs::symlink(&home, t.path().join("link")).unwrap();
         assert!(check_dir(&home.join("work").to_string_lossy(), &home).is_ok());
-        for bad in ["home", "home/.ssh", "home/link", "odd(name)", "none"] {
+        for bad in ["home", "link", "odd(name)", "none"] {
             assert!(check_dir(&t.path().join(bad).to_string_lossy(), &home).is_err(), "{bad}");
         }
         assert!(check_dir("/", &home).is_err());

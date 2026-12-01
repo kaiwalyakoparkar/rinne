@@ -119,7 +119,7 @@ export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClo
         <Sec title="Memories"><Memories b={b} onError={onError} /></Sec>
         <Sec title="Skills"><Skills b={b} f={f} set={set} onError={onError} /></Sec>
         <Sec title="Files"><FilesSec b={b} onError={onError} /></Sec>
-        <Sec title="Routines"><BotRoutines slug={b.slug} /></Sec>
+        <Sec title="Routines"><BotRoutines bot={b.slug} onError={onError} /></Sec>
         <Sec title="Permissions">
           <label className="field">Permission mode<select className="input" value={f.mode} onChange={(e) => set({ ...f, mode: e.target.value })}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><span className="small" style={{ fontWeight: 400 }}>{mode[2]} In every mode, anything that leaves its copy waits for you.</span></label>
           <Tools b={f} set={set} />
