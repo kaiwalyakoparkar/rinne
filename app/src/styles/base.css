@@ -278,3 +278,54 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .in-turn { padding: 10px 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; scroll-margin: 60px; }
 .in-turn--user { background: var(--surface-3); }
 .in-turn--at { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Project tabs and file viewer (pages/project/). */
+.pj-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@container (max-width: 760px) { .pj-cols { grid-template-columns: minmax(0, 1fr); } }
+.pj-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; min-width: 0; }
+.pj-item > input { flex: none; }
+.pj-acts { position: absolute; right: 0; top: 0; display: flex; background: var(--surface); opacity: 0; }
+.pj-item:hover .pj-acts, .pj-item:focus-within .pj-acts { opacity: 1; }
+.pj-node { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 13px; text-align: left; cursor: pointer; min-width: 0; }
+.pj-node:hover:not(:disabled) { background: var(--ink-a04); }
+.pj-node[aria-selected=true] { background: var(--surface-3); color: var(--ink); font-weight: 600; }
+.pj-node:disabled { opacity: 1; cursor: default; }
+.pj-caret { flex: none; width: 12px; color: var(--ink-3); }
+.pj-files { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.pj-side { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; background: var(--surface-2); }
+.pj-tree { flex: 1; min-height: 0; overflow: auto; margin: 0 -4px; }
+.pj-panel { flex: none; display: flex; min-height: 0; min-width: 0; }
+.pj-viewer { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.pj-vhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px 16px; min-width: 0; }
+.pj-vbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px 12px; border-bottom: 1px solid var(--line); }
+.pj-vbar .btn--sm { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.pj-ask { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pj-vbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pj-pad { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.pj-frame { flex: 1; width: 100%; min-height: 240px; border: 0; }
+.pj-code, .pj-edit { flex: 1; min-height: 0; overflow: auto; font: 13px/20px 'JetBrains Mono', ui-monospace, monospace; color: var(--ink); tab-size: 4; }
+.pj-block { content-visibility: auto; min-width: max-content; }
+.pj-wrap .pj-block { min-width: 0; }
+.pj-line { display: flex; min-height: 20px; }
+.pj-line--on { background: var(--warn-bg); }
+.pj-no { flex: none; width: 52px; padding-right: 12px; text-align: right; color: var(--ink-5); user-select: none; -webkit-user-select: none; }
+.pj-text { white-space: pre; padding-right: 16px; }
+.pj-wrap .pj-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.pj-stack { display: grid; min-width: max-content; min-height: 100%; }
+.pj-wrap .pj-stack { min-width: 0; }
+.pj-stack > * { grid-area: 1 / 1; margin: 0; padding: 8px 16px; border: 0; font: inherit; tab-size: inherit; white-space: pre; box-sizing: border-box; }
+.pj-stack > textarea { width: 100%; background: transparent; caret-color: var(--ink); resize: none; overflow: hidden; outline: none; }
+.pj-wrap .pj-stack > * { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pj-c { color: var(--ink-3); font-style: italic; }
+.pj-s { color: var(--ok); }
+.pj-n { color: var(--blue); }
+.pj-k { color: var(--lock); }
+.pj-leaf { overflow-wrap: anywhere; line-height: 22px; }
+.pj-leaf > summary { cursor: pointer; }
+.pj-diff { border-collapse: collapse; width: 100%; }
+.pj-diff td { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.pj-diff td.pj-no { width: 44px; padding: 0 8px 0 0; overflow-wrap: normal; }
+.pj-da { background: var(--green-2); }
+.pj-dd { background: var(--red-1); }
+.pj-dx { background: var(--surface-2); }
+.pj-hunk { color: var(--ink-3); background: var(--surface-2); font-size: 12px; }

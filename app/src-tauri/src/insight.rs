@@ -84,12 +84,12 @@ pub fn library_open(path: String, reveal: bool) -> Result<(), String> {
 #[derive(Serialize)]
 pub struct Preview {
     /// "image" | "pdf" | "text" | "none"
-    kind: &'static str,
+    pub(crate) kind: &'static str,
     mime: &'static str,
     /// Text, or base64 for an image or PDF.
-    data: String,
+    pub(crate) data: String,
     /// Why there is nothing to show, or that only the start is shown.
-    note: String,
+    pub(crate) note: String,
 }
 
 const TEXT_LIMIT: usize = 256 * 1024;
@@ -97,10 +97,12 @@ const MEDIA_LIMIT: u64 = 20 * 1024 * 1024;
 
 #[tauri::command(async)]
 pub fn library_preview(path: String) -> Result<Preview, String> {
-    preview(&insight::library_path(&home(), Path::new(&path)).map_err(e)?)
+    let p = insight::library_path(&home(), Path::new(&path)).map_err(e)?;
+    preview_open(&p, std::fs::File::open(&p).map_err(e)?)
 }
 
-fn preview(p: &Path) -> Result<Preview, String> {
+/// `p` only names the type: what is shown is what `f` holds.
+pub(crate) fn preview_open(p: &Path, f: std::fs::File) -> Result<Preview, String> {
     use std::io::Read;
     let ext = p.extension().map(|x| x.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let mime = match ext.as_str() {
@@ -118,16 +120,18 @@ fn preview(p: &Path) -> Result<Preview, String> {
         _ => "",
     };
     let none = |note: &str| Ok(Preview { kind: "none", mime: "", data: String::new(), note: note.into() });
-    let size = std::fs::metadata(p).map_err(e)?.len();
+    let size = f.metadata().map_err(e)?.len();
     if !mime.is_empty() {
         if size > MEDIA_LIMIT {
             return none("This file is over 20 MB, too large to preview. Open it instead.");
         }
-        let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, std::fs::read(p).map_err(e)?);
+        let mut b = vec![];
+        f.take(MEDIA_LIMIT).read_to_end(&mut b).map_err(e)?;
+        let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b);
         return Ok(Preview { kind: if ext == "pdf" { "pdf" } else { "image" }, mime, data, note: String::new() });
     }
     let mut buf = vec![];
-    std::fs::File::open(p).map_err(e)?.take(TEXT_LIMIT as u64).read_to_end(&mut buf).map_err(e)?;
+    f.take(TEXT_LIMIT as u64).read_to_end(&mut buf).map_err(e)?;
     if buf.contains(&0) {
         return none("This type of file has no preview. Open it, or show it in Finder.");
     }
@@ -178,7 +182,7 @@ mod tests {
     fn previews_by_type() {
         let t = std::env::temp_dir().join(format!("rinne-preview-{}", std::process::id()));
         std::fs::create_dir_all(&t).unwrap();
-        let go = |n: &str, b: &[u8]| { let p = t.join(n); std::fs::write(&p, b).unwrap(); preview(&p).unwrap() };
+        let go = |n: &str, b: &[u8]| { let p = t.join(n); std::fs::write(&p, b).unwrap(); preview_open(&p, std::fs::File::open(&p).unwrap()).unwrap() };
         assert_eq!((go("a.png", b"x").kind, go("a.pdf", b"x").kind, go("a.md", b"# hi").kind), ("image", "pdf", "text"));
         assert_eq!(go("a.html", b"<script>1</script>").kind, "text", "web pages are shown as text, never run");
         assert_eq!(go("a.bin", &[0, 1, 2]).kind, "none");

@@ -1,0 +1,342 @@
+//! Project folder commands (core/src/project.rs does the work): notes, plan, files, git, tasks, project menu.
+//! Every file command takes a project, a root name and a relative path; the core checks them each time.
+
+use crate::loops::home;
+use crate::AppState;
+use rinne_core::project::{self, Diff, Node, Notes, Recent, Repo, State, Task};
+use rinne_core::workspace::Workspace;
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use tauri::State as St;
+
+fn e<E: std::fmt::Display>(x: E) -> String {
+    format!("{x:#}")
+}
+
+/// A project by name. The name comes from the page, so it must be one that exists, not a path.
+fn ws(slug: &str) -> Result<Workspace, String> {
+    if slug.is_empty() || slug.contains('/') || slug.starts_with('.') {
+        return Err(format!("There is no project named {slug:?}."));
+    }
+    Workspace::open(&home(), slug).map_err(e)
+}
+
+fn root(slug: &str, name: &str) -> Result<PathBuf, String> {
+    project::root(&ws(slug)?, name).map_err(e)
+}
+
+fn user_home() -> Result<PathBuf, String> {
+    dirs::home_dir().ok_or_else(|| "macOS did not say where your home folder is.".into())
+}
+
+#[derive(Serialize)]
+pub struct Info {
+    state: State,
+    notes: Notes,
+}
+
+#[tauri::command(async)]
+pub fn project_read(slug: String) -> Result<Info, String> {
+    let w = ws(&slug)?;
+    Ok(Info { state: project::state(&w).map_err(e)?, notes: project::read_notes(&w) })
+}
+
+/// Label, snooze and done of every project, for the projects list. A damaged file only loses its own project's marks.
+#[tauri::command(async)]
+pub fn project_marks() -> BTreeMap<String, State> {
+    Workspace::list(&home()).into_iter().map(|w| { let s = project::state(&w).unwrap_or_default(); (w.slug, s) }).collect()
+}
+
+#[tauri::command(async)]
+pub fn project_label(slug: String, label: String) -> Result<(), String> {
+    project::set_label(&ws(&slug)?, &label).map_err(e)
+}
+
+/// `until` in ms; 0 = wake now.
+#[tauri::command(async)]
+pub fn project_snooze(slug: String, until: i64) -> Result<(), String> {
+    project::change(&ws(&slug)?, |s| { s.snooze_until = until.max(0); Ok(()) }).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_done(slug: String, done: bool) -> Result<(), String> {
+    project::change(&ws(&slug)?, |s| { s.done = done; s.snooze_until = 0; Ok(()) }).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_track(slug: String, from: String, to: String, folder: String) -> Result<(), String> {
+    project::set_track(&ws(&slug)?, &from, &to, &folder).map_err(e)
+}
+
+/// Which phase of the plan a session was started for; "" = none.
+#[tauri::command(async)]
+pub fn project_link(slug: String, session: String, phase: String) -> Result<(), String> {
+    let w = ws(&slug)?;
+    if !w.registry().map_err(e)?.sessions.iter().any(|s| s.name == session) {
+        return Err(format!("There is no session named {session}."));
+    }
+    project::change(&w, |s| { if phase.is_empty() { s.links.remove(&session); } else { s.links.insert(session, phase.chars().take(200).collect()); } Ok(()) }).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_attach(slug: String, path: String) -> Result<(), String> {
+    project::attach(&ws(&slug)?, &home(), &user_home()?, &rinne_core::workspace::clean_path(&path)).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_unattach(slug: String, path: String) -> Result<(), String> {
+    project::unattach(&ws(&slug)?, Path::new(&path)).map_err(e)
+}
+
+/// Copies a file you chose or dropped. Returns its name in added-files.
+#[tauri::command(async)]
+pub fn project_add_file(slug: String, path: String) -> Result<String, String> {
+    project::add_file(&ws(&slug)?, &home(), &user_home()?, &rinne_core::workspace::clean_path(&path)).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_recent(slug: String) -> Result<Vec<Recent>, String> {
+    Ok(project::recent(&ws(&slug)?))
+}
+
+#[tauri::command(async)]
+pub fn project_list_change(slug: String, file: String, op: String, line: Option<usize>, expect: String, value: String) -> Result<(), String> {
+    project::change_list(&ws(&slug)?, &file, &op, line, &expect, &value).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_note_save(slug: String, file: String, base: Option<String>, text: String, force: bool) -> Result<(), String> {
+    project::save_note(&ws(&slug)?, &file, base.as_deref(), &text, force).map_err(e)
+}
+
+// ----------------------------------------------------------------------------------------------------- files
+
+#[tauri::command(async)]
+pub fn project_tree(slug: String, at: String, rel: String) -> Result<Vec<Node>, String> {
+    project::tree(&root(&slug, &at)?, &rel).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_find(slug: String, at: String, q: String) -> Result<Vec<String>, String> {
+    Ok(project::find(&root(&slug, &at)?, &q))
+}
+
+#[derive(Serialize)]
+pub struct Opened {
+    #[serde(flatten)]
+    preview: crate::insight::Preview,
+    /// When it was last changed (ms): the page asks again to see whether it changed on disk.
+    at_ms: i64,
+    size: u64,
+    /// Its whole text is here, so it can be edited and saved.
+    editable: bool,
+}
+
+#[tauri::command(async)]
+pub fn project_open(slug: String, at: String, rel: String) -> Result<Opened, String> {
+    let r = root(&slug, &at)?;
+    let (p, f) = project::open(&r, &rel).map_err(e)?;
+    let m = f.metadata().map_err(e)?;
+    let mut preview = crate::insight::preview_open(&p, f)?;
+    let mut editable = false;
+    // Text (and SVG, which is also text): all of it, up to 1 MB.
+    if preview.kind == "text" {
+        match project::read_text(&r, &rel) {
+            Ok(t) => { preview.data = t; preview.note.clear(); editable = true; }
+            Err(x) => preview.note = format!("{} {}", preview.note, e(x)).trim().to_owned(),
+        }
+    }
+    Ok(Opened { preview, at_ms: ms(&m), size: m.len(), editable })
+}
+
+fn ms(m: &std::fs::Metadata) -> i64 {
+    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// When a file was last changed; None = it is gone.
+#[tauri::command(async)]
+pub fn project_stat(slug: String, at: String, rel: String) -> Result<Option<i64>, String> {
+    let r = root(&slug, &at)?;
+    Ok(project::open(&r, &rel).ok().and_then(|(_, f)| f.metadata().ok()).map(|m| ms(&m)))
+}
+
+#[tauri::command(async)]
+pub fn project_save(slug: String, at: String, rel: String, base: Option<String>, text: String, force: bool) -> Result<(), String> {
+    project::save(&root(&slug, &at)?, &rel, base.as_deref(), &text, force).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_new_folder(slug: String, at: String, rel: String) -> Result<(), String> {
+    project::new_folder(&root(&slug, &at)?, &rel).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_rename(slug: String, at: String, from: String, to: String) -> Result<(), String> {
+    project::rename(&root(&slug, &at)?, &from, &to).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn project_trash(slug: String, at: String, rel: String) -> Result<(), String> {
+    to_trash(&project::trash_path(&root(&slug, &at)?, &rel).map_err(e)?)
+}
+
+/// macOS's own Trash, so Put Back works. Never deletes.
+fn to_trash(p: &Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
+    NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).map_err(|x| format!("macOS could not move it to the Trash: {}", x.localizedDescription()))
+}
+
+#[tauri::command(async)]
+pub fn project_diff(slug: String, at: String, rel: String) -> Result<Diff, String> {
+    project::diff(&ws(&slug)?, &at, &rel).map_err(e)
+}
+
+/// Show a root, or one thing in it, in Finder. Nothing is opened or run.
+#[tauri::command(async)]
+pub fn project_finder(slug: String, at: String, rel: String) -> Result<(), String> {
+    let r = root(&slug, &at)?;
+    let p = if rel.is_empty() { r } else { project::trash_path(&r, &rel).map_err(e)? };
+    match std::process::Command::new("/usr/bin/open").args(["-R", "--"]).arg(p).status() {
+        Ok(s) if s.success() => Ok(()),
+        _ => Err("Finder did not open.".into()),
+    }
+}
+
+#[derive(Serialize)]
+pub struct Place {
+    slug: String,
+    at: String,
+    rel: String,
+}
+
+/// The file behind a path printed in a session's terminal (`<project>--<session>`).
+#[tauri::command(async)]
+pub fn project_locate(term: String, text: String) -> Result<Place, String> {
+    // A project's name may have "--" in it, so find the one that really has this session.
+    for w in Workspace::list(&home()) {
+        let Some(name) = term.strip_prefix(&format!("{}--", w.slug)) else { continue };
+        if w.registry().is_ok_and(|r| r.sessions.iter().any(|s| s.name == name)) {
+            let (at, rel) = project::locate(&w, name, &text).map_err(e)?;
+            return Ok(Place { slug: w.slug, at, rel });
+        }
+    }
+    Err("That session does not belong to a project.".into())
+}
+
+#[tauri::command(async)]
+pub fn project_git(slug: String, full: bool) -> Result<Vec<Repo>, String> {
+    project::repos(&ws(&slug)?, full).map_err(e)
+}
+
+// ----------------------------------------------------------------------------------------------------- tasks
+
+#[derive(Serialize)]
+pub struct TaskInfo {
+    #[serde(flatten)]
+    task: Task,
+    terminal: String,
+    /// hc state: live | finished; None = not run yet.
+    state: Option<String>,
+    exit_code: Option<i64>,
+}
+
+#[tauri::command]
+pub async fn task_list(slug: String, st: St<'_, AppState>) -> Result<Vec<TaskInfo>, String> {
+    let tasks = project::tasks(&ws(&slug)?, &user_home()?).map_err(e)?;
+    if tasks.is_empty() {
+        return Ok(vec![]);
+    }
+    let hc = st.client().await?;
+    let list = match hc.call("terminal.list", serde_json::json!({"all": true})).await { Ok(v) => v, Err(x) => return Err(st.fail(x).await) };
+    Ok(tasks.into_iter().map(|task| {
+        let terminal = project::task_terminal(&slug, &task.label);
+        let t = list["terminals"].as_array().into_iter().flatten().find(|t| t["name"] == terminal.as_str());
+        TaskInfo { state: t.and_then(|t| t["state"].as_str()).map(str::to_owned), exit_code: t.and_then(|t| t["exit_code"].as_i64()), terminal, task }
+    }).collect())
+}
+
+/// Some(text) = not started: show this exact text and call again with it as `accepted`. None = started.
+/// Only ever called from your click; nothing in Rinne runs a task by itself.
+#[tauri::command]
+pub async fn task_run(slug: String, label: String, accepted: Option<String>, st: St<'_, AppState>) -> Result<Option<String>, String> {
+    let w = ws(&slug)?;
+    let t = project::tasks(&w, &user_home()?).map_err(e)?.into_iter().find(|t| t.label == label).ok_or_else(|| format!("There is no task named {label} in .vscode/tasks.json any more."))?;
+    if !t.problem.is_empty() {
+        return Err(t.problem);
+    }
+    if !project::accept_task(&w, &t, accepted.as_deref()).map_err(e)? {
+        return Ok(Some(t.text()));
+    }
+    let name = project::task_terminal(&slug, &label);
+    let hc = st.client().await?;
+    let _ = hc.kill(&name).await; // the last run
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("task".to_string(), "1".to_string())]);
+    let env: HashMap<String, String> = t.env.clone().into_iter().collect();
+    // The same login shell as sessions, so the same programs are found. The line is the text you accepted.
+    match hc.run(&name, &["/bin/zsh".into(), "-ilc".into(), t.line.clone()], Path::new(&t.cwd), &labels, &env).await {
+        Ok(_) => Ok(None),
+        Err(x) => Err(st.fail(x).await),
+    }
+}
+
+/// A task's terminal, only if `label` is a task of this project.
+fn task_term(slug: &str, label: &str) -> Result<String, String> {
+    ws(slug)?;
+    Ok(project::task_terminal(slug, label))
+}
+
+/// Ends it; its output and exit code stay.
+#[tauri::command]
+pub async fn task_stop(slug: String, label: String, st: St<'_, AppState>) -> Result<(), String> {
+    let t = task_term(&slug, &label)?;
+    match st.client().await?.call("terminal.kill", serde_json::json!({"terminal": t})).await {
+        Ok(_) => Ok(()),
+        Err(x) => Err(st.fail(x).await),
+    }
+}
+
+#[tauri::command]
+pub async fn task_output(slug: String, label: String, st: St<'_, AppState>) -> Result<String, String> {
+    let t = task_term(&slug, &label)?;
+    match st.client().await?.call("terminal.read", serde_json::json!({"terminal": t, "lines": 2000})).await {
+        Ok(v) => Ok(v["text"].as_str().unwrap_or("").trim_end().to_owned()),
+        Err(x) => Err(st.fail(x).await),
+    }
+}
+
+/// Remove a project from Rinne like workspace_detach, but its notes go to the Trash instead of being deleted.
+#[tauri::command]
+pub async fn project_remove(slug: String, st: St<'_, AppState>) -> Result<(), String> {
+    let w = ws(&slug)?;
+    let notes = project::notes_dir(&w);
+    if std::fs::symlink_metadata(&notes).is_err() {
+        return crate::sessions::workspace_detach(slug, st).await;
+    }
+    // Out of the way first: detach deletes the project's whole Rinne folder. Put back if it refuses.
+    let aside = home().join(format!("{slug} project notes"));
+    if std::fs::symlink_metadata(&aside).is_ok() {
+        return Err(format!("{} is in the way. Move it, then try again.", aside.display()));
+    }
+    std::fs::rename(&notes, &aside).map_err(e)?;
+    match crate::sessions::workspace_detach(slug, st).await {
+        Ok(()) => to_trash(&aside).map_err(|x| format!("The project is removed. {x} Its notes are at {}.", aside.display())),
+        Err(x) => {
+            std::fs::rename(&aside, &notes).map_err(|y| format!("{x} Its notes are at {}, and could not be put back: {y}", aside.display()))?;
+            Err(x)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_name_is_never_a_path() {
+        for bad in ["", "..", "../x", "a/b", ".hidden", "/etc"] {
+            assert!(ws(bad).is_err(), "{bad}");
+        }
+    }
+}

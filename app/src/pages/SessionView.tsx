@@ -21,6 +21,9 @@ export function TrustCard({ id, copy, onError }: { id: string; copy: string; onE
   );
 }
 
+/** A file path in terminal text, with an optional :line: `src/a.rs:12`, `./x.md`, `/Users/me/y.ts`, `a.py:3:1`. */
+export const PATH = /(?<![\w/.:@-])((?:\.{0,2}\/)?(?:[\w@.+-]+\/)+[\w@.+-]*\w|[\w@+-][\w@.+-]*\.[A-Za-z]\w{0,7}(?=:\d))(?::(\d+)(?::\d+)?)?/g;
+
 /** Open terminals. The self-test reads their screens from here: xterm draws on animation frames, which macOS pauses
  * while the window is covered, so the drawn rows can lag behind what the terminal holds. */
 export const liveTerms = new Set<Terminal>();
@@ -82,6 +85,19 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     term.current = t;
     liveTerms.add(t);
     fit.current = f;
+    // Paths printed here open in Rinne's file panel (pages/project/Files.tsx), which checks them.
+    // ponytail: one row at a time; a path that wraps over two rows is not a link.
+    const links = t.registerLinkProvider({
+      provideLinks(y, done) {
+        const row = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+        const out = [];
+        for (const m of row.matchAll(PATH)) {
+          const x = m.index + 1;
+          out.push({ text: m[0], range: { start: { x, y }, end: { x: x + m[0].length - 1, y } }, activate: () => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: id, text: m[1], line: m[2] ? Number(m[2]) : undefined } })) });
+        }
+        done(out);
+      },
+    });
     t.onData((data) => invoke("session_write", { id, data }).catch((e) => onError(String(e))));
     // The browser calls this at most once per frame, so dragging a divider fits once per frame.
     const ro = new ResizeObserver(() => { f.fit(); syncSize(); });
@@ -92,6 +108,7 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     return () => {
       window.removeEventListener("rinne-trusted", trusted);
       ro.disconnect();
+      links.dispose();
       invoke("session_detach", { id }).catch(() => {});
       liveTerms.delete(t);
       t.dispose(); // leaves the session running

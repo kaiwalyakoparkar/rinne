@@ -12,6 +12,7 @@ mod gate;
 mod insight;
 mod loops;
 mod native;
+mod project;
 mod schedule;
 mod selftest;
 mod sessions;
@@ -414,7 +415,37 @@ pub fn run() {
             insight::doc_read,
             insight::doc_save,
             insight::search_all,
-            insight::transcript_read
+            insight::transcript_read,
+            project::project_read,
+            project::project_marks,
+            project::project_label,
+            project::project_snooze,
+            project::project_done,
+            project::project_track,
+            project::project_link,
+            project::project_attach,
+            project::project_unattach,
+            project::project_add_file,
+            project::project_recent,
+            project::project_list_change,
+            project::project_note_save,
+            project::project_tree,
+            project::project_find,
+            project::project_open,
+            project::project_stat,
+            project::project_save,
+            project::project_new_folder,
+            project::project_rename,
+            project::project_trash,
+            project::project_diff,
+            project::project_finder,
+            project::project_locate,
+            project::project_git,
+            project::task_list,
+            project::task_run,
+            project::task_stop,
+            project::task_output,
+            project::project_remove
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
