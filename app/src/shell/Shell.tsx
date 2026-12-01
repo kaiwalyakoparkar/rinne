@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Route, useNav } from "./nav";
 import { STATUS } from "../status";
+import { keyLabel, shortcuts, usePrefs } from "../prefs";
 
 const I = (d: string[], extra?: ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
@@ -34,6 +35,9 @@ export const icons = {
   close: I(["M6 6l12 12M18 6L6 18"]),
   clock: I(["M12 7.5V12l3 2"], <circle cx="12" cy="12" r="9" />),
   library: I(["M4 5h4v15H4zM8 5h4v15H8z", "M14.5 6l3.8-1 3.7 14-3.8 1z"]),
+  flow: I(["M12 8v3M12 11H6v3M12 11h6v3"], <><rect x="9" y="3" width="6" height="5" rx="1.5" /><rect x="3" y="14" width="6" height="6" rx="1.5" /><rect x="15" y="14" width="6" height="6" rx="1.5" /></>),
+  activity: I(["M3 12h4l3-7 4 14 3-7h4"]),
+  settings: I(["M4 7h9M17 7h3M4 17h3M11 17h9"], <><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>),
   usage: I(["M4 20h16M7 16v-5M12 16V6M17 16v-8"]),
   star: I(["M12 4l2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8z"]),
 };
@@ -62,6 +66,7 @@ export function Rail(p: {
   status?: string;
 }) {
   const go = useNav();
+  const keys = shortcuts(usePrefs());
   const nav: [Route["page"], string, ReactNode, Route][] = [
     ["home", "Home", icons.home, { page: "home" }],
     ["inbox", "Inbox", icons.inbox, { page: "inbox" }],
@@ -73,6 +78,8 @@ export function Rail(p: {
     ["usage", "Usage", icons.usage, { page: "usage" }],
     ["search", "Search", icons.search, { page: "search" }],
     ["connections", "Connections", icons.connections, { page: "connections" }],
+    ["flows", "Flows", icons.flow, { page: "flows" }],
+    ["activity", "Activity", icons.activity, { page: "activity" }],
   ];
   const item = (on: boolean): React.CSSProperties => ({
     display: "flex", alignItems: "center", gap: 12, minHeight: 32, padding: "0 12px", borderRadius: 10, border: 0, width: "100%", textAlign: "left", cursor: "pointer",
@@ -106,7 +113,7 @@ export function Rail(p: {
         {nav.map(([key, label, icon, route], i) => {
           const on = p.active === key || (key === "harness" && (p.active === "workflow" || p.active === "newworkflow")) || (key === "bots" && p.active === "newbot");
           return (
-            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={i < 9 ? `${label} · ⌘${i + 1}` : label} onClick={() => go(route)}>
+            <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={keys[`go-${i + 1}`] ? `${label} · ${keyLabel(keys[`go-${i + 1}`])}` : label} onClick={() => go(route)}>
               {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
               {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
             </button>
@@ -121,6 +128,7 @@ export function Rail(p: {
           <span style={{ fontSize: 13, fontWeight: 600 }}>You</span>
           {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
         </span>
+        <button className="btn--icon" onClick={() => go({ page: "settings" })} aria-label="Settings" title="Settings · ⌘," aria-current={p.active === "settings" ? "page" : undefined}>{icons.settings}</button>
         <button className="btn--icon" onClick={p.onTheme} aria-label={p.theme === "light" ? "Switch to dark mode" : "Switch to light mode"}>{p.theme === "light" ? icons.moon : icons.sun}</button>
       </div>
     </nav>

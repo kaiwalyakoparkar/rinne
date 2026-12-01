@@ -53,21 +53,33 @@ pub fn env_check() -> EnvCheck {
     }
 }
 
-fn settings_path() -> PathBuf {
-    home().join("settings.json")
-}
-
 #[tauri::command]
 pub fn settings_get() -> Value {
-    fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}))
+    rinne_core::settings::read(&home()).unwrap_or_else(|_| json!({}))
 }
 
+/// Shells a plain terminal may use.
 #[tauri::command(async)]
-pub fn settings_set(key: String, value: Value) -> Result<(), String> {
-    let mut s = settings_get();
-    s[key] = value;
-    fs::create_dir_all(home()).map_err(e)?;
-    fs::write(settings_path(), serde_json::to_vec_pretty(&s).unwrap()).map_err(e)
+pub fn settings_shells() -> Vec<String> {
+    rinne_core::settings::shells()
+}
+
+static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One key; null goes back to its default. Every other key in the file stays.
+#[tauri::command(async)]
+pub fn settings_set(key: String, value: Value, app: AppHandle) -> Result<(), String> {
+    if key == "session_defaults" && !value.is_null() {
+        crate::sessions::check_defaults(&value)?;
+    }
+    {
+        let _g = SETTINGS.lock().unwrap();
+        rinne_core::settings::set(&home(), &key, value).map_err(e)?;
+    }
+    if key == "keys" {
+        crate::native::reload_menu(&app)?;
+    }
+    Ok(())
 }
 
 const EXAMPLE_WORKFLOW: &str = "# Issue triage\n\nInputs: {{Issue}}\n\n## Task\nSuggest labels for this issue on example/lantern:\n\n{{Issue}}\n\n## Steps\n1. Read the issue\n2. Pick labels from the repo's list\n\n## Rules\n";

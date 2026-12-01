@@ -318,6 +318,11 @@ impl Workspace {
         Ok(files)
     }
 
+    /// Files in this session's copy that git ignores. A new copy has none, so each was made in it.
+    pub fn ignored(&self, name: &str) -> Result<Vec<String>> {
+        Ok(gitc(&self.session(name).copy, &["status", "--porcelain", "--ignored"])?.lines().filter_map(|l| l.strip_prefix("!! ")).map(str::to_owned).collect())
+    }
+
     /// file -> active sessions that changed it (only files changed by 2+ sessions).
     pub fn overlaps(&self) -> Result<BTreeMap<String, Vec<String>>> {
         let mut by_file: BTreeMap<String, Vec<String>> = BTreeMap::new();

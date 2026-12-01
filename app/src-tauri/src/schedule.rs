@@ -26,7 +26,7 @@ pub struct Schedules {
     hits: Mutex<HashMap<String, Instant>>,
 }
 
-fn e<E: std::fmt::Display>(x: E) -> String {
+pub fn e<E: std::fmt::Display>(x: E) -> String {
     format!("{x:#}")
 }
 
@@ -75,11 +75,12 @@ impl From<String> for Stop {
 }
 
 fn new_run(rec: &Record, trigger: &str, result: &str, reason: &str) -> Run {
-    let bot = match &rec.s.target {
-        Target::Bot { slug, .. } => Some(slug.clone()),
-        _ => None,
+    let (bot, flow) = match &rec.s.target {
+        Target::Bot { slug, .. } => (Some(slug.clone()), None),
+        Target::Flow { slug } => (None, Some(slug.clone())),
+        Target::Project { .. } => (None, None),
     };
-    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot }
+    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot, flow }
 }
 
 /// Start one run and write it to history.
@@ -119,8 +120,8 @@ pub(crate) fn exists(app: &AppHandle, id: &str) -> bool {
 
 /// A run that failed while you look elsewhere: say so.
 fn tell_failed(app: &AppHandle, run: &Run) {
-    if run.result == "failed" && !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
-        let _ = crate::native::app_notify(app.clone(), run.name.clone(), format!("The scheduled run failed: {}", run.reason));
+    if run.result == "failed" {
+        crate::native::notify_away(app, &run.name, &format!("The scheduled run failed: {}", run.reason));
     }
 }
 
@@ -128,12 +129,29 @@ fn busy_word(state: Option<&str>, activity: Option<&str>) -> bool {
     state == Some("live") && !matches!(activity, Some("done") | Some("idle"))
 }
 
+/// A terminal's (state, activity) in a listing.
+pub fn terminal_state(terms: &HashMap<String, (String, Option<String>)>, term: &str) -> (Option<String>, Option<String>) {
+    terms.get(term).map_or((None, None), |(s, a)| (Some(s.clone()), a.clone()))
+}
+
 async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>, busy: Busy) -> Result<(Option<String>, String), Stop> {
+    if let Target::Flow { slug } = &rec.s.target {
+        if crate::flow::name_of(slug).is_none() {
+            return Err(Stop::Fail("Its flow was deleted. Delete the schedule too.".into()));
+        }
+        if crate::flow::is_running(app, slug) {
+            return Err(Stop::Skip("The flow is still running.".into()));
+        }
+        let input = rinne_core::flow::Input { text: rec.s.prompt.trim().into(), data: body.map(str::to_owned) };
+        crate::flow::begin(app, slug, input, trigger, None)?;
+        return Ok((None, String::new()));
+    }
     let st = app.state::<AppState>();
     // Also the check that the terminal engine answers, before a copy is made for nothing.
     let terms = terminals(&st).await?;
     let prompt = core::compose(&rec.s.prompt, body);
     match &rec.s.target {
+        Target::Flow { .. } => unreachable!("handled above"),
         Target::Project { slug, track } => {
             let ws = Workspace::open(&home(), slug).map_err(|_| format!("The project {slug} is no longer in Rinne. Edit the schedule to pick another, or delete it."))?;
             if let Some(t) = rec.last_term.as_ref().and_then(|t| terms.get(t)) {
@@ -143,9 +161,10 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
                 }
             }
             let taken: Vec<String> = ws.registry().map_err(e)?.sessions.into_iter().map(|s| s.name).collect();
-            let name = core::run_name(&rec.s.name, &taken);
-            let term = start_session(&st, slug, &name, &rec.s.name, &StartOpts { prompt, track: track.clone(), model: rec.s.model.clone(), effort: rec.s.effort.clone(), ..Default::default() }).await?;
+            let name = core::run_name(slug, &rec.s.name, &taken);
+            let term = start_session(&st, slug, &name, &rec.s.name, &StartOpts { prompt: prompt.clone(), track: track.clone(), model: rec.s.model.clone(), effort: rec.s.effort.clone(), ..Default::default() }).await?;
             let _ = std::fs::write(ws.session(&name).dir.join("schedule"), &rec.s.id); // the clock mark in Sessions
+            crate::keep::note(&ws.session(&name).dir, &format!("schedule:{}", rec.s.id), &prompt);
             let id = rec.s.id.clone();
             let _ = app.state::<Schedules>().change(|all| {
                 if let Some(r) = all.iter_mut().find(|r| r.s.id == id) {
@@ -165,7 +184,7 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
                 return Err(Stop::Skip("The bot is still working on the last run.".into()));
             }
             let q = rinne_core::bots::Queued { id: rinne_core::bots::uuid(), text: prompt, schedule: rec.s.id.clone(), trigger: trigger.into(), separate: *separate };
-            let note = match bots::deliver(app, slug, q).await? {
+            let note = match bots::send_or_queue(app, slug, q).await? {
                 bots::Delivered::Sent => String::new(),
                 bots::Delivered::Waits(why) => why.into(),
             };
@@ -182,7 +201,7 @@ struct BotNow {
 
 async fn bot(app: &AppHandle, slug: &str) -> Result<BotNow, String> {
     let list = serde_json::to_value(bots::bot_list(app.state::<AppState>()).await?).map_err(e)?;
-    let b = list.as_array().into_iter().flatten().find(|b| b["slug"] == slug).ok_or_else(|| format!("The bot {slug} no longer exists. Edit the schedule to pick another, or delete it."))?;
+    let b = list.as_array().into_iter().flatten().find(|b| b["slug"] == slug).ok_or_else(|| format!("The bot {slug} no longer exists. Pick another one."))?;
     let s = |k: &str| b[k].as_str().map(str::to_owned);
     Ok(BotNow { state: s("state"), activity: s("activity") })
 }
@@ -192,9 +211,16 @@ pub fn run(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
         listen(&app).await;
+        let mut tidied: Option<Instant> = None;
         loop {
             tick(&app);
             tokio::time::sleep(Duration::from_secs(10)).await;
+            // Runs that ended since: every 5 minutes is soon enough.
+            if tidied.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
+                tidied = Some(Instant::now());
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { crate::keep::tidy(&app).await });
+            }
         }
     });
 }
@@ -241,6 +267,8 @@ pub struct Info {
     last: Option<Run>,
     /// The address to post to; None = webhook off.
     webhook: Option<String>,
+    /// Older runs that stay although they are past "keep the last N".
+    kept: Vec<crate::keep::KeptRun>,
 }
 
 #[tauri::command(async)]
@@ -255,6 +283,7 @@ pub fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
         .into_iter()
         .map(|r| Info {
             next_ms: r.s.on.then(|| r.s.when.next_run(&r.clock, now, &core::local_offset)).flatten().map(|t| t * 1000),
+            kept: app.state::<crate::keep::Kept>().of(&format!("schedule:{}", r.s.id)),
             last: history.iter().find(|h| h.id == r.s.id).cloned(),
             webhook: r.token.map(|t| format!("http://127.0.0.1:{}/hook/{t}", port.map(|p| p.to_string()).unwrap_or_else(|| "…".into()))),
             s: r.s,
@@ -272,6 +301,7 @@ pub async fn schedule_save(schedule: Schedule, app: AppHandle) -> Result<String,
     match &s.target {
         Target::Project { slug, .. } if !Workspace::list(&home()).iter().any(|w| w.slug == *slug) => return Err("Pick a project.".into()),
         Target::Bot { slug, .. } if !rinne_core::bots::list(&home()).iter().any(|b| b.slug == *slug) => return Err("Pick a bot.".into()),
+        Target::Flow { slug } if crate::flow::name_of(slug).is_none() => return Err("Pick a flow.".into()),
         _ => {}
     }
     let sch = app.state::<Schedules>();
@@ -309,6 +339,16 @@ pub async fn schedule_delete(id: String, app: AppHandle) -> Result<(), String> {
         Ok(())
     })?;
     listen(&app).await;
+    Ok(())
+}
+
+/// A flow is deleted: its schedules and webhooks go too.
+pub async fn drop_flow(app: &AppHandle, flow: &str) -> Result<(), String> {
+    app.state::<Schedules>().change(|all| {
+        all.retain(|r| !matches!(&r.s.target, Target::Flow { slug } if slug == flow));
+        Ok(())
+    })?;
+    listen(app).await;
     Ok(())
 }
 
@@ -581,7 +621,7 @@ mod tests {
 
     fn rec(id: &str, on: bool, token: Option<&str>) -> Record {
         Record {
-            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip },
+            s: Schedule { id: id.into(), name: "n".into(), prompt: "p".into(), target: Target::Project { slug: "w".into(), track: String::new() }, when: When::Daily { time: 540 }, model: String::new(), effort: String::new(), on, missed: Missed::Skip, keep: 0 },
             clock: Clock::default(),
             token: token.map(Into::into),
             last_term: None,

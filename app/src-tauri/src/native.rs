@@ -7,9 +7,14 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_notification::NotificationExt;
 
+/// While Settings listens for a new shortcut the menu has none of the changeable ones: the menu would take the keys.
+static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let mine = if RECORDING.load(std::sync::atomic::Ordering::Relaxed) { Default::default() } else { rinne_core::settings::shortcuts(&crate::setup::settings_get()) };
     let it = |id: &str, text: &str, keys: &str| -> tauri::Result<MenuItem<Wry>> {
         let b = MenuItemBuilder::with_id(id, text);
+        let keys = mine.get(id).map(String::as_str).unwrap_or(keys);
         if keys.is_empty() { b } else { b.accelerator(keys) }.build(app)
     };
     let about = AboutMetadata { name: Some("Rinne".into()), version: Some(app.package_info().version.to_string()), ..Default::default() };
@@ -27,24 +32,24 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&it("quit", "Quit Rinne", "CmdOrCtrl+Q")?)
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
-        .item(&it("new-session", "New Session", "CmdOrCtrl+N")?)
+        .item(&it("new-session", "New Session", "")?)
         .item(&it("new-bot", "New Bot", "")?)
         .item(&it("new-workflow", "New Workflow", "")?)
         .build()?;
     let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&it("theme", "Toggle Theme", "")?)
-        .item(&it("palette", "Command Palette", "CmdOrCtrl+K")?)
+        .item(&it("palette", "Command Palette", "")?)
         .separator()
         .fullscreen()
         .build()?;
     let mut go = SubmenuBuilder::new(app, "Go");
-    for (i, page) in ["Home", "Inbox", "Bots", "Sessions", "Harness", "Schedules", "Library", "Usage", "Search", "Connections"].iter().enumerate() {
-        go = go.item(&it(&format!("go-{}", i + 1), page, &if i < 9 { format!("CmdOrCtrl+{}", i + 1) } else { String::new() })?);
+    for (i, page) in ["Home", "Inbox", "Bots", "Sessions", "Harness", "Schedules", "Library", "Usage", "Search", "Connections", "Flows", "Activity"].iter().enumerate() {
+        go = go.item(&it(&format!("go-{}", i + 1), page, "")?);
     }
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?;
     let help = SubmenuBuilder::new(app, "Help")
-        .item(&it("keys", "Keyboard Shortcuts", "CmdOrCtrl+/")?)
+        .item(&it("keys", "Keyboard Shortcuts", "")?)
         .item(&it("welcome", "Show Welcome", "")?)
         .build()?;
     #[cfg(target_os = "macos")]
@@ -53,6 +58,105 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         help.set_as_help_menu_for_nsapp()?;
     }
     MenuBuilder::new(app).items(&[&rinne, &file, &edit, &view, &go.build()?, &window, &help]).build()
+}
+
+/// Build the menu again with the shortcuts as they are now.
+pub fn reload_menu(app: &AppHandle) -> Result<(), String> {
+    let m = menu(app).map_err(|e| e.to_string())?;
+    app.set_menu(m).map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn keys_recording(on: bool, app: AppHandle) -> Result<(), String> {
+    if RECORDING.swap(on, std::sync::atomic::Ordering::Relaxed) == on {
+        return Ok(());
+    }
+    reload_menu(&app)
+}
+
+/// Text size: the whole window, like a browser's zoom.
+#[tauri::command]
+pub fn app_zoom(percent: u32, app: AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("no window")?;
+    w.set_zoom(percent.clamp(90, 130) as f64 / 100.0).map_err(|e| e.to_string())
+}
+
+/// Keep the Mac awake while an agent works (setting "keep_awake", off by default): a `caffeinate` of our own, which also
+/// ends by itself if Rinne goes away (-w).
+pub fn keep_awake(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut child: Option<std::process::Child> = None;
+        loop {
+            let want = crate::setup::settings_get()["keep_awake"] == true && {
+                let st = app.state::<AppState>();
+                // Never start the terminal engine just to look.
+                let up = st.hc.lock().await.as_ref().is_some_and(|c| !c.is_dead());
+                up && crate::sessions::terminals(&st).await.is_ok_and(|t| t.values().any(|(s, a)| s == "live" && a.as_deref() == Some("working")))
+            };
+            let alive = child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+            if want && !alive {
+                child = std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn().ok();
+            } else if !want && alive {
+                if let Some(mut c) = child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
+/// Open at login: "on", "off", "ask" (macOS wants you to allow it in System Settings) or "no" (not from this copy: macOS
+/// registers the app that asks, so only the installed one may).
+#[tauri::command(async)]
+pub fn login_item(on: Option<bool>) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        login::item(on)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = on;
+        Ok("no".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod login {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::NSError;
+
+    #[link(name = "ServiceManagement", kind = "framework")]
+    unsafe extern "C" {}
+
+    pub fn item(on: Option<bool>) -> Result<String, String> {
+        let installed = std::env::current_exe().is_ok_and(|p| p.starts_with("/Applications") && p.to_string_lossy().contains(".app/Contents/MacOS/"));
+        if !installed || crate::selftest::enabled() {
+            return Ok("no".into());
+        }
+        // macOS 13 and later.
+        let Some(cls) = AnyClass::get(c"SMAppService") else { return Ok("no".into()) };
+        // SAFETY: documented selectors of SMAppService; `error` is an autoreleased NSError or null.
+        unsafe {
+            let me: *mut AnyObject = msg_send![cls, mainAppService];
+            if me.is_null() {
+                return Ok("no".into());
+            }
+            if let Some(on) = on {
+                let mut err: *mut NSError = std::ptr::null_mut();
+                let ok: Bool = if on { msg_send![me, registerAndReturnError: &mut err] } else { msg_send![me, unregisterAndReturnError: &mut err] };
+                if !ok.as_bool() {
+                    let why = err.as_ref().map(|e| e.localizedDescription().to_string()).unwrap_or_default();
+                    return Err(format!("macOS did not change it. {why}"));
+                }
+            }
+            // SMAppServiceStatus: 0 not registered, 1 enabled, 2 requires approval, 3 not found.
+            let status: isize = msg_send![me, status];
+            Ok(match status { 1 => "on", 2 => "ask", _ => "off" }.into())
+        }
+    }
 }
 
 /// A menu click: the UI acts on the "menu" event (App.tsx). Quit is handled here so it works even if the page is stuck.
@@ -157,15 +261,28 @@ fn quit(app: AppHandle) {
     });
 }
 
-/// A macOS notification. Off in Connections (settings "notify": false) and in the self-test, which must not pop up
-/// on the desktop. The UI calls this only while the window is not focused. Off the main thread (async), so the
+/// A notification for something that failed or needs you, unless you are looking at Rinne.
+pub fn notify_away(app: &AppHandle, title: &str, body: &str) {
+    if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        let _ = app_notify(app.clone(), title.into(), body.into(), Some("needs".into()));
+    }
+}
+
+/// A macOS notification. `kind`: "needs" (something waits for you or failed), "test" (the button in Settings) or none
+/// (news); Settings says which show. Never in the self-test, which must not pop up on the desktop. The UI calls this only while the window is not focused. Off the main thread (async), so the
 /// notification library's macOS setup never runs on the UI thread.
 #[tauri::command(async)]
-pub fn app_notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
-    if crate::selftest::enabled() || crate::setup::settings_get()["notify"] == false {
+pub fn app_notify(app: AppHandle, title: String, body: String, kind: Option<String>) -> Result<(), String> {
+    let s = crate::setup::settings_get();
+    let kind = kind.unwrap_or_default();
+    if crate::selftest::enabled() || (kind != "test" && !rinne_core::settings::notify_on(&s, &kind)) {
         return Ok(());
     }
-    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+    let mut n = app.notification().builder().title(title).body(body);
+    if s["sound"] == true {
+        n = n.sound("Ping");
+    }
+    n.show().map_err(|e| e.to_string())
 }
 
 /// Whether macOS lets Rinne show notifications: "allowed", "denied" or "unknown" (never asked). macOS asks only once:

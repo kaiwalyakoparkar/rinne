@@ -14,6 +14,9 @@ export type Route =
   | { page: "onboarding" }
   | { page: "library"; tab?: "files" | "plans"; path?: string }
   | { page: "usage" }
+  | { page: "flows"; flow?: string }
+  | { page: "activity" }
+  | { page: "settings" }
   | { page: "search"; q?: string; talk?: string; entry?: number };
 
 /** A session or bot that needs you. `what` it wants; none = Claude Code asks whether to trust its new copy's folder. `term` is its terminal. */
