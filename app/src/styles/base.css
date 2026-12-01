@@ -131,8 +131,8 @@ table.t .num { text-align: right; }
 .sx-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-weight: 700; letter-spacing: .02em; }
 .sx-search { width: 100%; min-width: 0; min-height: 32px; font-size: 13px; background: var(--surface); }
-.sx-projects { width: clamp(200px, 12vw, 220px); flex: none; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-right: 1px solid var(--line); background: var(--surface-2); min-height: 0; }
-.sx-projects--folded { width: 56px; padding: 12px 8px; align-items: center; }
+.sx-projects { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--surface-2); min-height: 0; }
+.sx-projects--folded { width: 56px; border-right: 1px solid var(--line); padding: 12px 8px; align-items: center; }
 .sx-projlist { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
 .sx-projects--folded .sx-projlist { align-items: center; gap: 6px; }
 .sx-gh { display: block; padding: 12px 8px 6px; font-size: 11px; }
@@ -154,7 +154,7 @@ table.t .num { text-align: right; }
 .sx-menu > button { justify-content: flex-start; color: var(--danger); }
 .sx-notes { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .sx-body { flex: 1; min-height: 0; display: flex; }
-.sx-sessions { width: clamp(240px, 14vw, 260px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+.sx-sessions { flex: none; display: flex; flex-direction: column; min-height: 0; }
 .sx-shead { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; }
 .sx-shead > .seg { margin-right: auto; }
 .sx-seg > button { min-height: 26px; padding: 0 10px; font-size: 12px; }
@@ -179,7 +179,11 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .sx-window { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .sx-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
 @container (max-width: 480px) { .sx-panehead .sx-id { display: none; } }
-.sx-pane + .sx-pane { border-left: 1px solid var(--line); }
+/* A 1px line with a wider grab area. */
+.sx-divider { position: relative; z-index: 4; flex: none; width: 1px; min-height: 0; background: var(--line); cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sx-divider::after { content: ""; position: absolute; inset: 0 -4px; }
+.sx-divider:hover, .sx-divider:active { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sx-divider:focus-visible { outline-offset: 0; }
 .sx-panehead { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); min-width: 0; }
 .sx-panehead .btn--icon { width: 28px; height: 28px; }
 

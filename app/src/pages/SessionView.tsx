@@ -39,9 +39,23 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     if (free && !a?.closest?.("[role=dialog]") && !document.querySelector("[role=dialog]")) term.current?.focus();
   };
 
+  /** Tell hc the terminal's size: only when it changed, and one call at a time, so a slow call can't land after a newer one. */
+  const size = useRef({ sent: "", busy: false });
+  async function syncSize() {
+    const t = term.current!, s = size.current;
+    if (s.busy) return;
+    s.busy = true;
+    for (let now; (now = `${t.cols}x${t.rows}`) !== s.sent; ) {
+      s.sent = now;
+      await invoke("session_resize", { id, cols: t.cols, rows: t.rows }).catch(() => {});
+    }
+    s.busy = false;
+  }
+
   async function attach() {
     const t = term.current!;
     fit.current!.fit();
+    const at = `${t.cols}x${t.rows}`;
     const ch = new Channel<SessionEvent>();
     ch.onmessage = (ev) => {
       if (ev.type === "Data") t.write(decode(ev.b64));
@@ -50,6 +64,8 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     try {
       await invoke("session_attach", { id, cols: t.cols, rows: t.rows, onEvent: ch });
       setLost(false);
+      size.current.sent = at; // a resize while attaching was lost: send it now
+      syncSize();
       focusIfFree();
     } catch (e) {
       setLost(true);
@@ -58,7 +74,8 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
   }
 
   useEffect(() => {
-    const t = new Terminal({ fontFamily: "Menlo, monospace", fontSize: 13 });
+    // A thin scrollbar: fit() keeps its width free on the right (14px by default).
+    const t = new Terminal({ fontFamily: "Menlo, monospace", fontSize: 13, overviewRuler: { width: 6 }, theme: { overviewRulerBorder: "#00000000" } });
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
@@ -66,10 +83,8 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     liveTerms.add(t);
     fit.current = f;
     t.onData((data) => invoke("session_write", { id, data }).catch((e) => onError(String(e))));
-    const ro = new ResizeObserver(() => {
-      f.fit();
-      invoke("session_resize", { id, cols: t.cols, rows: t.rows }).catch(() => {});
-    });
+    // The browser calls this at most once per frame, so dragging a divider fits once per frame.
+    const ro = new ResizeObserver(() => { f.fit(); syncSize(); });
     ro.observe(host.current!);
     attach();
     const trusted = (e: Event) => { if ((e as CustomEvent<string>).detail === id) focusIfFree(); };

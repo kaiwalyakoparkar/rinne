@@ -1,4 +1,4 @@
-import { KeyboardEvent, useEffect, useState } from "react";
+import { KeyboardEvent, PointerEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import SessionView, { TrustCard } from "./SessionView";
 import { useNav } from "../shell/nav";
@@ -35,15 +35,64 @@ export function stateChip(s: SessInfo, waiting: boolean) {
 type Group = "time" | "track" | "state";
 type View = "sessions" | "overview" | "files" | "git";
 const loadGroup = (): Group => { try { const g = localStorage.getItem("sessions-group"); return g === "track" || g === "state" ? g : "time"; } catch { return "time"; } };
+/** Like icons.panel, with rows in its side: the sessions list, not the projects. */
+const listIcon = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16M6 8.5h3M6 12h3M6 15.5h3" /></svg>;
 const DAY = 86400e3;
 const TIME_GROUPS = ["Now", "Earlier this week", "Earlier this month", "Older"];
 /** Now = busy, waiting on you, or active in the last hour; then by the age of its last activity. */
 const timeGroup = (s: SessInfo, k: Status) => { const age = Date.now() - lastMs(s); return k === "working" || k === "needs" || age < 3600e3 ? 0 : age < 7 * DAY ? 1 : age < 30 * DAY ? 2 : 3; };
 
-function useNarrow(q: string) {
-  const [m, setM] = useState(() => matchMedia(q).matches);
-  useEffect(() => { const mq = matchMedia(q); const f = () => setM(mq.matches); mq.addEventListener("change", f); return () => mq.removeEventListener("change", f); }, [q]);
-  return m;
+/** A side column takes at most 30% of the window, so the terminal always keeps the larger part. Pane shares are percent. */
+const PROJECTS = { min: 160, def: 200 }, SESSIONS = { min: 180, def: 240 }, MIN_SHARE = 15;
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+/** Column widths (px), pane shares (by number of panes) and what is hidden: kept on this Mac. Missing = default. */
+type Layout = { projects?: number; sessions?: number; panes?: Record<number, number[]>; fold?: boolean; hideList?: boolean };
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+function loadLayout(): Layout {
+  try {
+    const l = JSON.parse(localStorage.getItem("sessions-layout") ?? "{}");
+    const panes = Object.fromEntries(Object.entries(l.panes ?? {}).filter(([n, v]) => Array.isArray(v) && v.length === Number(n) && v.every((x) => (num(x) ?? 0) >= MIN_SHARE - 0.01) && Math.abs(v.reduce((a, b) => a + b, 0) - 100) < 1)) as Layout["panes"];
+    return { projects: num(l.projects), sessions: num(l.sessions), panes, fold: bool(l.fold), hideList: bool(l.hideList) };
+  } catch { return {}; }
+}
+
+function useWidth() {
+  const [w, setW] = useState(innerWidth);
+  useEffect(() => { const f = () => setW(innerWidth); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
+  return w;
+}
+
+/** Drag to resize what is on its left; ←/→ when focused, double-click to reset. `percent`: value is a share of the row. */
+function Divider({ label, value, min, max, percent, onChange, onReset }: { label: string; value: number; min: number; max: number; percent?: boolean; onChange: (v: number) => void; onReset: () => void }) {
+  const drag = useRef<{ x: number; value: number; unit: number; next: number; frame: number } | null>(null);
+  const apply = useRef(onChange);
+  apply.current = onChange;
+  useEffect(() => () => cancelAnimationFrame(drag.current?.frame ?? 0), []);
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, value, unit: percent ? 100 / e.currentTarget.parentElement!.clientWidth : 1, next: value, frame: 0 };
+  };
+  const move = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    d.next = clamp(d.value + (e.clientX - d.x) * d.unit, min, max);
+    d.frame ||= requestAnimationFrame(() => { d.frame = 0; apply.current(d.next); }); // one layout (and terminal fit) per frame
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.frame) { cancelAnimationFrame(d.frame); apply.current(d.next); }
+  };
+  return (
+    <div role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} tabIndex={0} className="sx-divider" title="Drag to resize. Double-click to reset."
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+        if (d) { e.preventDefault(); onChange(clamp(value + d * (percent ? 2 : 16), min, max)); }
+      }} />
+  );
 }
 
 /** S1–S4 · Sessions: projects › sessions › session window. Overview, Files and Git open in place of the last two. */
@@ -69,9 +118,25 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   const [qSess, setQSess] = useState("");
   const [doneOpen, setDoneOpen] = useState(false);
   const [menu, setMenu] = useState(false);
-  const narrow = useNarrow("(max-width: 1199px)");
-  const [foldPref, setFoldPref] = useState<boolean | null>(null);
-  const folded = foldPref ?? (narrow && !!list?.length); // with no project yet, keep New project spelled out
+  const width = useWidth();
+  const [layout, setLayoutState] = useState<Layout>(loadLayout);
+  const setLayout = (p: Partial<Layout>) => setLayoutState((l) => ({ ...l, ...p }));
+  useEffect(() => { try { localStorage.setItem("sessions-layout", JSON.stringify(layout)); } catch {} }, [layout]);
+  const folded = layout.fold ?? (width < 1440 && !!list?.length); // with no project yet, keep New project spelled out
+  const setFoldPref = (fold: boolean) => setLayout({ fold });
+  const sideMax = Math.floor(width * 0.3);
+  const projW = clamp(layout.projects ?? PROJECTS.def, PROJECTS.min, sideMax), sessW = clamp(layout.sessions ?? SESSIONS.def, SESSIONS.min, sideMax);
+  // ⌘\ hides or shows the sessions list, from the terminal too (capture: before xterm sees the key).
+  useEffect(() => {
+    if (view !== "sessions") return;
+    const f = (e: globalThis.KeyboardEvent) => {
+      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.code !== "Backslash" || document.querySelector("[role=dialog]")) return;
+      e.preventDefault(); e.stopPropagation();
+      setLayoutState((l) => ({ ...l, hideList: !l.hideList }));
+    };
+    addEventListener("keydown", f, true);
+    return () => removeEventListener("keydown", f, true);
+  }, [view]);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
 
   const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
@@ -127,6 +192,9 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   const mine = ws ? panes.filter((t) => prefix(t) === `${ws.slug}--`) : [];
   const fallback = [...active].sort((a, b) => Number(st(b) === "needs") - Number(st(a) === "needs") || b.created_ms - a.created_ms)[0]?.terminal;
   const shown = mine.length ? mine : fallback ? [fallback] : [];
+
+  const shares = layout.panes?.[shown.length] ?? shown.map(() => 100 / shown.length);
+  const setShares = (s: number[]) => setLayout({ panes: { ...layout.panes, [shown.length]: s } });
 
   // Sessions list: search, then the chosen grouping.
   const q = qSess.trim().toLowerCase();
@@ -256,7 +324,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
 
   return (
     <div className="sx">
-      <aside className={`sx-projects ${folded ? "sx-projects--folded" : ""}`} aria-label="Projects">
+      <aside className={`sx-projects ${folded ? "sx-projects--folded" : ""}`} style={folded ? undefined : { width: projW }} aria-label="Projects">
         <div className="row" style={{ gap: 8, flexDirection: folded ? "column" : "row" }}>
           {!folded && <input className="input sx-search" aria-label="Search projects" placeholder="Search projects…" value={qProj} onChange={(e) => setQProj(e.target.value)} />}
           <button className="btn--icon" aria-label={folded ? "Show projects" : "Hide projects"} title={folded ? "Show projects" : "Hide projects"} aria-expanded={!folded} onClick={() => setFoldPref(!folded)}>{icons.panel}</button>
@@ -274,6 +342,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
           {!folded && list && list.length > 0 && projects.length === 0 && <span className="small" style={{ padding: "0 8px" }}>No project matches “{qProj}”.</span>}
         </div>
       </aside>
+      {!folded && <Divider label="Resize projects" value={projW} min={PROJECTS.min} max={sideMax} onChange={(v) => setLayout({ projects: v })} onReset={() => setLayout({ projects: undefined })} />}
 
       {!ws ? (
         <div className="sx-main"><div className="main" style={{ flex: 1, justifyContent: "center" }}>
@@ -283,6 +352,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
       ) : (
         <div className="sx-main">
           <header className="sx-top">
+            {view === "sessions" && <button className="btn--icon" style={{ flex: "none" }} aria-label={layout.hideList ? "Show sessions list" : "Hide sessions list"} title={`${layout.hideList ? "Show" : "Hide"} sessions list · ⌘\\`} aria-expanded={!layout.hideList} onClick={() => setLayout({ hideList: !layout.hideList })}>{listIcon}</button>}
             {view === "sessions"
               ? <button className="btn btn--ghost btn--sm" title="Tracks and every session in this project" onClick={() => setView("overview")}>{icons.back}Overview</button>
               : <button className="btn btn--ghost btn--sm" onClick={() => setView("sessions")}>{icons.back}Back to sessions</button>}
@@ -324,7 +394,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
 
           {view === "sessions" && (
             <div className="sx-body">
-              <section className="sx-sessions" aria-label="Sessions">
+              {!layout.hideList && <section className="sx-sessions" style={{ width: sessW }} aria-label="Sessions">
                 <div className="sx-shead">
                   <div className="seg sx-seg" role="tablist" aria-label="Group sessions by">
                     {([["time", "Time"], ["track", "Track"], ["state", "State"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>)}
@@ -349,8 +419,9 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
                     <span className="mono" style={{ flex: "none" }}>{Math.min(prog.step, prog.steps.length)}/{prog.steps.length}</span>
                   </div>
                 )}
-              </section>
-              <section className="sx-window" aria-label="Session window" style={{ gridTemplateColumns: `repeat(${Math.max(1, shown.length)}, minmax(0, 1fr))` }}>
+              </section>}
+              {!layout.hideList && <Divider label="Resize sessions list" value={sessW} min={SESSIONS.min} max={sideMax} onChange={(v) => setLayout({ sessions: v })} onReset={() => setLayout({ sessions: undefined })} />}
+              <section className="sx-window" aria-label="Session window" style={{ gridTemplateColumns: shown.length ? shares.map((s) => `minmax(0, ${s}fr)`).join(" 1px ") : "minmax(0, 1fr)" }}>
                 {shown.length === 0 && (
                   <div className="empty" style={{ margin: "auto" }}>
                     <h2 style={{ color: "var(--ink)" }}>{ws.sessions.length ? "No session open" : "No sessions in this project yet"}</h2>
@@ -358,7 +429,10 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
                     <button className="btn btn--primary" onClick={() => { setNewTrack(""); setDialog(true); }}>{icons.plus}New session</button>
                   </div>
                 )}
-                {shown.map(pane)}
+                {shown.flatMap((t, i) => [
+                  i > 0 && <Divider key={`d${i}`} label={`Resize pane ${i}`} percent value={shares[i - 1]} min={MIN_SHARE} max={shares[i - 1] + shares[i] - MIN_SHARE} onChange={(v) => setShares(shares.map((s, j) => (j === i - 1 ? v : j === i ? shares[i - 1] + shares[i] - v : s)))} onReset={() => setShares(shown.map(() => 100 / shown.length))} />,
+                  pane(t),
+                ])}
               </section>
             </div>
           )}
