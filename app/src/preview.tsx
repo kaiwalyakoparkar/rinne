@@ -123,6 +123,17 @@ if (location.search.includes("trust")) {
   handlers.bot_list = () => bots.map((b) => ({ ...b, state: "live", activity: "trust", copy: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy" }));
   handlers.session_trust = ({ id }) => { if (id === sessions[0].terminal) sessions[0].activity = "working"; else handlers.bot_list = () => bots.map((b) => ({ ...b, state: "live", activity: "working" })); return null; };
 }
+Object.assign(handlers, {
+  session_edit: ({ slug, name, change }: any) => { const s = [...sessions, ...others.flatMap((o) => o.sessions.filter(() => o.slug === slug))].find((x) => x.name === name); if (s) Object.assign(s, change); return null; },
+  session_stop: ({ name }: any) => { const s = sessions.find((x) => x.name === name); if (s) Object.assign(s, { state: null, activity: null }); return null; },
+  session_fork: ({ name, newName }: any) => { const s = sessions.find((x) => x.name === name)!; sessions.unshift({ ...s, name: newName, terminal: `lantern--${newName}`, created_ms: Date.now(), last_ms: Date.now(), activity: "idle" } as any); return `lantern--${newName}`; },
+  session_new: ({ name, opts }: any) => { sessions.unshift({ ...sessions[0], name, task: opts.prompt, terminal: `lantern--${name}`, kind: opts.kind, track: opts.track, created_ms: Date.now(), last_ms: Date.now() } as any); return `lantern--${name}`; },
+  session_resume: ({ name }: any) => { const s = sessions.find((x) => x.name === name)!; Object.assign(s, { state: "live", activity: "working" }); return s.terminal; },
+  session_transcript: () => "/Users/you/.claude/projects/x/0a1b2c3d-1111-2222-3333-444455556666.jsonl",
+  session_screens: () => [...sessions, ...others.flatMap((o) => o.sessions)].filter((s) => s.state === "live").map((s) => [s.terminal, ["● Read(src/upload/chunk.ts)", "  ⎿ 214 lines", "● The crash comes from the missing folder.", "", `> ${s.name}`]]),
+  session_defaults_get: () => ({ project: null, global: null, session: { model: "opus", effort: "high", mode: "plan" } }),
+  session_defaults_set: () => null,
+});
 handlers.terminal_states = () => [...sessions, ...(handlers.bot_list({}) as typeof sessions)].filter((s) => s.terminal && s.state).map((s) => [s.terminal, s.state, s.activity]);
 mockIPC((cmd, args) => {
   if (cmd.startsWith("plugin:event|")) return 0;

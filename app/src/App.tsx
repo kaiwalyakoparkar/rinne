@@ -8,6 +8,7 @@ import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { Ask, NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
+import { AllSessions } from "./pages/sessions/AllSessions";
 import Schedules from "./pages/Schedule";
 import { Bots, NewBot, listBots, BotInfo, botStatus } from "./pages/Bots";
 import { listWorkspaces, WsInfo } from "./pages/Sessions";
@@ -182,7 +183,7 @@ export default function App() {
     case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
     case "usage": page = <Usage onError={setError} />; break;
     case "search": page = <Search q={route.q} talk={route.talk} entry={route.entry} onError={setError} />; break;
-    case "sessions": page = <Sessions open={route.session} create={route.create} onError={setError} />; break;
+    case "sessions": page = <Sessions open={route.session} create={route.create} beside={route.beside} onError={setError} />; break;
   }
   if (route.page === "onboarding") {
     return (
@@ -216,6 +217,7 @@ export default function App() {
           />
         </div>
         {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}
+        <AllSessions onError={setError} />
         {sheet === "keys" && <Shortcuts onClose={() => setSheet(null)} />}
       </div>
     </NavContext.Provider>

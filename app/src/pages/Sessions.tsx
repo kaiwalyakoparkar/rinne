@@ -8,9 +8,13 @@ import { SaveWorkflow } from "./SaveWorkflow";
 import { ScheduleDialog, ScheduleMark } from "./Schedule";
 import { pick } from "../pick";
 import { agentStatus, byStatus, RANK, since, Status, STATUS, StatusChip } from "../status";
-import { api, failed, WorkflowInfo } from "../api";
+import { api, failed, Hit, insight, WorkflowInfo } from "../api";
+import { Conversation, Marked } from "./Search";
+import { NewSession, nameRoom } from "./sessions/NewSession";
+import { AskLine, RowMenu } from "./sessions/RowMenu";
+import { ProjectPlan, ProjectSettings, TabProps } from "./sessions/ProjectTabs";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -25,7 +29,8 @@ function Badge({ slug, size = 32 }: { slug: string; size?: number }) {
 const DOT: Record<Status, string> = { needs: "var(--warn-dot)", working: "var(--accent)", finished: "var(--ok)", idle: "var(--line-strong)", new: "var(--line-strong)", stopped: "var(--danger-dot)", merged: "var(--ok)" };
 /** Last sign of life: Claude Code's transcript, else when the session started. */
 const lastMs = (s: SessInfo) => s.last_ms ?? s.created_ms;
-const title = (s: SessInfo) => s.task || s.name;
+export const sessTitle = (s: SessInfo) => s.title || s.task || s.name;
+const title = sessTitle;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export const sessStatus = (s: SessInfo, waiting: boolean): Status => (s.status === "merged" ? "merged" : agentStatus(s.state, s.activity, waiting));
@@ -34,7 +39,16 @@ export function stateChip(s: SessInfo, waiting: boolean) {
 }
 
 type Group = "time" | "track" | "state";
-type View = "sessions" | "overview" | "files" | "git";
+type View = "sessions" | "overview" | "plan" | "files" | "git" | "settings";
+const TABS: [View, string, string][] = [["overview", "Overview", "Tracks and every session in this project"], ["plan", "Plan", "Phases and what is left"], ["files", "Files", "Files the sessions changed"], ["git", "Git", "Branches, merge and pull requests"], ["settings", "Settings", "This project’s settings"]];
+type Filter = "" | "running" | "pinned" | "today" | "archived";
+const FILTERS: [Filter, string][] = [["running", "Running"], ["pinned", "Pinned"], ["today", "Today"], ["archived", "Archived"]];
+type Sort = "last" | "new" | "name";
+const loadSort = (): Sort => { try { const v = localStorage.getItem("sessions-sort"); return v === "new" || v === "name" ? v : "last"; } catch { return "last"; } };
+/** What the window showed when the page was last open, so ⌘-click in All sessions can add to it. */
+let lastPanes: string[] = [];
+const starIcon = (on: boolean) => <svg width="14" height="14" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true"><path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" /></svg>;
+const refreshIcon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>;
 const loadGroup = (): Group => { try { const g = localStorage.getItem("sessions-group"); return g === "track" || g === "state" ? g : "time"; } catch { return "time"; } };
 /** Like icons.panel, with rows in its side: the sessions list, not the projects. */
 const listIcon = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16M6 8.5h3M6 12h3M6 15.5h3" /></svg>;
@@ -97,14 +111,14 @@ function Divider({ label, value, min, max, percent, onChange, onReset }: { label
 }
 
 /** S1–S4 · Sessions: projects › sessions › session window. Overview, Files and Git open in place of the last two. */
-export default function Sessions({ open, create, onError }: { open?: string; create?: boolean; onError: (m: string) => void }) {
+export default function Sessions({ open, create, beside: openBeside, onError }: { open?: string; create?: boolean; beside?: boolean; onError: (m: string) => void }) {
   const go = useNav();
   const pending = usePending();
   const [list, setList] = useState<WsInfo[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [view, setView] = useState<View>("sessions");
   /** Terminals shown in the window, across projects; each project shows its own (by the `<slug>--` prefix). */
-  const [panes, setPanes] = useState<string[]>(open?.includes("--") ? [open] : []);
+  const [panes, setPanes] = useState<string[]>(openBeside ? lastPanes : open?.includes("--") ? [open] : []);
   const [adding, setAdding] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [dialog, setDialog] = useState(!!create);
@@ -113,6 +127,20 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   const [saving, setSaving] = useState<string | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
   const [newTrack, setNewTrack] = useState("");
+  const [newPrompt, setNewPrompt] = useState("");
+  const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); };
+  const [filter, setFilter] = useState<Filter>("");
+  const [sort, setSortState] = useState<Sort>(loadSort);
+  const setSort = (v: Sort) => { setSortState(v); try { localStorage.setItem("sessions-sort", v); } catch {} };
+  const [older, setOlder] = useState(false);
+  const [titlesOnly, setTitlesOnly] = useState(false);
+  const [hits, setHits] = useState<{ q: string; list: Hit[] } | null>(null);
+  const [talk, setTalk] = useState<{ path: string; at?: number } | null>(null);
+  const [ask, setAsk] = useState<{ kind: "title" | "track"; s: SessInfo } | null>(null);
+  const [resuming, setResuming] = useState<SessInfo | null>(null);
+  /** F stores `list_limits` in settings.json. */
+  const [limits, setLimits] = useState({ count: 30, days: 30 });
+  useEffect(() => { invoke<{ list_limits?: { count?: number; days?: number } }>("settings_get").then((v) => setLimits((l) => ({ count: num(v?.list_limits?.count) ?? l.count, days: num(v?.list_limits?.days) ?? l.days }))).catch(() => {}); }, []);
   const [group, setGroupState] = useState<Group>(loadGroup);
   const setGroup = (g: Group) => { setGroupState(g); try { localStorage.setItem("sessions-group", g); } catch {} };
   const [qProj, setQProj] = useState("");
@@ -151,7 +179,12 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   useEffect(() => {
     if (!open || !list) return;
     const hit = list.flatMap((w) => w.sessions.map((s) => [w, s] as const)).find(([, s]) => s.terminal === open || s.name === open);
-    if (hit) { setSel(hit[0].slug); show(hit[1].terminal); }
+    if (!hit) return;
+    setSel(hit[0].slug);
+    const t = hit[1].terminal;
+    if (!openBeside) return show(t);
+    setView("sessions");
+    setPanes((p) => { const same = p.filter((x) => prefix(x) === prefix(t)); return same.includes(t) ? p : same.length >= 4 ? [t, ...p.filter((x) => prefix(x) !== prefix(t))] : [...p, t]; });
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
   const waitingOn = new Set(pending.map((p) => p.session));
@@ -185,7 +218,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   }
   const prefix = (term: string) => term.slice(0, term.indexOf("--") + 2);
   /** Show one session in the window, in place of whatever its project showed. */
-  function show(term: string) { setPanes((p) => [term, ...p.filter((x) => prefix(x) !== prefix(term))]); setView("sessions"); }
+  function show(term: string) { kept.current.delete(term); setPanes((p) => [term, ...p.filter((x) => prefix(x) !== prefix(term))]); setView("sessions"); }
   // ponytail: side by side caps at 4, like before; more would leave each terminal too narrow to use.
   const beside = (term: string) => setPanes((p) => (shown.includes(term) || shown.length >= 4 ? p : [...p.filter((x) => prefix(x) !== prefix(term)), ...shown, term]));
   const closePane = (term: string) => setPanes((p) => p.filter((x) => x !== term));
@@ -198,13 +231,61 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   const shares = layout.panes?.[shown.length] ?? shown.map(() => 100 / shown.length);
   const setShares = (s: number[]) => setLayout({ panes: { ...layout.panes, [shown.length]: s } });
 
-  // Sessions list: search, then the chosen grouping.
+  useEffect(() => { lastPanes = [...panes.filter((t) => !ws || prefix(t) !== `${ws.slug}--`), ...shown]; });
+  // Opening a session clears its mark, once you can see it. One you marked unread by hand keeps it until you open it again.
+  const kept = useRef(new Set<string>());
+  const edit = (s: SessInfo, change: Partial<Pick<SessInfo, "star" | "archived" | "title" | "track" | "mark">>) =>
+    invoke("session_edit", { slug: ws!.slug, name: s.name, change }).then(refresh).catch((e) => onError(failed(`change ${s.name}`, e)));
+  useEffect(() => {
+    if (view !== "sessions" || !document.hasFocus()) return;
+    for (const s of ws?.sessions ?? []) if (s.mark && shown.includes(s.terminal) && !kept.current.has(s.terminal)) edit(s, { mark: "" });
+  }, [list, shown.join(), view]);
+
+  async function fork(s: SessInfo) {
+    const taken = new Set(ws!.sessions.map((x) => x.name));
+    const room = nameRoom(ws!.slug);
+    const make = (n: number) => { const end = n > 1 ? `-fork-${n}` : "-fork"; return s.name.slice(0, Math.max(1, room - end.length)).replace(/-+$/, "") + end; };
+    let n = 1;
+    while (taken.has(make(n))) n++;
+    try { const t = await invoke<string>("session_fork", { slug: ws!.slug, name: s.name, newName: make(n) }); await refresh(); show(t); } catch (e) { onError(failed(`fork ${s.name}`, e)); }
+  }
+  const transcript = (s: SessInfo) => invoke<string | null>("session_transcript", { slug: ws!.slug, name: s.name });
+  async function messages(s: SessInfo) {
+    try { const p = await transcript(s); if (p) setTalk({ path: p }); else setNote(`${s.name} has no conversation yet.`); } catch (e) { onError(failed("open the conversation", e)); }
+  }
+  async function copyId(s: SessInfo) {
+    try {
+      const id = (await transcript(s))?.split("/").pop()?.replace(/\.jsonl$/, "");
+      if (!id) return setNote(`${s.name} has no conversation yet, so it has no id.`);
+      await navigator.clipboard.writeText(id);
+      setNote(`Copied the session id ${id}.`);
+    } catch (e) { onError(failed("copy the session id", e)); }
+  }
+
+  // Sessions list: search (titles here, conversations from the backend), then the filter, sort and grouping.
   const q = qSess.trim().toLowerCase();
-  const found = (ws?.sessions ?? []).filter((s) => !q || `${s.name} ${s.task} ${s.track}`.toLowerCase().includes(q)).sort((a, b) => lastMs(b) - lastMs(a));
-  const groups: [string, SessInfo[]][] =
+  useEffect(() => {
+    if (q.length < 2 || titlesOnly) { setHits(null); return; }
+    let on = true;
+    const t = setTimeout(() => insight.search(q, false).then((l) => { if (on) setHits({ q, list: l.filter((h) => h.kind === "message") }); }).catch((e) => { if (on) onError(failed("search the conversations", e)); }), 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, titlesOnly]);
+  const said = (s: SessInfo) => (hits?.q === q && q ? hits.list.find((h) => h.terminal === s.terminal) : undefined);
+  const inTitle = (s: SessInfo) => q.split(/\s+/).every((w) => `${s.title ?? ""} ${s.name} ${s.task} ${s.track}`.toLowerCase().includes(w));
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const passes = (s: SessInfo) => filter === "archived" ? s.archived : (!!q || !s.archived) && (filter === "running" ? s.state === "live" : filter === "pinned" ? s.star : filter === "today" ? lastMs(s) >= midnight : true);
+  const all = (ws?.sessions ?? []).filter((s) => passes(s) && (!q || inTitle(s) || !!said(s)))
+    .sort((a, b) => (sort === "name" ? title(a).localeCompare(title(b)) : sort === "new" ? b.created_ms - a.created_ms : lastMs(b) - lastMs(a)));
+  const pinned = filter === "archived" ? [] : all.filter((s) => s.star);
+  // "+N older": idle, unmarked sessions past the count or the age. A search or a filter shows everything it finds.
+  const rank = new Map([...all].sort((a, b) => lastMs(b) - lastMs(a)).map((s, i) => [s.name, i]));
+  const isOld = (s: SessInfo) => !q && !filter && !s.star && !s.mark && s.state !== "live" && !shown.includes(s.terminal) && (Date.now() - lastMs(s) > limits.days * DAY || rank.get(s.name)! >= limits.count);
+  const nOlder = all.filter(isOld).length;
+  const found = all.filter((s) => !pinned.includes(s) && (older || !isOld(s)));
+  const groups: [string, SessInfo[]][] = [["Pinned", pinned] as [string, SessInfo[]]].concat(
     group === "time" ? TIME_GROUPS.map((g, i) => [g, found.filter((s) => timeGroup(s, st(s)) === i)])
       : group === "track" ? [...new Set(found.map((s) => s.track))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b))).map((t) => [t || "No track", found.filter((s) => s.track === t)])
-        : (Object.keys(RANK) as Status[]).sort((a, b) => RANK[a] - RANK[b]).map((k) => [STATUS[k].label, found.filter((s) => st(s) === k)]);
+        : (Object.keys(RANK) as Status[]).sort((a, b) => RANK[a] - RANK[b]).map((k) => [STATUS[k].label, found.filter((s) => st(s) === k)]));
 
   // A session started from a workflow (workflow_run names its task "<workflow>: <inputs>"): show where the run is.
   const first = ws?.sessions.find((s) => s.terminal === shown[0]);
@@ -272,24 +353,43 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
   );
 
   const sessionRow = (s: SessInfo) => {
-    const k = st(s), on = shown.includes(s.terminal), live = s.state === "live";
+    const k = st(s), on = shown.includes(s.terminal), live = s.state === "live", shell = s.kind === "shell";
+    const hit = said(s), marked = !!s.mark && (!on || kept.current.has(s.terminal));
+    const gone = s.status !== "active" && "Its copy was merged.";
+    const menuItems = () => [
+      ...(live ? [{ label: "Stop", run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" ? [{ label: "Resume with options…", run: () => setResuming(s) }] : []),
+      ...(shell ? [] : [{ label: "Fork", run: () => { fork(s); }, off: gone || undefined }, { label: "View messages", run: () => { messages(s); } }, { label: "Copy session id", run: () => { copyId(s); } }]),
+      null,
+      { label: s.mark ? "Mark read" : "Mark unread", run: () => { if (!s.mark) kept.current.add(s.terminal); edit(s, { mark: s.mark ? "" : "unread" }); } },
+      { label: "Rename…", run: () => setAsk({ kind: "title", s }) },
+      { label: "Move to track…", run: () => setAsk({ kind: "track", s }) },
+      { label: s.archived ? "Unarchive" : "Archive", run: () => { edit(s, { archived: !s.archived }); }, off: live && !s.archived ? "Stop it first" : undefined },
+      ...(s.status === "active" ? [null, { label: "Discard…", danger: true, run: () => { setView("git"); setConfirming(s.name); } }] : []),
+    ];
     return (
       <div key={s.name} className="sx-row" aria-current={on ? "true" : undefined}>
-        <button data-row className="sx-rowbtn" title={s.task ? `${s.name} · ${s.task}` : s.name} onClick={() => show(s.terminal)}>
-          <span className="sx-trunc sx-title">{title(s)}</span>
+        <button data-row className="sx-rowbtn" title={s.task ? `${s.name} · ${s.task}` : s.name} onClick={(e) => (e.metaKey && s.status === "active" && shown.length > 0 ? beside(s.terminal) : show(s.terminal))}>
+          <span className="sx-trunc sx-title" style={marked ? { fontWeight: 700 } : undefined}>{s.star && <span title="Pinned" aria-label="Pinned" style={{ color: "var(--accent)", marginRight: 6, verticalAlign: -2 }}>{starIcon(true)}</span>}{title(s)}</span>
           <span className="sx-meta2">
             {live ? <span className={`dot ${k === "working" ? "live-dot" : ""}`} title={STATUS[k].label} style={{ background: DOT[k] }} /> : <span style={{ color: k === "stopped" ? "var(--danger)" : k === "merged" ? "var(--ok)" : undefined }}>{STATUS[k].label}</span>}
             {k === "needs" && <span style={{ color: "var(--warn)", fontWeight: 600 }}>Needs you</span>}
+            {marked && k !== "needs" && <span style={{ color: s.mark === "needs" ? "var(--warn)" : "var(--blue)", fontWeight: 600 }} title={s.mark === "needs" ? "It asked you something since you last opened it" : "Not opened since it last finished"}>{s.mark === "needs" ? "Asked you" : "Unread"}</span>}
+            {s.archived && <span>Archived</span>}
             {s.track && <span className="sx-tag sx-trunc" title={`Track ${s.track}`}>{s.track}</span>}
-            <span className="sx-agent" title="Claude Code" aria-label="Claude Code">✳</span>
+            {shell ? <span title="Plain terminal" aria-label="Plain terminal" className="mono">&gt;_</span> : <span className="sx-agent" title="Claude Code" aria-label="Claude Code">✳</span>}
             <ScheduleMark on={s.scheduled} />
             <span title={s.last_ms ? "Since its last activity" : "Since it started"}>{since(lastMs(s))}</span>
-            {s.task && <span className="sx-name sx-trunc">{s.name}</span>}
+            {title(s) !== s.name && <span className="sx-name sx-trunc">{s.name}</span>}
           </span>
         </button>
+        {hit && <button className="sx-hit" title="Open the conversation here" onClick={() => setTalk({ path: hit.path, at: hit.entry ?? undefined })}><Marked text={hit.snippet} q={q} /></button>}
+        <div className="sx-acts">
+        <button className="btn--icon" aria-label={s.star ? `Unpin ${s.name}` : `Pin ${s.name}`} aria-pressed={!!s.star} title={s.star ? "Unpin" : "Pin to the top"} onClick={() => edit(s, { star: !s.star })}>{starIcon(!!s.star)}</button>
         {!on && shown.length > 0 && shown.length < 4 && s.status === "active" && (
-          <button className="btn--icon sx-beside" aria-label="Open beside" title="Open beside the session in the window" onClick={() => beside(s.terminal)}>{icons.beside}</button>
+          <button className="btn--icon" aria-label="Open beside" title="Open beside the session in the window · ⌘-click" onClick={() => beside(s.terminal)}>{icons.beside}</button>
         )}
+        <RowMenu label={`More for ${s.name}`} items={menuItems} />
+        </div>
       </div>
     );
   };
@@ -299,12 +399,12 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
     return (
       <div key={term} className="sx-pane">
         <div className="sx-panehead">
-          {(!s || s.task) && <b className="sx-trunc" title={s ? s.task : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? s.task : term}</b>}
+          {(!s || title(s) !== s.name) && <b className="sx-trunc" title={s ? title(s) : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? title(s) : term}</b>}
           {s && <button className="sx-name" title="Copy session name" onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
-          <span className="sx-trunc sx-id small" title={s ? `Claude Code · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>Claude Code</span>
+          <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? "Plain terminal" : "Claude Code"} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? "Plain terminal" : "Claude Code"}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
-            {s && <button className="btn--icon" aria-label="Save as workflow" title="Save as workflow" onClick={() => setSaving(s.name)}>{icons.bookmark}</button>}
+            {s && s.kind !== "shell" && <button className="btn--icon" aria-label="Save as workflow" title="Save as workflow" onClick={() => setSaving(s.name)}>{icons.bookmark}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label="Open in Terminal" title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
             {shown.length > 1 && <button className="btn--icon" aria-label="Close pane" title="Close this pane. The session keeps running." onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
@@ -320,11 +420,13 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
           : s.state === "live"
             ? <div style={{ flex: 1, minHeight: s.activity === "trust" ? 120 : 200, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? "This session is merged" : s.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>{s.status === "merged" ? `Its work is in ${ws!.base}.` : "Its own copy and branch are kept."}</p>
-                {s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>Resume</button>}</div>}
+                {s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>Resume</button>}
+                {s.status === "active" && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={() => setResuming(s)}>Resume with options…</button>}</div>}
       </div>
     );
   };
 
+  const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession };
   return (
     <div className="sx">
       <aside className={`sx-projects ${folded ? "sx-projects--folded" : ""}`} style={folded ? undefined : { width: projW }} aria-label="Projects">
@@ -357,20 +459,22 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
           <header className="sx-top">
             {view === "sessions" && <button className="btn--icon" style={{ flex: "none" }} aria-label={layout.hideList ? "Show sessions list" : "Hide sessions list"} title={`${layout.hideList ? "Show" : "Hide"} sessions list · ⌘\\`} aria-expanded={!layout.hideList} onClick={() => setLayout({ hideList: !layout.hideList })}>{listIcon}</button>}
             {view === "sessions"
-              ? <button className="btn btn--ghost btn--sm" title="Tracks and every session in this project" onClick={() => setView("overview")}>{icons.back}Overview</button>
+              ? null
               : <button className="btn btn--ghost btn--sm" onClick={() => setView("sessions")}>{icons.back}Back to sessions</button>}
             <Badge slug={ws.slug} size={24} />
             <b className="sx-trunc" title={`${ws.repo} · ${ws.base}`} style={{ minWidth: 0, fontSize: 15 }}>{ws.slug}</b>
             <div className="row" style={{ marginLeft: "auto", gap: 8, flex: "none" }}>
-              <button className={`btn btn--sm ${view === "files" ? "btn--secondary" : "btn--ghost"}`} aria-pressed={view === "files"} title="Files the sessions changed" onClick={() => setView(view === "files" ? "sessions" : "files")}>{icons.files}Files</button>
-              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--ghost"}`} aria-pressed={view === "git"} title="Branches, merge and pull requests" onClick={() => setView(view === "git" ? "sessions" : "git")}>{icons.git}Git</button>
-              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => { setNewTrack(""); setDialog(true); }}>{icons.plus}New session <kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
+              <div className="sx-tabs" role="tablist" aria-label="Project">
+                {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => setView(view === v ? "sessions" : v)}>{l}</button>)}
+              </div>
+              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => newSession()}>{icons.plus}New session <kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
               <span style={{ position: "relative" }}>
                 <button className="btn--icon" aria-label="More" title="More" aria-expanded={menu} onClick={() => setMenu(!menu)}>{icons.more}</button>
                 {menu && <>
                   <div style={{ position: "fixed", inset: 0, zIndex: 5 }} onMouseDown={() => setMenu(false)} />
                   <div className="card sx-menu" role="menu">
                     <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={`Start sessions in ${ws.slug} at set times`} onClick={() => { setMenu(false); setScheduling(true); }}>Schedules</button>
+                    <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title="Every live session, with the end of its screen" onClick={() => { setMenu(false); window.dispatchEvent(new Event("rinne-all-sessions")); }}>All live sessions <kbd style={{ border: 0 }}>⌘⇧G</kbd></button>
                     <button role="menuitem" className="btn btn--ghost btn--sm" title={`Remove ${ws.slug} from Rinne. Your repo is not touched.`} onClick={() => { setMenu(false); setRemoving(true); }}>Remove project</button>
                   </div>
                 </>}
@@ -404,18 +508,25 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
                   <div className="seg sx-seg" role="tablist" aria-label="Group sessions by">
                     {([["time", "Time"], ["track", "Track"], ["state", "State"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>)}
                   </div>
-                  <button className="btn--icon" aria-label="New session" title="New session · ⌘N" onClick={() => { setNewTrack(""); setDialog(true); }}>{icons.plus}</button>
+                  <button className="btn--icon" aria-label="New session" title="New session · ⌘N" onClick={() => newSession()}>{icons.plus}</button>
                 </div>
                 <div style={{ padding: "0 12px 8px" }}><input className="input sx-search" style={{ width: "100%" }} aria-label="Search sessions" placeholder="Search active & archived…" value={qSess} onChange={(e) => setQSess(e.target.value)} /></div>
+                <div className="sx-filters">
+                  <div role="group" aria-label="Show only" style={{ display: "contents" }}>{FILTERS.map(([f, l]) => <button key={f} className="sx-chip" aria-pressed={filter === f} onClick={() => setFilter(filter === f ? "" : f)}>{l}</button>)}</div>
+                  <select className="sx-sort" aria-label="Sort by" title="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="last">Last activity</option><option value="new">Newest first</option><option value="name">Name</option></select>
+                  <button className="btn--icon" style={{ width: 24, height: 24 }} aria-label="Refresh" title="Refresh" onClick={refresh}>{refreshIcon}</button>
+                  {q && <label className="row small" style={{ gap: 6, fontSize: 12 }}><input type="checkbox" checked={titlesOnly} onChange={(e) => setTitlesOnly(e.target.checked)} />Titles only</label>}
+                </div>
                 <div className="sx-list" onKeyDown={listKeys}>
                   {ws.sessions.length === 0 && <p className="small" style={{ padding: "8px 16px" }}>No sessions yet. Start one with New session.</p>}
-                  {ws.sessions.length > 0 && found.length === 0 && <p className="small" style={{ padding: "8px 16px" }}>No session matches “{qSess}”.</p>}
+                  {ws.sessions.length > 0 && all.length === 0 && <p className="small" style={{ padding: "8px 16px" }}>{q ? (titlesOnly || hits?.q === q || q.length < 2 ? `No session matches “${qSess}”.${titlesOnly ? " Turn off Titles only to look inside conversations." : ""}` : "Searching the conversations…") : filter === "archived" ? "Nothing is archived here. Archive a session from its ⋯ menu." : filter ? filter === "running" ? "No session is running." : filter === "pinned" ? "No session is pinned. Use the star on a row." : "No session was active today." : "Every session here is archived."}</p>}
                   {groups.filter(([, ss]) => ss.length).map(([g, ss]) => (
                     <div key={g} role="group" aria-label={g}>
                       <div className="eyebrow sx-gh" style={{ textTransform: group === "track" && g !== "No track" ? "none" : undefined, fontFamily: group === "track" && g !== "No track" ? "'JetBrains Mono', monospace" : undefined }}>{g} <span style={{ color: "var(--ink-4)" }}>{ss.length}</span></div>
-                      {(group === "time" ? ss : [...ss].sort(byStatus(st))).map(sessionRow)}
+                      {(group === "time" || g === "Pinned" ? ss : [...ss].sort(byStatus(st))).map(sessionRow)}
                     </div>
                   ))}
+                  {nOlder > 0 && <button className="sx-older" aria-expanded={older} onClick={() => setOlder(!older)}>{older ? "Hide older" : `+${nOlder} older`}</button>}
                 </div>
                 {prog && prog.steps.length > 0 && wf && (
                   <div className="sx-progress" title={prog.steps[prog.step - 1] ?? "Not started"}>
@@ -431,7 +542,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
                   <div className="empty" style={{ margin: "auto" }}>
                     <h2 style={{ color: "var(--ink)" }}>{ws.sessions.length ? "No session open" : "No sessions in this project yet"}</h2>
                     <p>{ws.sessions.length ? "Pick a session on the left to open it here, or start one with New session." : "Start one with New session. It gets its own copy of the repo and its own branch."}</p>
-                    <button className="btn btn--primary" onClick={() => { setNewTrack(""); setDialog(true); }}>{icons.plus}New session</button>
+                    <button className="btn btn--primary" onClick={() => newSession()}>{icons.plus}New session</button>
                   </div>
                 )}
                 {shown.flatMap((t, i) => [
@@ -442,6 +553,9 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
             </div>
           )}
 
+          {view === "plan" && <ProjectPlan {...tab} />}
+          {view === "settings" && <ProjectSettings {...tab} />}
+
           {view === "overview" && (
             <div className="scroll"><div className="main">
               <span className="eyebrow">Tracks</span>
@@ -449,7 +563,7 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
               {[...new Set(ws.sessions.map((s) => s.track))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b))).map((track) => (
               <section key={track || "-"} className="card card--list">
                 <div className="li"><h2>{track ? <span className="mono" style={{ fontSize: 14, color: "var(--ink)" }}>{track}</span> : "Other sessions"}</h2><span className="small">{track ? "Sessions working in this part of the repo" : "Sessions not in a track"}</span>
-                  <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => { setNewTrack(track); setDialog(true); }}>+ Session</button></div>
+                  <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => newSession({ track })}>+ Session</button></div>
                 {ws.sessions.filter((s) => s.track === track).sort(byStatus(st)).map((s) => (
                   <a key={s.name} className="li" onClick={() => show(s.terminal)} style={{ textDecoration: "none", color: "var(--ink)" }}>
                     <span className="mono" style={{ color: "var(--ink)", fontSize: 13, minWidth: 140 }}>{s.name}</span>
@@ -534,38 +648,13 @@ export default function Sessions({ open, create, onError }: { open?: string; cre
       )}
 
       {saving && ws && <SaveWorkflow slug={ws.slug} session={saving} onClose={() => setSaving(null)} onError={onError} />}
-      {dialog && ws && <NewSession ws={ws} track={newTrack} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); show(t); }} onError={onError} />}
-    </div>
-  );
-}
-
-function NewSession({ ws, track, onClose, onStarted, onError }: { ws: WsInfo; track: string; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
-  const [name, setName] = useState("");
-  const [model, setModel] = useState("");
-  const [effort, setEffort] = useState("");
-  const [busy, setBusy] = useState(false);
-  const valid = /^[a-z0-9][a-z0-9-]{0,39}$/.test(name);
-  async function start() {
-    setBusy(true);
-    try { onStarted(await invoke<string>("session_new", { slug: ws.slug, name, task: "", track, model, effort })); } catch (e) { onError(failed("start the session", e)); } finally { setBusy(false); }
-  }
-  return (
-    <div role="dialog" aria-modal="true" aria-labelledby="ns-h" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && valid && !busy) start(); }}
-      style={{ position: "fixed", inset: 0, background: "var(--ink-a18)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10 }}>
-      <div className="card card--pad" style={{ width: "min(400px, calc(100vw - 32px))" }}>
-        <div className="row"><h2 id="ns-h">New session in {ws.slug}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
-        <label className="field">Name<input className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
-          {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>Lowercase letters, digits and dashes.</span>}</label>
-        <div className="row" style={{ gap: 12 }}>
-          <label className="field" style={{ flex: 1, minWidth: 0 }}>Model<select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-            {[["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-          <label className="field" style={{ flex: 1, minWidth: 0 }}>Effort<select className="input" value={effort} onChange={(e) => setEffort(e.target.value)}>
-            {["", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v} value={v}>{v || "Default"}</option>)}</select></label>
-        </div>
-        {track && <span className="small">Track <span className="mono">{track}</span></span>}
-        <label className="field">Agent<select className="input" defaultValue="claude"><option value="claude">Claude Code</option><option disabled>Codex · planned</option></select></label>
-        <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={busy || !valid} onClick={start}>Start session <kbd style={{ border: 0 }}>↵</kbd></button></div>
-      </div>
+      {dialog && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); show(t); }} onError={onError} />}
+      {resuming && ws && <NewSession ws={ws} track="" resume={resuming} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); refresh(); show(t); }} onError={onError} />}
+      {talk && <Conversation key={talk.path + talk.at} path={talk.path} at={talk.at} q={q} onClose={() => setTalk(null)} onError={onError} />}
+      {ask && ws && <AskLine title={ask.kind === "title" ? `Rename ${ask.s.name}` : `Move ${ask.s.name} to a track`} label={ask.kind === "title" ? "Title" : "Track"} value={ask.kind === "title" ? title(ask.s) : ask.s.track}
+        hint={ask.kind === "title" ? `Only what Rinne shows. Its branch stays rinne/${ask.s.name}. Empty = its own title again.` : "A part of the repo, like src/upload/. Empty = no track."}
+        options={ask.kind === "track" ? [...new Set(ws.sessions.map((s) => s.track).filter(Boolean))] : undefined}
+        onSave={(v) => { const a = ask; setAsk(null); edit(a.s, a.kind === "title" ? { title: v === (a.s.task || a.s.name) ? "" : v } : { track: v }); }} onClose={() => setAsk(null)} />}
     </div>
   );
 }
