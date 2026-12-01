@@ -5,7 +5,7 @@ import { failed } from "../../api";
 import { pick } from "../../pick";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
-import { stateChip } from "../Sessions";
+import { sessTitle, stateChip } from "../Sessions";
 import { Over } from "../Search";
 import { base, Check, Info, proj, RepoInfo, TabProps } from "./client";
 import { ProjectTasks } from "./Tasks";
@@ -70,7 +70,7 @@ export function NoteDialog({ slug, file, have, onClose, onError }: { slug: strin
   );
 }
 
-export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOpenFile }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
+export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOpenFile, waiting }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
   const { info, act, refresh } = useInfo(ws.slug, onError);
   const [recent, setRecent] = useState<{ root: string; rel: string; at_ms: number }[]>([]);
   const [repos, setRepos] = useState<RepoInfo[]>([]);
@@ -112,7 +112,7 @@ export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOp
             <button className="btn btn--secondary btn--sm" onClick={() => onNewSession({ track: t })}>{icons.plus}Session</button>
           </span></div>
         {sessionsOf(t).length === 0 && <div className="li small">No sessions yet.</div>}
-        {sessionsOf(t).map((s) => <button key={s.name} className="in-row" onClick={() => onOpenSession(s.terminal)}><span className="in-grow in-trunc">{s.task || s.name}</span>{state.links[s.name] && <span className="chip chip--neutral in-trunc" style={{ maxWidth: 160 }} title={`Started for ${state.links[s.name]}`}>{state.links[s.name]}</span>}<span className="small">{since(s.last_ms ?? s.created_ms)}</span>{stateChip(s, false)}</button>)}
+        {sessionsOf(t).map((s) => <button key={s.name} className="in-row" onClick={() => onOpenSession(s.terminal)}><span className="in-grow in-trunc">{sessTitle(s)}</span>{state.links[s.name] && <span className="chip chip--neutral in-trunc" style={{ maxWidth: 160 }} title={`Started for ${state.links[s.name]}`}>{state.links[s.name]}</span>}<span className="small">{since(s.last_ms ?? s.created_ms)}</span>{stateChip(s, !!waiting?.(s))}</button>)}
       </section>
     );
   };

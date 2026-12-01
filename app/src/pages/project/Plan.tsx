@@ -11,7 +11,7 @@ export function phasePrompt(p: Phase) {
   return `Work on this phase of the project plan: ${p.title}\n\n${todo ? `Open items:\n${todo}\n\n` : ""}Read the project's plan.md and tracker.md first. Tick each item in tracker.md when it is really finished.`;
 }
 
-export function ProjectPlan({ ws, onError, onOpenSession, onNewSession }: TabProps) {
+export function ProjectPlan({ ws, onError, onOpenSession, onNewSession, waiting: asks }: TabProps) {
   const { info, act, refresh } = useInfo(ws.slug, onError);
   const [note, setNote] = useState<string | null>(null);
   const slug = ws.slug;
@@ -26,6 +26,7 @@ export function ProjectPlan({ ws, onError, onOpenSession, onNewSession }: TabPro
   async function start(p: Phase) {
     waiting.set(slug, { phase: p.title, before: ws.sessions.map((s) => s.name), until: Date.now() + 10 * 60e3 });
     const term = await onNewSession({ prompt: phasePrompt(p) });
+    if (term === null) waiting.delete(slug); // the form was closed
     if (typeof term === "string" && term.startsWith(`${slug}--`)) { waiting.delete(slug); act("link the session to its phase", () => proj.link(slug, term.slice(slug.length + 2), p.title)); }
   }
   if (!info) return <div className="scroll"><div className="main"><p className="small">Loading…</p></div></div>;
@@ -47,7 +48,7 @@ export function ProjectPlan({ ws, onError, onOpenSession, onNewSession }: TabPro
               {p.items.length > 0 && done === p.items.length ? <span className="chip chip--ok">Done</span> : null}
               {p.title && <button className="btn btn--secondary btn--sm" onClick={() => start(p)}>Start</button>}</div>
             {p.items.length > 0 && <Progress n={done} m={p.items.length} />}
-            {mine.map((s) => <button key={s.name} className="pj-node" onClick={() => onOpenSession(s.terminal)}><span className="in-grow in-trunc">Session {s.name}</span>{stateChip(s, false)}</button>)}
+            {mine.map((s) => <button key={s.name} className="pj-node" onClick={() => onOpenSession(s.terminal)}><span className="in-grow in-trunc">Session {s.name}</span>{stateChip(s, !!asks?.(s))}</button>)}
             <Checklist items={p.items} label={p.title ? `Add to ${p.title}` : "Add an item"} onTick={(c: Check) => list("tick", c.line, c.text)} onEdit={(c, v) => list("edit", c.line, c.text, v)} onRemove={(c) => list("remove", c.line, c.text)} onAdd={(v) => (p.title ? list("add", p.line, p.title, v) : list("add", null, "", v))} />
           </section>
         );

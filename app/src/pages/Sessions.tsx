@@ -9,10 +9,10 @@ import { ScheduleDialog, ScheduleMark } from "./Schedule";
 import { pick } from "../pick";
 import { agentStatus, byStatus, RANK, since, Status, STATUS, StatusChip } from "../status";
 import { api, failed, Hit, insight, WorkflowInfo } from "../api";
-import { Conversation, Marked } from "./Search";
+import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
-import { ProjectPlan, ProjectSettings, TabProps } from "./sessions/ProjectTabs";
+import { FilePanel, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
@@ -40,7 +40,7 @@ export function stateChip(s: SessInfo, waiting: boolean) {
 
 type Group = "time" | "track" | "state";
 type View = "sessions" | "overview" | "plan" | "files" | "git" | "settings";
-const TABS: [View, string, string][] = [["overview", "Overview", "Tracks and every session in this project"], ["plan", "Plan", "Phases and what is left"], ["files", "Files", "Files the sessions changed"], ["git", "Git", "Branches, merge and pull requests"], ["settings", "Settings", "This project’s settings"]];
+const TABS: [View, string, string][] = [["overview", "Overview", "Tracks and every session in this project"], ["plan", "Plan", "Phases and what is left"], ["files", "Files", "Files of the repo and of each session’s copy"], ["git", "Git", "Branches, changed files, merge and pull requests"], ["settings", "Settings", "This project’s name, notes and settings"]];
 type Filter = "" | "running" | "pinned" | "today" | "archived";
 const FILTERS: [Filter, string][] = [["running", "Running"], ["pinned", "Pinned"], ["today", "Today"], ["archived", "Archived"]];
 type Sort = "last" | "new" | "name";
@@ -123,12 +123,20 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [addOpen, setAddOpen] = useState(false);
   const [dialog, setDialog] = useState(!!create);
   const [note, setNote] = useState("");
-  const [confirming, setConfirming] = useState<string | null>(null);
+  /** Asked for from a row: the Git tab opens with this question. */
+  const [discarding, setDiscarding] = useState<string | null>(null);
+  /** The file the Files tab opens. */
+  const [file, setFile] = useState<{ at: string; rel: string } | undefined>();
+  const [marks, setMarks] = useState<Record<string, ProjState>>({});
+  const [naming, setNaming] = useState(false);
+  const [tasks, setTasks] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
-  const [merging, setMerging] = useState<string | null>(null);
   const [newTrack, setNewTrack] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
-  const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); };
+  const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); started.current?.(null); return new Promise<string | null>((r) => { started.current = r; }); };
+  /** Who asked for the New session form: told its terminal, or null when it is closed. */
+  const started = useRef<((term: string | null) => void) | null>(null);
+  const closeNew = (term: string | null) => { setDialog(false); started.current?.(term); started.current = null; };
   const [filter, setFilter] = useState<Filter>("");
   const [sort, setSortState] = useState<Sort>(loadSort);
   const setSort = (v: Sort) => { setSortState(v); try { localStorage.setItem("sessions-sort", v); } catch {} };
@@ -146,6 +154,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [qProj, setQProj] = useState("");
   const [qSess, setQSess] = useState("");
   const [doneOpen, setDoneOpen] = useState(false);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const width = useWidth();
@@ -169,7 +178,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   }, [view]);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
 
-  const refresh = () => listWorkspaces().then((l) => { setList(l); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? l[0].slug : l[0].slug) : null)); }).catch((e) => onError(String(e)));
+  /** The first project that is neither done nor snoozed. */
+  const firstProject = (l: WsInfo[], m: Record<string, ProjState> | null) => l.find((w) => !m?.[w.slug]?.done && !((m?.[w.slug]?.snooze_until ?? 0) > Date.now())) ?? l[0];
+  const refresh = () => Promise.all([listWorkspaces(), proj.marks().catch(() => null)]).then(([l, m]) => { setList(l); if (m) setMarks(m); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? firstProject(l, m).slug : firstProject(l, m).slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, []);
   useEffect(() => { if (open) setView("sessions"); }, [open]);
@@ -195,7 +206,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [notGit, setNotGit] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   async function detach() {
-    try { await invoke("workspace_detach", { slug: ws!.slug }); setRemoving(false); setSel(null); refresh(); } catch (e) { setRemoving(false); onError(failed("remove the project", e)); }
+    try { await proj.remove(ws!.slug); setRemoving(false); setSel(null); refresh(); } catch (e) { setRemoving(false); onError(failed("remove the project", e)); }
   }
   async function addRepo(path = adding) {
     setNotGit(null);
@@ -208,13 +219,6 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   async function chooseRepo() {
     const p = await pick("folder", "Choose a git repository").catch(() => null);
     if (p) addRepo(p);
-  }
-  async function act(cmd: "session_merge" | "session_update", s: SessInfo) {
-    try { setNote(await invoke<string>(cmd, { slug: ws!.slug, name: s.name })); refresh(); } catch (e) { onError(failed(cmd === "session_merge" ? `merge ${s.name}` : `update ${s.name} from ${ws!.base}`, e)); }
-  }
-  async function discard(s: SessInfo) {
-    setConfirming(null);
-    try { await invoke("session_discard", { slug: ws!.slug, name: s.name }); setPanes((p) => p.filter((x) => x !== s.terminal)); refresh(); } catch (e) { onError(failed(`discard ${s.name}`, e)); }
   }
   const prefix = (term: string) => term.slice(0, term.indexOf("--") + 2);
   /** Show one session in the window, in place of whatever its project showed. */
@@ -307,8 +311,10 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     if (next) { e.preventDefault(); next.focus(); next.scrollIntoView({ block: "nearest" }); }
   };
 
-  const projects = (list ?? []).filter((w) => !qProj.trim() || w.slug.toLowerCase().includes(qProj.trim().toLowerCase()));
-  const isDone = (w: WsInfo) => w.sessions.length > 0 && !w.sessions.some((s) => s.status === "active");
+  const label = (slug: string) => marks[slug]?.label || slug;
+  const projects = (list ?? []).filter((w) => !qProj.trim() || `${w.slug} ${label(w.slug)}`.toLowerCase().includes(qProj.trim().toLowerCase()));
+  const isDone = (w: WsInfo) => !!marks[w.slug]?.done;
+  const isSnoozed = (w: WsInfo) => !isDone(w) && (marks[w.slug]?.snooze_until ?? 0) > Date.now();
   const projectRow = (w: WsInfo) => {
     const needs = w.sessions.filter((s) => st(s) === "needs").length;
     const working = w.sessions.filter((s) => st(s) === "working").length;
@@ -318,18 +324,22 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     const flag = needs ? <span className="sx-count" style={{ color: "var(--warn)" }} title={`${plural(needs, "session")} need you`}><span className="dot" style={{ background: "var(--warn-dot)" }} />{needs}</span>
       : working ? <span className="sx-count" title={`${working} working`}><span className="dot live-dot" style={{ background: "var(--accent)" }} />{working}</span> : null;
     return folded ? (
-      <button key={w.slug} className="sx-proj sx-proj--icon" aria-current={on ? "true" : undefined} aria-label={w.slug} title={w.slug} onClick={() => { setSel(w.slug); setView("sessions"); }}>
+      <button key={w.slug} className="sx-proj sx-proj--icon" aria-current={on ? "true" : undefined} aria-label={label(w.slug)} title={label(w.slug)} onClick={() => { setSel(w.slug); setView("sessions"); }}>
         <Badge slug={w.slug} />{(needs > 0 || working > 0) && <span className="dot sx-corner" style={{ background: needs ? "var(--warn-dot)" : "var(--accent)" }} />}
       </button>
     ) : (
       <button key={w.slug} className="sx-proj" aria-current={on ? "true" : undefined} onClick={() => { setSel(w.slug); setView("sessions"); }}>
         <Badge slug={w.slug} />
-        <span className="sx-text"><b className="sx-trunc">{w.slug}</b><span className="sx-meta sx-trunc">{tracks ? `${plural(tracks, "track")} · ` : ""}{plural(w.sessions.length, "session")}</span></span>
+        <span className="sx-text"><b className="sx-trunc" title={label(w.slug) === w.slug ? undefined : w.slug}>{label(w.slug)}</b><span className="sx-meta sx-trunc">{tracks ? `${plural(tracks, "track")} · ` : ""}{plural(w.sessions.length, "session")}</span></span>
         <span className="sx-side">{flag}{last > 0 && <span className="sx-meta" title="Since the last activity in this project">{since(last)}</span>}</span>
       </button>
     );
   };
-  const activeProjects = projects.filter((w) => !isDone(w)), doneProjects = projects.filter(isDone);
+  const activeProjects = projects.filter((w) => !isDone(w) && !isSnoozed(w)), snoozedProjects = projects.filter(isSnoozed), doneProjects = projects.filter(isDone);
+  const fold = (name: string, l: WsInfo[], on: boolean, set: (o: boolean) => void) => l.length > 0 && <>
+    <button className="eyebrow sx-gh sx-fold" aria-expanded={on} onClick={() => set(!on)}>{on ? "▾" : "▸"} {name} · {l.length}</button>
+    {on && l.map(projectRow)}
+  </>;
 
   const addForm = addOpen && (
     <div className="card sx-add">
@@ -364,7 +374,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
       { label: "Rename…", run: () => setAsk({ kind: "title", s }) },
       { label: "Move to track…", run: () => setAsk({ kind: "track", s }) },
       { label: s.archived ? "Unarchive" : "Archive", run: () => { edit(s, { archived: !s.archived }); }, off: live && !s.archived ? "Stop it first" : undefined },
-      ...(s.status === "active" ? [null, { label: "Discard…", danger: true, run: () => { setView("git"); setConfirming(s.name); } }] : []),
+      ...(s.status === "active" ? [null, { label: "Discard…", danger: true, run: () => { setDiscarding(s.name); setView("git"); } }] : []),
     ];
     return (
       <div key={s.name} className="sx-row" aria-current={on ? "true" : undefined}>
@@ -426,7 +436,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     );
   };
 
-  const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession };
+  const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession, waiting: isWaiting };
+  const openFile = (at: string, rel: string) => { setFile({ at, rel }); setView("files"); };
   return (
     <div className="sx">
       <aside className={`sx-projects ${folded ? "sx-projects--folded" : ""}`} style={folded ? undefined : { width: projW }} aria-label="Projects">
@@ -440,10 +451,10 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         <div className="sx-projlist">
           {!folded && activeProjects.length > 0 && <span className="eyebrow sx-gh">Active</span>}
           {activeProjects.map(projectRow)}
-          {doneProjects.length > 0 && (folded ? doneProjects.map(projectRow) : <>
-            <button className="eyebrow sx-gh sx-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>{doneOpen ? "▾" : "▸"} Done · {doneProjects.length}</button>
-            {doneOpen && doneProjects.map(projectRow)}
-          </>)}
+          {folded ? <>{snoozedProjects.filter((w) => w.slug === sel).map(projectRow)}{doneProjects.map(projectRow)}</> : <>
+            {fold("Snoozed", snoozedProjects, snoozeOpen || !!qProj.trim(), setSnoozeOpen)}
+            {fold("Done", doneProjects, doneOpen || !!qProj.trim(), setDoneOpen)}
+          </>}
           {!folded && list && list.length > 0 && projects.length === 0 && <span className="small" style={{ padding: "0 8px" }}>No project matches “{qProj}”.</span>}
         </div>
       </aside>
@@ -462,10 +473,10 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
               ? null
               : <button className="btn btn--ghost btn--sm" onClick={() => setView("sessions")}>{icons.back}Back to sessions</button>}
             <Badge slug={ws.slug} size={24} />
-            <b className="sx-trunc" title={`${ws.repo} · ${ws.base}`} style={{ minWidth: 0, fontSize: 15 }}>{ws.slug}</b>
+            <b className="sx-trunc" title={`${ws.repo} · ${ws.base}`} style={{ minWidth: 0, fontSize: 15 }}>{label(ws.slug)}</b>
             <div className="row" style={{ marginLeft: "auto", gap: 8, flex: "none" }}>
               <div className="sx-tabs" role="tablist" aria-label="Project">
-                {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => setView(view === v ? "sessions" : v)}>{l}</button>)}
+                {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => { setDiscarding(null); setFile(undefined); setView(view === v ? "sessions" : v); }}>{l}</button>)}
               </div>
               <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => newSession()}>{icons.plus}New session <kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
               <span style={{ position: "relative" }}>
@@ -475,7 +486,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                   <div className="card sx-menu" role="menu">
                     <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={`Start sessions in ${ws.slug} at set times`} onClick={() => { setMenu(false); setScheduling(true); }}>Schedules</button>
                     <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title="Every live session, with the end of its screen" onClick={() => { setMenu(false); window.dispatchEvent(new Event("rinne-all-sessions")); }}>All live sessions <kbd style={{ border: 0 }}>⌘⇧G</kbd></button>
-                    <button role="menuitem" className="btn btn--ghost btn--sm" title={`Remove ${ws.slug} from Rinne. Your repo is not touched.`} onClick={() => { setMenu(false); setRemoving(true); }}>Remove project</button>
+                    <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title="The repo’s own .vscode tasks" onClick={() => { setMenu(false); setTasks(true); }}>Tasks</button>
+                    <ProjectMenuItems slug={ws.slug} done={isDone(ws)} snoozed={isSnoozed(ws)} onClose={() => setMenu(false)} onChanged={refresh} onError={onError} onRename={() => setNaming(true)} onRemove={() => setRemoving(true)} />
                   </div>
                 </>}
               </span>
@@ -486,16 +498,16 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             <div className="sx-notes">
               {removing && (
                 <div role="alert" className="card card--attn" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <b>Remove {ws.slug} from Rinne?</b>
-                  <span className="small">Your repo at <span className="mono">{ws.repo}</span>, its files and its branches stay exactly as they are. Rinne forgets it and deletes only its own copies of finished sessions. You can add it again any time.</span>
+                  <b>Remove {label(ws.slug)} from Rinne?</b>
+                  <span className="small">Your repo at <span className="mono">{ws.repo}</span>, its files and its branches stay exactly as they are. Rinne forgets it and deletes only its own copies of finished sessions. The project’s notes go to the Trash. You can add it again any time.</span>
                   <div className="row"><button className="btn btn--secondary btn--sm" onClick={detach}>Remove from Rinne</button><button className="btn btn--ghost btn--sm" onClick={() => setRemoving(false)}>Keep it</button></div>
                 </div>
               )}
-              {note && !note.startsWith("sent:") && <div className="card row" style={{ padding: "8px 16px", fontSize: 13 }}><span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{note}</span><button className="btn btn--ghost btn--sm" aria-label="Dismiss note" onClick={() => setNote("")}>✕</button></div>}
+              {note && <div className="card row" style={{ padding: "8px 16px", fontSize: 13 }}><span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{note}</span><button className="btn btn--ghost btn--sm" aria-label="Dismiss note" onClick={() => setNote("")}>✕</button></div>}
               {view === "sessions" && Object.keys(ws.overlaps).length > 0 && (
                 <div className="card card--attn row" style={{ padding: "6px 12px", fontSize: 13, gap: 8 }}>
                   <span className="sx-trunc" style={{ flex: 1, minWidth: 0 }}><b>Changed elsewhere</b> {Object.entries(ws.overlaps).map(([f, ss]) => <span key={f} className="mono" style={{ marginLeft: 12 }}>{f} · {ss.join(", ")}</span>)}</span>
-                  <button className="btn btn--ghost btn--sm" style={{ flex: "none" }} onClick={() => setView("files")}>See files</button>
+                  <button className="btn btn--ghost btn--sm" style={{ flex: "none" }} onClick={() => setView("git")}>See files</button>
                 </div>
               )}
             </div>
@@ -550,106 +562,24 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                   pane(t),
                 ])}
               </section>
+              <FilePanel onError={onError} />
             </div>
           )}
 
-          {view === "plan" && <ProjectPlan {...tab} />}
-          {view === "settings" && <ProjectSettings {...tab} />}
-
-          {view === "overview" && (
-            <div className="scroll"><div className="main">
-              <span className="eyebrow">Tracks</span>
-              {ws.sessions.length === 0 && <section className="card card--list"><div className="li small">No sessions yet. Start one with New session.</div></section>}
-              {[...new Set(ws.sessions.map((s) => s.track))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b))).map((track) => (
-              <section key={track || "-"} className="card card--list">
-                <div className="li"><h2>{track ? <span className="mono" style={{ fontSize: 14, color: "var(--ink)" }}>{track}</span> : "Other sessions"}</h2><span className="small">{track ? "Sessions working in this part of the repo" : "Sessions not in a track"}</span>
-                  <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => newSession({ track })}>+ Session</button></div>
-                {ws.sessions.filter((s) => s.track === track).sort(byStatus(st)).map((s) => (
-                  <a key={s.name} className="li" onClick={() => show(s.terminal)} style={{ textDecoration: "none", color: "var(--ink)" }}>
-                    <span className="mono" style={{ color: "var(--ink)", fontSize: 13, minWidth: 140 }}>{s.name}</span>
-                    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.task || "—"}</span>
-                    <span className="small" title="Time since it started">{since(s.created_ms)} · {plural(s.changes.length, "file")}</span>
-                    <span className="small">Claude Code</span>
-                    {stateChip(s, isWaiting(s))}
-                  </a>
-                ))}
-              </section>
-              ))}
-            </div></div>
-          )}
-
-          {view === "files" && (
-            <div className="scroll"><div className="main">
-              {Object.entries(ws.overlaps).map(([f, ss]) => (
-                <div key={f} role="alert" className="card card--pad card--attn" style={{ gap: 8 }}>
-                  <b><span className="mono" style={{ color: "var(--ink)", fontSize: 13 }}>{f}</span> is changed by {ss.join(" and ")}.</b>
-                  <span className="small">Whoever merges second is replayed on {ws.base} first, and may hit a conflict.</span>
-                  {note === `sent:${f}` ? <span className="small" style={{ color: "var(--ok)" }}>Sent to both sessions.</span> :
-                    <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={async () => { try { for (const s of ss) await invoke("session_message", { slug: ws.slug, to: s, text: `${ss.filter((x) => x !== s).join(" and ")} also changed ${f}. Agree with them (message_session) who edits it, before you change it further.` }); setNote(`sent:${f}`); } catch (e) { onError(String(e)); } }}>Ask them to coordinate</button>}
-                </div>
-              ))}
-              <section className="card card--list">
-                <div className="li"><h2>Changed files</h2><span className="small">From each own copy, compared with {ws.base}</span></div>
-                {active.flatMap((s) => s.changes.map((f) => [f, s.name] as const)).sort().map(([f, n]) => (
-                  <div key={f + n} className="li"><span className="mono" style={{ color: "var(--ink)", fontSize: 13, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f}</span><span className={`chip ${ws.overlaps[f] ? "chip--warn" : "chip--neutral"}`}>{ws.overlaps[f] ? `${ws.overlaps[f].length} sessions` : "taken"}</span><span className="small">Changed by {n}</span></div>
-                ))}
-                {!active.some((s) => s.changes.length) && <div className="li small">No session has changed a file yet.</div>}
-              </section>
-            </div></div>
-          )}
-
-          {view === "git" && (
-            <div className="scroll"><div className="main">
-              <section className="card card--list">
-                <div className="li" style={{ flexDirection: "column", alignItems: "flex-start", padding: 16, gap: 4 }}><h2>Session branches</h2><span className="small">Each session works on its own branch, rinne/&lt;name&gt;. Merging replays it on top of {ws.base}.</span></div>
-                <div style={{ overflowX: "auto" }}><table className="t t--stack">
-                  <thead><tr><th>Session</th><th className="t-wide">Branch</th><th className="num">Ahead</th><th className="num">Files</th><th>Status</th><th /></tr></thead>
-                  <tbody>
-                    {ws.sessions.map((s) => {
-                      const overl = Object.entries(ws.overlaps).filter(([, v]) => v.includes(s.name)).flatMap(([, v]) => v.filter((x) => x !== s.name));
-                      const ready = s.status === "active" && (s.ahead > 0 || s.changes.length > 0);
-                      return (
-                        <tr key={s.name}>
-                          <td className="mono" style={{ color: "var(--ink)", whiteSpace: "nowrap" }}>{s.name}</td>
-                          <td className="mono t-wide" style={{ whiteSpace: "nowrap" }}>rinne/{s.name}</td>
-                          <td className="num" data-label="ahead">{s.ahead}</td>
-                          <td className="num" data-label={s.changes.length === 1 ? "file" : "files"}>{s.changes.length}</td>
-                          <td>{s.status === "merged" ? <span className="chip chip--ok">In {ws.base}</span> : isWaiting(s) ? <StatusChip s="needs" /> : overl.length ? <span className="chip chip--warn">Overlaps {[...new Set(overl)].join(", ")}</span> : ready ? <span className="chip chip--ok">Ready · no overlaps</span> : <span className="chip chip--neutral">No changes yet</span>}</td>
-                          <td className="t-actions">
-                            {s.status === "active" && <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                              {merging === s.name
-                                ? <><button className="btn btn--primary btn--sm" onClick={() => { setMerging(null); act("session_merge", s); }}>Merge {plural(s.changes.length, "file")} into {ws.base}</button> <button className="btn btn--ghost btn--sm" onClick={() => setMerging(null)}>Not yet</button></>
-                                : <button className="btn btn--primary btn--sm" disabled={!ready} onClick={() => setMerging(s.name)}>Review &amp; merge</button>}
-                              <button className="btn btn--secondary btn--sm" onClick={() => act("session_update", s)}>Update from {ws.base}</button>
-                              {confirming === s.name
-                                ? <><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => discard(s)}>Delete copy and branch</button> <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(null)}>Keep</button></>
-                                : <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(s.name)}>Discard</button>}
-                            </div>}
-                            {s.status === "merged" && <a className="small" onClick={() => setSaving(s.name)}>Save as workflow</a>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table></div>
-              </section>
-              {merging && <div className="card card--pad" style={{ gap: 8 }}><b>Files {merging} changed</b><div className="trace">{(ws.sessions.find((x) => x.name === merging)?.changes ?? []).join("\n") || "(committed changes only)"}</div><span className="small">Merging commits everything in its own copy, replays it on {ws.base} and fast-forwards. Stop the session first if it is still working.</span></div>}
-              {confirming && <p role="alert" className="small" style={{ color: "var(--danger)" }}>Discarding {confirming} deletes its own copy and branch rinne/{confirming}, with any work not merged into {ws.base}. This can’t be undone.</p>}
-              <section className="card card--pad">
-                <div className="row" style={{ flexWrap: "wrap" }}><h2>Open a pull request instead</h2><span className="small">Pushes the session’s branch and opens a PR with the GitHub CLI. Nothing is pushed until you click.</span></div>
-                <div className="row" style={{ flexWrap: "wrap" }}>{ws.sessions.filter((s) => s.status === "active" && (s.ahead > 0 || s.changes.length > 0)).map((s) => (
-                  <button key={s.name} className="btn btn--secondary btn--sm" onClick={async () => { try { setNote(`Opening a pull request for ${s.name}…`); setNote(`Pull request: ${await invoke<string>("session_pr", { slug: ws.slug, name: s.name })}`); } catch (e) { setNote(""); onError(failed(`open a pull request for ${s.name}`, e)); } }}>Open pull request for {s.name}</button>
-                ))}{!ws.sessions.some((s) => s.status === "active" && (s.ahead > 0 || s.changes.length > 0)) && <span className="small">No session has changes yet.</span>}</div>
-              </section>
-              <p className="small">Merging commits the session’s work, replays it on {ws.base} and fast-forwards. It never forces; a conflict leaves everything as it was.</p>
-            </div></div>
-          )}
+          {view === "overview" && <ProjectOverview key={ws.slug} {...tab} onOpenFile={openFile} />}
+          {view === "plan" && <ProjectPlan key={ws.slug} {...tab} />}
+          {view === "files" && <ProjectFiles key={ws.slug} {...tab} show={file} />}
+          {view === "git" && <ProjectGit key={ws.slug} {...tab} onOpenFile={openFile} discard={discarding} onChanged={refresh} onSaveWorkflow={setSaving} onDiscarded={(s) => { setDiscarding(null); setPanes((p) => p.filter((x) => x !== s.terminal)); }} />}
+          {view === "settings" && <ProjectSettings key={ws.slug} {...tab} onChanged={refresh} onRemoved={() => { setSel(null); setView("sessions"); refresh(); }} />}
         </div>
       )}
 
       {saving && ws && <SaveWorkflow slug={ws.slug} session={saving} onClose={() => setSaving(null)} onError={onError} />}
-      {dialog && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} onClose={() => setDialog(false)} onStarted={(t) => { setDialog(false); refresh(); show(t); }} onError={onError} />}
+      {dialog && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); refresh(); show(t); }} onError={onError} />}
       {resuming && ws && <NewSession ws={ws} track="" resume={resuming} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); refresh(); show(t); }} onError={onError} />}
+      {tasks && ws && <Over title={`Tasks of ${label(ws.slug)}`} onClose={() => setTasks(false)}><div className="in-dbody stack"><p className="small">Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.</p><ProjectTasks slug={ws.slug} onError={onError} /></div></Over>}
+      {naming && ws && <AskLine title={`Rename ${label(ws.slug)}`} label="Name" value={label(ws.slug)} hint="Only what Rinne shows. The folder and its branches keep theirs. Empty = the folder’s name."
+        onSave={(v) => { setNaming(false); proj.label(ws.slug, v === ws.slug ? "" : v).then(refresh).catch((e) => onError(failed("rename the project", e))); }} onClose={() => setNaming(false)} />}
       {talk && <Conversation key={talk.path + talk.at} path={talk.path} at={talk.at} q={q} onClose={() => setTalk(null)} onError={onError} />}
       {ask && ws && <AskLine title={ask.kind === "title" ? `Rename ${ask.s.name}` : `Move ${ask.s.name} to a track`} label={ask.kind === "title" ? "Title" : "Track"} value={ask.kind === "title" ? title(ask.s) : ask.s.track}
         hint={ask.kind === "title" ? `Only what Rinne shows. Its branch stays rinne/${ask.s.name}. Empty = its own title again.` : "A part of the repo, like src/upload/. Empty = no track."}

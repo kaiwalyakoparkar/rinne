@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { count, failed } from "../../api";
-import { since } from "../../status";
+import { since, StatusChip } from "../../status";
 import type { SessInfo } from "../Sessions";
+import { ProjectChanges } from "./Changes";
 import { proj, RepoInfo, TabProps } from "./client";
 
 /** Session branches with the existing merge, update, discard and pull request actions; then the state of each repo, read-only. */
-export function ProjectGit({ ws, onError, onOpenFile }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
+export function ProjectGit({ ws, onError, onOpenFile, waiting, discard, onDiscarded, onChanged, onSaveWorkflow }: TabProps & { onOpenFile?: (at: string, rel: string) => void; /** Ask about discarding this one. */ discard?: string | null; onDiscarded?: (s: SessInfo) => void; onChanged?: () => void; onSaveWorkflow?: (session: string) => void }) {
   const [repos, setRepos] = useState<RepoInfo[] | null>(null);
-  const [sure, setSure] = useState<{ what: "merge" | "discard"; name: string } | null>(null);
+  const [sure, setSure] = useState<{ what: "merge" | "discard"; name: string } | null>(discard ? { what: "discard", name: discard } : null);
+  useEffect(() => { if (discard) setSure({ what: "discard", name: discard }); }, [discard]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const slug = ws.slug;
@@ -16,7 +18,7 @@ export function ProjectGit({ ws, onError, onOpenFile }: TabProps & { onOpenFile?
   useEffect(() => { setRepos(null); load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [slug]);
   async function act(what: string, cmd: string, s: SessInfo) {
     setSure(null); setBusy(true); setNote("");
-    try { const r = await invoke<string | null>(cmd, { slug, name: s.name }); setNote(cmd === "session_pr" ? `Pull request: ${r}` : r ?? ""); } catch (e) { onError(failed(what, e)); } finally { setBusy(false); load(); }
+    try { const r = await invoke<string | null>(cmd, { slug, name: s.name }); setNote(cmd === "session_pr" ? `Pull request: ${r}` : r ?? ""); if (cmd === "session_discard") onDiscarded?.(s); onChanged?.(); } catch (e) { onError(failed(what, e)); } finally { setBusy(false); load(); }
   }
   const rows = ws.sessions.filter((s) => s.status !== "discarded");
   return (
@@ -33,7 +35,8 @@ export function ProjectGit({ ws, onError, onOpenFile }: TabProps & { onOpenFile?
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
                 <span className="mono in-grow in-trunc" style={{ color: "var(--ink)" }}>rinne/{s.name}</span>
                 <span className="small">{count(s.ahead, "commit")} ahead · {count(s.changes.length, "file")}</span>
-                {s.status === "merged" ? <span className="chip chip--ok">In {ws.base}</span> : overlap.length ? <span className="chip chip--warn">Overlaps {overlap.join(", ")}</span> : ready ? <span className="chip chip--ok">Ready</span> : <span className="chip chip--neutral">No changes yet</span>}
+                {s.status === "merged" && onSaveWorkflow && <button className="btn btn--ghost btn--sm" onClick={() => onSaveWorkflow(s.name)}>Save as workflow</button>}
+                {s.status === "merged" ? <span className="chip chip--ok">In {ws.base}</span> : waiting?.(s) ? <StatusChip s="needs" /> : overlap.length ? <span className="chip chip--warn">Overlaps {overlap.join(", ")}</span> : ready ? <span className="chip chip--ok">Ready</span> : <span className="chip chip--neutral">No changes yet</span>}
               </div>
               {s.status === "active" && <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
                 {sure?.name === s.name && sure.what === "merge" ? <><button className="btn btn--primary btn--sm" disabled={busy} onClick={() => act(`merge ${s.name}`, "session_merge", s)}>Merge {count(s.changes.length, "file")} into {ws.base}</button><button className="btn btn--ghost btn--sm" onClick={() => setSure(null)}>Not yet</button></>
@@ -48,6 +51,7 @@ export function ProjectGit({ ws, onError, onOpenFile }: TabProps & { onOpenFile?
           );
         })}
       </section>
+      <ProjectChanges ws={ws} onError={onError} onOpenFile={onOpenFile} />
       {!repos ? <p className="small">Reading git…</p> : repos.map((r) => (
         <section key={r.root} className="card card--pad" style={{ padding: 16, gap: 12 }}>
           <div className="row" style={{ flexWrap: "wrap" }}><h2 className="in-trunc" title={r.path}>{r.name}</h2>{r.root !== "repo" && <span className="chip chip--neutral">Attached</span>}{r.branch != null && <span className="chip chip--mono chip--neutral">{r.branch}</span>}</div>

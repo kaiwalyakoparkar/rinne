@@ -85,17 +85,28 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
     term.current = t;
     liveTerms.add(t);
     fit.current = f;
-    // Paths printed here open in Rinne's file panel (pages/project/Files.tsx), which checks them.
+    // Paths printed here open in Rinne's file panel (pages/project/Files.tsx), which checks them. Only a file that is
+    // there is underlined: asked once per text, and again after a while, since sessions make and remove files.
+    const asked = new Map<string, { at: number; there: boolean | null; is: Promise<boolean> }>();
+    const isFile = (text: string) => {
+      const c = asked.get(text);
+      if (c && Date.now() - c.at < (c.there === false ? 10e3 : 60e3)) return c.is;
+      if (asked.size > 500) asked.clear();
+      const e = { at: Date.now(), there: null as boolean | null, is: Promise.resolve(false) };
+      e.is = invoke("project_locate", { term: id, text }).then((p) => !!p, () => false).then((b) => (e.there = b));
+      asked.set(text, e);
+      return e.is;
+    };
     // ponytail: one row at a time; a path that wraps over two rows is not a link.
     const links = t.registerLinkProvider({
       provideLinks(y, done) {
         const row = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
-        const out = [];
-        for (const m of row.matchAll(PATH)) {
+        const found = [...row.matchAll(PATH)].slice(0, 20);
+        if (!found.length) return done(undefined);
+        Promise.all(found.map((m) => isFile(m[1]))).then((there) => done(found.filter((_, i) => there[i]).map((m) => {
           const x = m.index + 1;
-          out.push({ text: m[0], range: { start: { x, y }, end: { x: x + m[0].length - 1, y } }, activate: () => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: id, text: m[1], line: m[2] ? Number(m[2]) : undefined } })) });
-        }
-        done(out);
+          return { text: m[0], range: { start: { x, y }, end: { x: x + m[0].length - 1, y } }, activate: () => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: id, text: m[1], line: m[2] ? Number(m[2]) : undefined } })) };
+        })));
       },
     });
     t.onData((data) => invoke("session_write", { id, data }).catch((e) => onError(String(e))));

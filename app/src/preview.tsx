@@ -110,6 +110,8 @@ Object.assign(handlers, {
     { role: "tool", text: "", tool: { id: "t", name: "Edit", input: { file_path: "src/upload/chunk.ts" }, result: "ok", failed: false } },
   ].map((e, i) => ({ ...e, time: "", at_ms: now - 3600e3 + i * 60e3, usage: null, model: "claude-opus-5-5" })),
 });
+const pMarks: Record<string, any> = { "old-site": { label: "", snooze_until: 0, done: true }, "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
+const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
   for (const k of ["schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
@@ -148,8 +150,8 @@ const pFiles: Record<string, string> = {
 };
 let pTask: any = { state: null, exit_code: null }, pOk = "", pStamp = 1;
 Object.assign(handlers, {
-  project_read: () => pInfo, project_marks: () => ({ lantern: pInfo.state }),
-  project_label: ({ label }: any) => { pInfo.state.label = label; return null; }, project_snooze: ({ until }: any) => { pInfo.state.snooze_until = until; return null; }, project_done: ({ done }: any) => { pInfo.state.done = done; return null; },
+  project_read: () => pInfo, project_marks: () => ({ lantern: pInfo.state, ...pMarks }), project_free_notes: ({ on }: any) => { (pInfo.state as any).free_notes = on; return null; },
+  project_label: ({ slug, label }: any) => { pState(slug).label = label; return null; }, project_snooze: ({ slug, until }: any) => { pState(slug).snooze_until = until; return null; }, project_done: ({ slug, done }: any) => { pState(slug).done = done; return null; },
   project_track: ({ from, to, folder }: any) => { pInfo.state.tracks = [...pInfo.state.tracks.filter((t) => t.name !== from), ...(to ? [{ name: to, folder }] : [])]; return null; },
   project_unattach: () => { pInfo.state.folders = []; return null; }, project_link: () => null,
   project_list_change: ({ file, op, line, value }: any) => { const all = file === "todos.md" ? [pInfo.notes.todos] : pInfo.notes.phases.map((p) => p.items); for (const l of all) { const i = l.findIndex((x) => x.line === line); if (op === "tick" && i >= 0) l[i] = { ...l[i], done: !l[i].done }; if (op === "edit" && i >= 0) l[i] = { ...l[i], text: value }; if (op === "remove" && i >= 0) l.splice(i, 1); } if (op === "add") (file === "todos.md" ? pInfo.notes.todos : pInfo.notes.phases.find((p) => p.line === line)!.items).push({ line: Math.random(), text: value, done: false }); return null; },
@@ -162,7 +164,7 @@ Object.assign(handlers, {
   project_note_save: ({ file, text }: any) => { pFiles[file] = text; pStamp++; if (!pInfo.notes.have.includes(file)) pInfo.notes.have.push(file); return null; },
   project_rename: ({ from, to }: any) => { pFiles[to] = pFiles[from]; delete pFiles[from]; return null; }, project_trash: ({ rel }: any) => { delete pFiles[rel]; return null; }, project_new_folder: () => null, project_finder: () => null, project_remove: () => null,
   project_diff: () => ({ against: "where it branched from main", patch: "@@ -1,4 +1,5 @@\n // Sends a file in chunks.\n-export const retries = 1;\n+export const retries = 3;\n+export const wait = 200;\n \n export async function send(name: string) {\n" }),
-  project_locate: ({ text }: any) => ({ slug: "lantern", at: "repo", rel: text }),
+  project_locate: ({ text }: any) => { if (!(text in pFiles)) throw `${text} is not a file of this project.`; return { slug: "lantern", at: "repo", rel: text }; },
   project_git: () => [{ root: "repo", name: "lantern", path: "/Users/you/code/lantern", branch: "main", changes: [[" M", "README.md"], ["??", "page.html"]], branches: [{ name: "main", current: true, at_ms: now - 36e5 }, { name: "rinne/upload-bug", current: false, at_ms: now - 72e5 }], commits: Array.from({ length: 8 }, (_, i) => ({ hash: `a1b2c${i}`, subject: `Commit number ${i}: change the uploader so it waits before it tries again`, author: "You", at_ms: now - i * 86400e3 })) }, { root: "folder:0", name: "harbor", path: "/Users/you/code/harbor", branch: "dev", changes: [[" M", "web/login.tsx"]], branches: [], commits: [] }],
   task_list: () => [{ label: "test", line: "npm 'run' 'test'", cwd: "/Users/you/code/lantern", env: {}, problem: "", terminal: "task-test-1", ...pTask }, { label: "deploy", line: "echo ${input:x}", cwd: "", env: {}, problem: "It uses ${input:x}, which only VS Code can fill in.", terminal: "task-deploy-1", state: null, exit_code: null }],
   task_run: ({ accepted }: any) => { const text = "npm 'run' 'test'\n\nin /Users/you/code/lantern"; if (pOk !== text && accepted !== text) return text; pOk = text; pTask = { state: "finished", exit_code: 1 }; return null; },
