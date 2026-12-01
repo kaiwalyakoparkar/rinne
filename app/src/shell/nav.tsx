@@ -10,6 +10,7 @@ export type Route =
   | { page: "workflow"; name: string; tab?: string }
   | { page: "newworkflow" }
   | { page: "connections" }
+  | { page: "schedules" }
   | { page: "onboarding" };
 
 /** Claude Code asks whether to trust a new copy's folder: a session or bot that needs you. `term` is its terminal. */

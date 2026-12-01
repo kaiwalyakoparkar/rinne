@@ -41,7 +41,7 @@ export function Palette({ cmds, onClose }: { cmds: Cmd[]; onClose: () => void })
 
 const KEYS: [string, string][] = [
   ["⌘K", "Open the command palette"],
-  ["⌘1 – ⌘6", "Home, Inbox, Bots, Sessions, Harness, Connections"],
+  ["⌘1 – ⌘7", "Home, Inbox, Bots, Sessions, Harness, Connections, Schedules"],
   ["⌘/", "Show these shortcuts"],
   ["⌘N", "New session"],
   ["⌘,", "Settings (Connections)"],
