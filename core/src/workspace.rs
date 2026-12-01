@@ -21,6 +21,27 @@ pub struct SessionRec {
     /// Optional area of the repo this session works in, e.g. src/upload/ ("" = no track).
     #[serde(default)]
     pub track: String,
+    // Below: newer than the first registries, so each is optional and left out while it has its default.
+    /// Shown instead of the task ("" = the task). The branch keeps the name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub star: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+    /// "" | "unread" | "needs": kept until the session is opened.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// When its mark was last cleared by opening it (ms).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub opened_ms: u64,
+    /// "" = Claude Code, "shell" = a plain terminal.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +74,38 @@ pub struct Workspace {
 
 /// Messages between the same two sessions before the thread goes to the user's Inbox (5 back-and-forths).
 const THREAD_LIMIT: usize = 10;
+
+/// One registry change at a time: every change reads the file, edits it and writes it back.
+static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The terminal engine takes names of 1-32 characters from a-z 0-9 - _ for `<project>--<session>`.
+pub const TERMINAL_LIMIT: usize = 32;
+
+/// Why `<slug>--<name>` can't be a terminal, in plain words.
+pub fn check_terminal(slug: &str, name: &str) -> Result<()> {
+    if !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_') {
+        bail!("The project name {slug} has characters the terminal engine does not take. Remove the project from Rinne and add it again; your repo is not touched.");
+    }
+    let room = TERMINAL_LIMIT.saturating_sub(slug.len() + 2);
+    if name.len() > room {
+        bail!("The name {name} is too long in {slug}: use at most {room} characters.");
+    }
+    Ok(())
+}
+
+/// A project's short name from its folder's: what the terminal engine takes, with room left for session names.
+fn slug_of(folder: &str) -> String {
+    let mut s = String::new();
+    for c in folder.to_lowercase().chars() {
+        let c = if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' };
+        if !(c == '-' && (s.is_empty() || s.ends_with('-'))) {
+            s.push(c);
+        }
+    }
+    s.truncate(16);
+    let s = s.trim_end_matches('-');
+    if s.is_empty() { "repo".into() } else { s.into() }
+}
 
 fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
@@ -120,7 +173,11 @@ impl Workspace {
         if git(&top, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
             bail!("{} has no commits yet. Make a first commit, then add it.", top.display());
         }
-        let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+        // By repo first: projects added by an older Rinne keep their name.
+        if let Some(ws) = Self::list(home).into_iter().find(|w| w.repo == top) {
+            return Ok(ws);
+        }
+        let name = slug_of(&top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         for i in 1.. {
             let slug = if i == 1 { name.clone() } else { format!("{name}-{i}") };
             let dir = home.join("workspaces").join(&slug);
@@ -173,6 +230,18 @@ impl Workspace {
         Ok(())
     }
 
+    /// Change one session's record.
+    pub fn edit(&self, name: &str, f: impl FnOnce(&mut SessionRec)) -> Result<()> {
+        let _one = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
+        let mut reg = self.registry()?;
+        f(reg.sessions.iter_mut().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("No session named {name}."))?);
+        self.write_registry(&reg)
+    }
+
+    pub fn record(&self, name: &str) -> Result<SessionRec> {
+        self.registry()?.sessions.into_iter().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("No session named {name}."))
+    }
+
     pub fn session(&self, name: &str) -> Session {
         let dir = self.dir.join("sessions").join(name);
         Session { name: name.into(), copy: dir.join("copy"), dir }
@@ -183,32 +252,60 @@ impl Workspace {
     }
 
     pub fn new_session(&self, name: &str, task: &str) -> Result<Session> {
+        self.session_from(name, task, &self.base)
+    }
+
+    fn session_from(&self, name: &str, task: &str, start: &str) -> Result<Session> {
         valid_name(name)?;
+        let _one = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
         let mut reg = self.registry()?;
         if reg.sessions.iter().any(|s| s.name == name) {
             bail!("A session named {name} already exists in this workspace.");
         }
         let s = self.session(name);
         fs::create_dir_all(&s.dir)?;
-        git(&self.repo, &["worktree", "add", "-q", "-b", &format!("rinne/{name}"), &s.copy.to_string_lossy(), &self.base])?;
-        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into(), track: String::new() });
+        git(&self.repo, &["worktree", "add", "-q", "-b", &format!("rinne/{name}"), &s.copy.to_string_lossy(), start])?;
+        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into(), track: String::new(), title: String::new(), star: false, archived: false, mark: String::new(), opened_ms: 0, kind: String::new() });
         self.write_registry(&reg)?;
         Ok(s)
     }
 
+    /// A new session that starts where `from` is now: its commits, and its uncommitted work still uncommitted.
+    pub fn fork_session(&self, from: &str, name: &str) -> Result<Session> {
+        let rec = self.record(from)?;
+        let src = self.session(from);
+        if !src.copy.exists() {
+            bail!("{from} has no own copy any more.");
+        }
+        // Snapshot the work through an index of our own, so the source's files, index and branch stay as they are.
+        let index = src.dir.join(format!("fork-{}.index", now_ms()));
+        let snapshot = (|| -> Result<String> {
+            let with = |args: &[&str]| -> Result<String> {
+                let o = std::process::Command::new("git").arg("-C").arg(&src.copy).env("GIT_INDEX_FILE", &index)
+                    .args(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Rinne", "-c", "user.email=rinne@localhost"]).args(args).output()?;
+                if !o.status.success() {
+                    bail!("git {}: {}", args[0], String::from_utf8_lossy(&o.stderr).trim());
+                }
+                Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            };
+            with(&["read-tree", "HEAD"])?;
+            with(&["add", "-A"])?;
+            let tree = with(&["write-tree"])?;
+            with(&["commit-tree", &tree, "-p", "HEAD", "-m", &format!("Work from session {from}")])
+        })();
+        let _ = fs::remove_file(&index);
+        let s = self.session_from(name, &rec.task, &snapshot?)?;
+        gitc(&s.copy, &["reset", "-q", "HEAD^"])?;
+        self.edit(name, |r| (r.track, r.title) = (rec.track, rec.title))?;
+        Ok(s)
+    }
+
     pub fn set_track(&self, name: &str, track: &str) -> Result<()> {
-        let mut reg = self.registry()?;
-        let s = reg.sessions.iter_mut().find(|s| s.name == name).ok_or_else(|| anyhow::anyhow!("no session {name}"))?;
-        s.track = track.trim().into();
-        self.write_registry(&reg)
+        self.edit(name, |s| s.track = track.trim().into())
     }
 
     fn set_status(&self, name: &str, status: &str) -> Result<()> {
-        let mut reg = self.registry()?;
-        if let Some(s) = reg.sessions.iter_mut().find(|s| s.name == name) {
-            s.status = status.into();
-        }
-        self.write_registry(&reg)
+        self.edit(name, |s| s.status = status.into())
     }
 
     /// Files this session changed: uncommitted plus committed since it branched. Derived, never asked of the agent.
@@ -310,7 +407,7 @@ impl Workspace {
     /// SessionStart brief (A7): who else is here, what they work on, what they changed.
     pub fn brief(&self, name: &str) -> Result<String> {
         let all = self.active()?;
-        let others: Vec<SessionRec> = all.iter().filter(|s| s.name != name).cloned().collect();
+        let others: Vec<SessionRec> = all.iter().filter(|s| s.name != name && s.kind != "shell").cloned().collect();
         let track = all.iter().find(|s| s.name == name).map(|s| s.track.clone()).unwrap_or_default();
         let mut s = format!(
             "Rinne: you are session '{name}' in {}, working in your own copy on branch rinne/{name}. Writes inside your copy \
@@ -335,7 +432,7 @@ impl Workspace {
 
     /// Returns false once the pair's thread reached the limit (the user is asked instead; don't wake anyone).
     pub fn message(&self, from: &str, to: &str, text: &str) -> Result<bool> {
-        if !self.active()?.iter().any(|s| s.name == to) || (from != "you" && valid_name(from).is_err()) {
+        if !self.active()?.iter().any(|s| s.name == to && s.kind != "shell") || (from != "you" && valid_name(from).is_err()) {
             bail!("No active session named {to}.");
         }
         let mut pair = [from, to];

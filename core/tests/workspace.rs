@@ -183,3 +183,65 @@ fn unread_messages_ask_for_a_wake_until_read_or_the_thread_is_too_long() {
     ws.message("two", "one", "one more").unwrap();
     assert_eq!(ws.wake_needed("one"), None);
 }
+
+#[test]
+fn old_registries_load_unchanged_and_new_fields_stay_out_until_used() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let dir = home.join("workspaces/Old.Repo");
+    fs::create_dir_all(&dir).unwrap();
+    let r = repo(t.path()).canonicalize().unwrap();
+    let old = format!(r#"{{"repo":"{}","base":"main","sessions":[{{"name":"one","task":"Fix it","created_ms":5,"status":"active"}}]}}"#, r.display());
+    fs::write(dir.join("registry.json"), &old).unwrap();
+    let ws = Workspace::open_or_create(&home, &r).unwrap();
+    assert_eq!(ws.slug, "Old.Repo", "a project added by an older Rinne keeps its name");
+    let s = ws.record("one").unwrap();
+    assert!((s.star, s.archived, s.opened_ms) == (false, false, 0) && s.mark.is_empty() && s.title.is_empty() && s.kind.is_empty() && s.track.is_empty());
+    ws.edit("one", |s| s.star = true).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("registry.json")).unwrap()).unwrap();
+    assert_eq!(v["sessions"][0], serde_json::json!({"name": "one", "task": "Fix it", "created_ms": 5, "status": "active", "track": "", "star": true}));
+    assert!(ws.edit("nobody", |_| ()).is_err());
+}
+
+#[test]
+fn project_names_fit_the_terminal_engine() {
+    use rinne_core::workspace::check_terminal;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    for (folder, slug) in [("My Repo.js", "my-repo-js"), ("--x.Y", "x-y"), ("a-very-long-repository-name", "a-very-long-repo")] {
+        let top = t.path().join("in").join(slug);
+        fs::create_dir_all(&top).unwrap();
+        let r = top.join(folder);
+        fs::rename(repo(&top), &r).unwrap();
+        assert_eq!(Workspace::open_or_create(&home, &r).unwrap().slug, slug, "{folder}");
+    }
+    assert!(check_terminal("lantern", "upload-bug").is_ok());
+    assert!(check_terminal("lantern", &"a".repeat(23)).is_ok());
+    assert!(check_terminal("lantern", &"a".repeat(24)).unwrap_err().to_string().contains("at most 23"));
+    assert!(check_terminal("My.Repo", "a").is_err());
+}
+
+#[test]
+fn fork_starts_where_the_source_is_and_leaves_the_source_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    let a = ws.new_session("one", "The task").unwrap();
+    ws.set_track("one", "src/").unwrap();
+    fs::write(a.copy.join("a.txt"), "committed\n").unwrap();
+    git(&a.copy, &["commit", "-qam", "mine"]);
+    fs::write(a.copy.join("a.txt"), "not committed\n").unwrap();
+    fs::write(a.copy.join("new.txt"), "untracked\n").unwrap();
+    fs::remove_file(a.copy.join("b.txt")).unwrap();
+    let before = (git(&a.copy, &["status", "--porcelain"]), git(&a.copy, &["rev-parse", "HEAD"]));
+    let b = ws.fork_session("one", "one-fork").unwrap();
+    assert_eq!(fs::read_to_string(b.copy.join("a.txt")).unwrap(), "not committed\n");
+    assert!(b.copy.join("new.txt").exists() && !b.copy.join("b.txt").exists());
+    assert_eq!((git(&b.copy, &["status", "--porcelain"]), git(&b.copy, &["rev-parse", "HEAD"])), before, "same commits, same uncommitted work");
+    assert_eq!((git(&a.copy, &["status", "--porcelain"]), git(&a.copy, &["rev-parse", "HEAD"])), before, "the source did not change");
+    assert_eq!(git(&b.copy, &["branch", "--show-current"]).trim(), "rinne/one-fork");
+    let r = ws.record("one-fork").unwrap();
+    assert_eq!((r.task.as_str(), r.track.as_str()), ("The task", "src/"));
+    assert!(ws.fork_session("gone", "x").is_err());
+    assert!(fs::read_dir(&a.dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".index")));
+}
