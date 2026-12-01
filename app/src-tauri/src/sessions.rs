@@ -234,7 +234,7 @@ pub fn workspace_init(path: String) -> Result<String, String> {
 }
 
 /// `--model` / `--effort` for Claude Code; "" leaves Claude Code's own default. These reach a shell line, so check them.
-fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
+pub fn model_args(model: &str, effort: &str) -> Result<Vec<String>, String> {
     let mut a = vec![];
     if !model.is_empty() {
         if model.len() > 64 || !model.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
@@ -467,7 +467,7 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
 
 /// Waiting at its prompt: hc says "done" after a turn, and "idle" once the user has seen it or after an
 /// interrupted turn. "idle" with turn 0 can be the folder-trust question, so it needs a finished turn.
-fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
+pub fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
     let s = status["state"].as_str().or(status.as_str());
     state == "live" && (s == Some("done") || (s == Some("idle") && turn.as_u64().unwrap_or(0) > 0))
 }

@@ -8,6 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
 mod bots;
+mod botscreen;
+mod channels;
 mod gate;
 mod loops;
 mod native;
@@ -301,6 +303,7 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            bots::run_queues(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -353,6 +356,41 @@ pub fn run() {
             bots::bot_resume,
             bots::bot_thread,
             bots::bot_say,
+            bots::bot_roster_set,
+            bots::bot_folders,
+            bots::bot_folder,
+            bots::bot_duplicate,
+            bots::bot_new_chat,
+            bots::bot_chat_open,
+            bots::bot_use_backup,
+            bots::bot_chat,
+            bots::bot_chats,
+            bots::bot_chat_name,
+            bots::bot_mark,
+            bots::bot_post,
+            bots::bot_queue_set,
+            bots::bot_queue_now,
+            bots::bot_answer,
+            bots::bot_answer_skip,
+            bots::bot_plan,
+            bots::bot_allow_folder,
+            bots::bot_side_question,
+            bots::bot_memories,
+            bots::bot_memory_set,
+            bots::bot_skills,
+            bots::bot_files,
+            bots::bot_attach,
+            bots::bot_attachment_remove,
+            bots::bot_reveal,
+            bots::bot_history_delete,
+            bots::bot_open_link,
+            channels::channel_list,
+            channels::channel_save,
+            channels::channel_open,
+            channels::channel_memory_set,
+            channels::channel_delete,
+            channels::channel_stop,
+            channels::channel_post,
             setup::env_check,
             setup::settings_get,
             setup::settings_set,

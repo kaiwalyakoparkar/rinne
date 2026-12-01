@@ -187,6 +187,16 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
     c
 }
 
+/// Which transcript is the running chat: the newest one written since the bot was started (covers /clear in its
+/// terminal), else the one it was started with, else (nothing written yet) none. Before chat.json: the newest.
+pub fn current_of(files: &[(String, u64)], current: &str, since: u64) -> Option<usize> {
+    let newest = files.iter().enumerate().max_by_key(|(_, f)| f.1);
+    if current.is_empty() {
+        return newest.map(|(i, _)| i);
+    }
+    newest.filter(|(_, f)| f.1 >= since).map(|(i, _)| i).or_else(|| files.iter().position(|f| f.0 == current))
+}
+
 /// The bot's answer to the user line that contains `marker`: every text after it, up to the next user line.
 pub fn reply_after(c: &Chat, marker: &str) -> Option<String> {
     let i = c.items.iter().rposition(|x| x.kind == "user" && x.text.contains(marker))?;
@@ -286,6 +296,18 @@ pub fn plan_rows(screen: &str) -> Option<(Vec<Row>, Option<usize>, Option<usize>
     Some((r, yes, no))
 }
 
+/// Claude Code asks before it works with an allowed folder it has not seen: (the folder, is the cursor on "Yes, add it").
+pub fn folder_ask(screen: &str) -> Option<(String, bool)> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let i = lines.iter().rposition(|l| l.contains("Adding a new directory"))?;
+    let folder = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty()).filter(|l| l.starts_with('/'))?;
+    if !lines[i..].iter().any(|l| l.contains("Yes, add it")) {
+        return None;
+    }
+    let cursor = lines[i..].iter().find(|l| l.contains('❯') && (l.contains("No, exit") || l.contains("Yes, add it")))?;
+    Some((folder.to_owned(), cursor.contains("Yes, add it")))
+}
+
 /// Arrow keys from the cursor to row `to`.
 pub fn moves(rows: &[Row], to: usize) -> Vec<&'static str> {
     let from = rows.iter().position(|r| r.cursor).unwrap_or(to);
@@ -344,6 +366,16 @@ mod tests {
     }
 
     #[test]
+    fn the_running_chat_is_found() {
+        let f = [("a".to_string(), 10), ("b".to_string(), 20)];
+        assert_eq!(current_of(&f, "", 0), Some(1));
+        assert_eq!(current_of(&f, "a", 30), Some(0), "resumed, nothing written yet");
+        assert_eq!(current_of(&f, "new", 30), None, "a new chat before its first message is empty");
+        assert_eq!(current_of(&f, "a", 15), Some(1), "cleared in the terminal: the newer file");
+        assert_eq!(current_of(&[], "", 0), None);
+    }
+
+    #[test]
     fn times_and_windows() {
         assert_eq!(iso_ms("1970-01-01T00:00:00.000Z"), Some(0));
         assert_eq!(iso_ms("2026-12-01T17:34:35.014Z"), Some(1796146475014));
@@ -382,6 +414,14 @@ mod tests {
         assert_eq!(r.iter().map(|x| (x.label.as_str(), x.checked)).collect::<Vec<_>>(), [("Upload", Some(true)), ("Docs", Some(false)), ("Type something", Some(false)), ("Submit", None), ("Chat about this", None)]);
         assert_eq!(moves(&r, 3).len(), 3);
         assert!(question_rows(MULTI, &Q { multi: false, ..m }).is_none());
+    }
+
+    #[test]
+    fn the_folder_question_is_known_by_its_own_words() {
+        let s = " Adding a new directory:\n\n /Users/me/data x\n\n Security guide\n\n ❯ No, exit\n   Yes, add it\n\n Enter to confirm · Esc to cancel\n";
+        assert_eq!(folder_ask(s), Some(("/Users/me/data x".into(), false)));
+        assert_eq!(folder_ask(&s.replace("❯ No", "  No").replace("  Yes", "❯ Yes")), Some(("/Users/me/data x".into(), true)));
+        assert_eq!(folder_ask(" ❯ No, exit\n   Yes, I trust this folder\n"), None);
     }
 
     #[test]
