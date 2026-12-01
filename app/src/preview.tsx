@@ -4,6 +4,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { botHandlers } from "./pages/bots/preview";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -48,12 +49,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
-  bot_list: () => [{ slug: "triage-bot", name: "Triage bot", role: "Sorts new issues", colour: "gold", repo: "/Users/you/code/lantern", model: "sonnet", tools: ["shell"], job: "When I ask, read new issues and suggest labels and a priority.", effort: "medium", pinned: true, memory: "Labels: bug, docs", workspace: "lantern", terminal: "lantern--bot-triage-bot", state: null, activity: null }],
-  bot_thread: () => [
-    { kind: "user", text: "Any new issues today?", at: new Date(now - 300e3).toISOString() },
-    { kind: "progress", text: "Read issues #450–#452", at: new Date(now - 280e3).toISOString() },
-    { kind: "bot", text: "Three new issues.\n#450 docs typo → docs, P3\n#451 crash when the cache folder is missing → bug, P1\n#452 search fails over 2 GB → bug, P2", at: new Date(now - 240e3).toISOString() },
-  ],
+  ...botHandlers,
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }],
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),

@@ -8,7 +8,7 @@ import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { Ask, NavContext, Route } from "./shell/nav";
 import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
 import Sessions from "./pages/Sessions";
-import { Bots, NewBot, listBots, BotInfo, botStatus } from "./pages/Bots";
+import { Bots, NewBot, listBots, BotInfo, botStatus, mayNotify } from "./pages/Bots";
 import { listWorkspaces, WsInfo } from "./pages/Sessions";
 import { Cmd, Palette, Shortcuts } from "./shell/Palette";
 import { useRunning, useFinished } from "./pages/loopStore";
@@ -84,8 +84,8 @@ export default function App() {
   const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
 
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
-  const notify = (term: string, body: string) => { if (isTauri() && !document.hasFocus()) invoke("app_notify", { title: nameOf(term), body }).catch(() => {}); };
-  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...asks.map((a) => `Asks to trust its folder|${a.term}`)];
+  const notify = (term: string, body: string) => { if (isTauri() && !document.hasFocus() && mayNotify(bots.find((b) => b.terminal === term), body !== "Finished")) invoke("app_notify", { title: nameOf(term), body }).catch(() => {}); };
+  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...bots.filter((b) => b.terminal && b.state === "live" && (b.asking || b.folder_ask) && !waiting.includes(b.terminal)).map((b) => `Asks you something|${b.terminal}`), ...asks.map((a) => `Asks to trust its folder|${a.term}`)];
   const seenNeeds = useRef<string[] | null>(null);
   useEffect(() => {
     if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
@@ -189,8 +189,8 @@ export default function App() {
         <Rail
           active={route.page}
           activeItem={route.page === "workflow" ? route.name : route.page === "bots" ? route.bot : undefined}
-          inboxCount={needs.length}
-          bots={bots.map((b) => { const st = justTrusted(b.terminal) && b.activity === "trust" ? "working" : botStatus(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "working" ? "running" : st === "needs" ? "waiting" : "idle", note: st === "working" || st === "finished" ? STATUS[st].label : undefined, count: st === "needs" ? Math.max(1, pending.filter((p) => p.session === b.terminal).length) : undefined }; })}
+          inboxCount={waiting.length + asks.length}
+          bots={bots.filter((b) => !b.hidden).map((b) => { const st = justTrusted(b.terminal) && b.activity === "trust" ? "working" : botStatus(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "working" ? "running" : st === "needs" ? "waiting" : "idle", note: st === "working" || st === "finished" ? STATUS[st].label : undefined, count: st === "needs" ? Math.max(1, pending.filter((p) => p.session === b.terminal).length) : undefined }; })}
           workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? STATUS.working.label : undefined }))}
           theme={theme}
           onTheme={() => setTheme(theme === "light" ? "dark" : "light")}
