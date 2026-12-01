@@ -23,6 +23,12 @@ pub struct Pending {
     since_ms: u128,
 }
 
+impl Pending {
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+}
+
 #[derive(Default)]
 pub struct Gate {
     pending: Mutex<HashMap<u64, (Pending, Option<oneshot::Sender<Reply>>)>>,
@@ -65,6 +71,7 @@ pub fn serve(app: AppHandle, gate: Arc<Gate>, sock: &Path) -> std::io::Result<()
                 }
                 let Ok(req) = serde_json::from_str::<Request>(&line) else { return };
                 let reply = if gate.take_edit(&req) {
+                    crate::activity::approval(&req.session, &req.tool_name, &req.tool_input, "allowed", "Matches the edit you made.");
                     Reply { decision: "allow".into(), reason: "Matches the edit you made in Rinne.".into() }
                 } else {
                     let id = gate.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -131,5 +138,8 @@ pub fn gate_decide(id: u64, action: String, input: Option<Value>, reason: Option
         }
         _ => return Err(format!("Unknown action {action}")),
     };
-    tx.send(reply).map_err(|_| "The session stopped waiting.".to_string())
+    let note = if action == "deny" { reply.reason.clone() } else { String::new() };
+    tx.send(reply).map_err(|_| "The session stopped waiting.".to_string())?;
+    crate::activity::approval(&p.session, &p.tool_name, &p.tool_input, match action.as_str() { "allow" => "allowed", "deny" => "denied", _ => "edited" }, &note);
+    Ok(())
 }

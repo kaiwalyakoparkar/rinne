@@ -164,7 +164,10 @@ table.t .num { text-align: right; }
 .sx-row[aria-current] { background: var(--surface-3); }
 .sx-row:not([aria-current]):hover { background: var(--ink-a04); }
 .sx-rowbtn { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; }
-.sx-title { font-size: 14px; font-weight: 500; padding-right: 28px; max-width: 100%; }
+.sx-title { font-size: 14px; font-weight: 500; max-width: 100%; }
+/* The buttons (2 or 3) sit over the end of the title line: while they show, the title ends before them. */
+.sx-row:hover .sx-title, .sx-row:focus-within .sx-title { max-width: calc(100% - 54px); }
+.sx-row:has(.sx-acts > :nth-child(3)):hover .sx-title, .sx-row:has(.sx-acts > :nth-child(3)):focus-within .sx-title { max-width: calc(100% - 80px); }
 .sx-meta2 { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; overflow: hidden; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .sx-tag { flex: 0 1 auto; min-width: 0; max-width: 120px; padding: 0 6px; border-radius: 4px; background: var(--surface-4); color: var(--ink-2); font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 18px; }
 .sx-name { flex: none; max-width: 160px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); font: 600 10px/18px 'JetBrains Mono', monospace; letter-spacing: .04em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -389,3 +392,34 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .in-turn { padding: 10px 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; scroll-margin: 60px; }
 .in-turn--user { background: var(--surface-3); }
 .in-turn--at { box-shadow: 0 0 0 2px var(--accent); }
+/* Settings, flows, activity (Settings.tsx, Flows.tsx, Activity.tsx). */
+.seg > button[aria-checked=true] { background: var(--surface); box-shadow: var(--elev); color: var(--ink); }
+.card--list > .st-line { flex-wrap: wrap; gap: 8px 16px; }
+.st-what { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-set { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.st-set select.input { min-height: 36px; }
+.st-switch { flex: none; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--line-strong); position: relative; cursor: pointer; }
+.st-switch > span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: var(--elev); }
+.st-switch[aria-checked=true] { background: var(--btn-bg); }
+.st-switch[aria-checked=true] > span { left: 16px; }
+.st-dot { width: 28px; height: 28px; padding: 4px; border: 2px solid transparent; border-radius: 50%; background: transparent; cursor: pointer; }
+.st-dot > span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--accent); }
+.st-dot[data-accent="gold"] { --accent: #D9A93F; }
+.st-dot[aria-checked=true] { border-color: var(--ink-2); }
+.st-key { min-width: 84px; font-variant-numeric: tabular-nums; }
+.ac-row > .ac-time { flex: none; width: 72px; }
+.ac-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fl-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.fl-open > .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+@media (max-width: 1180px) { .fl-cols { grid-template-columns: minmax(0, 1fr); } }
+.fl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.fl-steps .sc-two > * { flex: 1 1 130px; }
+.fl-diagram { list-style: none; margin: 0; padding: 0; }
+.fl-diagram > li + li::before { content: ""; display: block; width: 2px; height: 16px; margin: 0 auto; background: var(--line-strong); }
+.fl-node { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); text-align: center; overflow-wrap: anywhere; font-size: 13px; }
+.fl-node--start { border-style: dashed; border-radius: 999px; color: var(--ink-3); }
+.card--list > .fl-runhead { width: 100%; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; flex-wrap: wrap; }
+/* The icon rail is one button wide: its foot (settings, theme) stacks. */
+@media (max-width: 1100px) { .app .rail-foot { flex-direction: column; } }
+.app[data-page="sessions"] .rail-foot { flex-direction: column; }

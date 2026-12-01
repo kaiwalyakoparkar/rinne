@@ -233,3 +233,10 @@
   --win-min: #FEBC2E;
   --win-max: #28C840;
 }
+
+/* Accent (Settings). Dark text on every one of these. Gold is the default above. */
+[data-accent="blue"], [data-accent="blue"] [data-theme] { --accent: #7FA6EC; --btn-bg: #7FA6EC; }
+[data-accent="green"], [data-accent="green"] [data-theme] { --accent: #62B987; --btn-bg: #62B987; }
+[data-accent="violet"], [data-accent="violet"] [data-theme] { --accent: #A993EA; --btn-bg: #A993EA; }
+[data-accent="red"], [data-accent="red"] [data-theme] { --accent: #E5897A; --btn-bg: #E5897A; }
+[data-accent="teal"], [data-accent="teal"] [data-theme] { --accent: #55B7AB; --btn-bg: #55B7AB; }

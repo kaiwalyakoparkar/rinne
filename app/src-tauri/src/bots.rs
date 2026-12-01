@@ -507,8 +507,15 @@ pub(crate) fn word(status: &Value) -> &str {
 /// Which schedule sent a bot its last message ("" = you or a channel), and at which turn that was.
 static LAST: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static SENT: Mutex<Option<HashMap<String, (u64, std::time::Instant)>>> = Mutex::new(None);
-/// Held while a message that waited, or a schedule's, goes out: never two at once.
-static SEND: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// One per bot. Held while a message that waited, or a schedule's, goes out, and by a flow until it read the answer:
+/// nothing that Rinne sends by itself comes in between.
+static TURNS: Mutex<Option<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = Mutex::new(None);
+/// Waiting messages a flow of this run of Rinne looks after.
+static TICKETS: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+fn turn_of(slug: &str) -> Arc<tokio::sync::Mutex<()>> {
+    Arc::clone(TURNS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().entry(slug.into()).or_default())
+}
 
 fn set_last(slug: &str, schedule: &str) {
     LAST.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().insert(slug.into(), schedule.into());
@@ -763,11 +770,13 @@ pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Re
     if chat_of(&slug).is_some_and(|c| c.asking.is_some()) {
         return Err("Answer or skip its question first; your message was not sent.".into());
     }
-    if word(&status) == "working" && b.when_busy == "interrupt" {
+    // A flow waits for this bot's answer: your message waits too, so the flow reads its own answer.
+    let held = turn_of(&slug).try_lock_owned().is_err();
+    if word(&status) == "working" && b.when_busy == "interrupt" && !held {
         interrupt_and_send(&st, &slug, &text).await?;
         return Ok("sent".into());
     }
-    if word(&status) == "working" || !ChatStore::load(&home(), &slug).queue.is_empty() {
+    if held || word(&status) == "working" || !ChatStore::load(&home(), &slug).queue.is_empty() {
         ChatStore::update(&home(), &slug, |c| c.queue.push(Queued { id: bots::uuid(), text, ..Queued::default() })).map_err(e)?;
         return Ok("queued".into());
     }
@@ -804,6 +813,131 @@ async fn send_item(app: &tauri::AppHandle, slug: &str, q: &Queued) -> Result<(),
     Ok(())
 }
 
+/// A flow's prompt that went in. While it is held, no schedule, flow or waiting message reaches the same bot.
+pub(crate) struct Sent {
+    pub terminal: Option<String>,
+    pub copy: Option<String>,
+    /// The chat it went into, and how long its transcript was right before.
+    pub mark: (Option<PathBuf>, u64),
+    _turn: tokio::sync::OwnedMutexGuard<()>,
+}
+
+/// The transcript of the chat the bot runs now (it may not be written yet).
+fn chat_path(slug: &str) -> Option<PathBuf> {
+    let (_, copy) = term_of(slug).ok()?;
+    let store = ChatStore::load(&home(), slug);
+    current_chat(&copy, &store).map(|t| t.3).or_else(|| bots::valid_uuid(&store.current).then(|| user_home().ok().map(|h| project_dir(&h, &copy).join(format!("{}.jsonl", store.current))))?)
+}
+
+/// Returns once the bot runs another chat than `path` (you pressed New chat, or opened an older one).
+pub(crate) async fn left_chat(slug: &str, path: &Path) {
+    let mut other = 0;
+    while other < 2 {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        other = if chat_path(slug).is_some_and(|p| p != path) { other + 1 } else { 0 };
+    }
+}
+
+/// A flow's place among the bot's waiting messages; gone when the flow stops waiting, however that ends.
+struct Ticket {
+    slug: String,
+    id: String,
+}
+
+impl Ticket {
+    fn new(slug: &str, q: Queued) -> Result<Ticket, String> {
+        let t = Ticket { slug: slug.into(), id: q.id.clone() };
+        TICKETS.lock().unwrap_or_else(|p| p.into_inner()).push(q.id.clone());
+        ChatStore::update(&home(), slug, |c| c.queue.push(q)).map_err(e)?;
+        Ok(t)
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let _ = ChatStore::update(&home(), &self.slug, |c| c.queue.retain(|q| q.id != self.id));
+        TICKETS.lock().unwrap_or_else(|p| p.into_inner()).retain(|t| *t != self.id);
+    }
+}
+
+fn of_flow(q: &Queued) -> bool {
+    q.schedule.starts_with("flow ")
+}
+
+/// A flow's prompt: waits with the bot's other messages until it is its turn, then goes in. Hold the result until the
+/// answer is read. Dropping this future (the flow was stopped) takes the prompt back out.
+pub(crate) async fn deliver(app: &tauri::AppHandle, slug: &str, owner: &str, prompt: &str, separate: bool) -> Result<Sent, String> {
+    use tauri::Manager;
+    bots::read(&home(), slug).map_err(|_| format!("The bot {slug} no longer exists. Pick another one."))?;
+    let id = bots::uuid();
+    let ticket = Ticket::new(slug, Queued { id: id.clone(), text: prompt.into(), schedule: owner.into(), trigger: "flow".into(), separate })?;
+    let until = std::time::Instant::now() + Duration::from_secs(6 * 3600);
+    let (mut started, mut was_live, mut misses) = (None::<std::time::Instant>, false, 0);
+    loop {
+        let st = app.state::<AppState>();
+        let pos = ChatStore::load(&home(), slug).queue.iter().position(|q| q.id == id).ok_or("You removed the prompt from the bot's waiting messages.")?;
+        let live = match term_status(&st, slug).await {
+            Ok(s) => { misses = 0; s.0 == "live" }
+            Err(x) if misses >= 30 => return Err(x),
+            Err(_) => { misses += 1; tokio::time::sleep(Duration::from_secs(2)).await; continue }
+        };
+        match wait_step(live, was_live, started.map(|t| t.elapsed()), separate && pos == 0) {
+            Wait::Gone => return Err("The bot stopped before the prompt could be sent. Open it to see why.".into()),
+            Wait::Start => {
+                start(&st, slug, How::Continue).await?;
+                started = Some(std::time::Instant::now());
+            }
+            Wait::Look if pos == 0 => {
+                if let Ok(turn) = turn_of(slug).try_lock_owned() {
+                    if !live || ready(&st, slug).await.unwrap_or(false) {
+                        // Its place is given up only when it is in; a screen that asks something first keeps it waiting.
+                        let mark = if separate {
+                            start(&st, slug, How::NewWith(prompt.into())).await?;
+                            Some((chat_path(slug), 0))
+                        } else {
+                            let p = chat_path(slug);
+                            let len = p.as_ref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+                            send_checked(&st, slug, prompt).await.is_ok().then_some((p, len))
+                        };
+                        if let Some(mark) = mark {
+                            set_last(slug, owner);
+                            drop(ticket);
+                            let here = term_of(slug).ok();
+                            return Ok(Sent { terminal: here.as_ref().map(|h| h.0.clone()), copy: here.map(|h| h.1.to_string_lossy().into_owned()), mark, _turn: turn });
+                        }
+                    }
+                }
+            }
+            Wait::Look => {}
+        }
+        was_live |= live;
+        if std::time::Instant::now() > until {
+            return Err("The bot was not free for 6 hours, so the prompt was not sent.".into());
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Wait {
+    Look,
+    Start,
+    Gone,
+}
+
+/// What a waiting flow does about a bot that is or is not running. It starts it once; a bot you stopped stays stopped.
+/// `own`: the prompt starts its own chat now, so nothing else needs to run first.
+fn wait_step(live: bool, was_live: bool, started: Option<Duration>, own: bool) -> Wait {
+    match (live, started) {
+        (true, _) => Wait::Look,
+        _ if was_live => Wait::Gone,
+        (false, Some(t)) if t > Duration::from_secs(20) => Wait::Gone,
+        (false, Some(_)) => Wait::Look,
+        (false, None) if own => Wait::Look,
+        (false, None) => Wait::Start,
+    }
+}
+
 pub(crate) enum Delivered {
     Sent,
     /// Kept in the bot's waiting messages (chat.json), also when Rinne quits; why it waits.
@@ -811,12 +945,12 @@ pub(crate) enum Delivered {
 }
 
 /// A schedule's prompt for a bot: sent now when the bot is free, else it waits with the bot's other messages.
-pub(crate) async fn deliver(app: &tauri::AppHandle, slug: &str, q: Queued) -> Result<Delivered, String> {
+pub(crate) async fn send_or_queue(app: &tauri::AppHandle, slug: &str, q: Queued) -> Result<Delivered, String> {
     use tauri::Manager;
     let st = app.state::<AppState>();
-    let _one = SEND.lock().await;
+    let turn = turn_of(slug).try_lock_owned(); // held: a flow waits for this bot's answer
     let live = term_status(&st, slug).await?.0 == "live";
-    let waiting = !ChatStore::load(&home(), slug).queue.is_empty();
+    let waiting = turn.is_err() || !ChatStore::load(&home(), slug).queue.is_empty();
     let id = q.schedule.clone();
     if q.separate && !waiting && (!live || ready(&st, slug).await?) {
         start(&st, slug, How::NewWith(q.text)).await?;
@@ -843,7 +977,12 @@ pub(crate) async fn deliver(app: &tauri::AppHandle, slug: &str, q: Queued) -> Re
 /// Send a waiting message now: stops what the bot is doing.
 #[tauri::command]
 pub async fn bot_queue_now(slug: String, id: String, app: tauri::AppHandle, st: State<'_, AppState>) -> Result<(), String> {
-    let _one = SEND.lock().await;
+    let Ok(_turn) = turn_of(&slug).try_lock_owned() else {
+        return Err("A flow waits for this bot's answer. Let it finish, or stop the flow first.".into());
+    };
+    if ChatStore::load(&home(), &slug).queue.iter().any(|q| q.id == id && of_flow(q)) {
+        return Err("A flow sends this one when the bot is free. Interrupt the bot, and it goes as soon as its turn comes.".into());
+    }
     let working = word(&term_status(&st, &slug).await?.1) == "working";
     let q = ChatStore::update(&home(), &slug, |c| c.queue.iter().position(|q| q.id == id).map(|i| c.queue.remove(i))).map_err(e)?.ok_or("That message was sent meanwhile.")?;
     // Its own chat replaces the running one, so there is nothing to interrupt first.
@@ -866,11 +1005,19 @@ pub fn run_queues(app: tauri::AppHandle) {
             tokio::time::sleep(Duration::from_secs(2)).await;
             let due: Vec<String> = tauri::async_runtime::spawn_blocking(|| slugs().into_iter().filter(|s| !ChatStore::load(&home(), s).queue.is_empty()).collect()).await.unwrap_or_default();
             for slug in due {
-                let _one = SEND.lock().await;
+                let Ok(_turn) = turn_of(&slug).try_lock_owned() else { continue }; // a flow waits for its answer
+                let Some(head) = ChatStore::load(&home(), &slug).queue.first().cloned() else { continue };
+                if of_flow(&head) {
+                    // Its flow sends it. No flow of this run of Rinne: it was left when Rinne quit, and that run is over.
+                    if !TICKETS.lock().unwrap_or_else(|p| p.into_inner()).contains(&head.id) {
+                        let _ = ChatStore::update(&home(), &slug, |c| c.queue.retain(|q| q.id != head.id));
+                    }
+                    continue;
+                }
                 if !ready(&app.state::<AppState>(), &slug).await.unwrap_or(false) {
                     continue;
                 }
-                let Ok(Some(q)) = ChatStore::update(&home(), &slug, |c| if c.queue.is_empty() { None } else { Some(c.queue.remove(0)) }) else { continue };
+                let Ok(Some(q)) = ChatStore::update(&home(), &slug, |c| if c.queue.first().is_some_and(|q| q.id == head.id) { Some(c.queue.remove(0)) } else { None }) else { continue };
                 if !q.schedule.is_empty() && !crate::schedule::exists(&app, &q.schedule) {
                     continue; // its schedule was deleted while it waited
                 }
@@ -1086,6 +1233,27 @@ mod tests {
             assert!(bot_args(&bad, "", "s").is_err());
         }
         assert!(!bot_args(&Bot::default(), "", "s").unwrap().iter().any(|x| x.contains("permission")));
+    }
+
+    #[test]
+    fn a_waiting_flow_starts_a_bot_once_and_leaves_a_stopped_one_alone() {
+        let s = |n| Some(Duration::from_secs(n));
+        assert_eq!(wait_step(false, false, None, false), Wait::Start);
+        assert_eq!(wait_step(false, false, None, true), Wait::Look, "its own chat starts the bot");
+        assert_eq!(wait_step(false, false, s(5), false), Wait::Look, "still coming up");
+        assert_eq!(wait_step(false, false, s(30), false), Wait::Gone);
+        assert_eq!(wait_step(true, false, None, false), Wait::Look);
+        assert_eq!(wait_step(false, true, None, true), Wait::Gone, "you stopped it");
+        assert_eq!(wait_step(false, true, s(5), false), Wait::Gone);
+    }
+
+    #[test]
+    fn one_turn_per_bot() {
+        let a = turn_of("one-turn-a").try_lock_owned().unwrap();
+        assert!(turn_of("one-turn-a").try_lock_owned().is_err(), "a flow holds it until it read the answer");
+        assert!(turn_of("one-turn-b").try_lock_owned().is_ok());
+        drop(a);
+        assert!(turn_of("one-turn-a").try_lock_owned().is_ok());
     }
 
     #[test]
