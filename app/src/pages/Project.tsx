@@ -5,5 +5,5 @@ export { ProjectFiles, FilePanel } from "./project/Files";
 export { ProjectGit } from "./project/Git";
 export { ProjectSettings, ProjectMenuItems, snoozeTimes } from "./project/Settings";
 export { ProjectTasks } from "./project/Tasks";
-export { proj } from "./project/client";
+export { isDone, proj } from "./project/client";
 export type { ProjState, TabProps } from "./project/client";

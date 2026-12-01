@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RoutineList } from "../Schedule";
 import { failed } from "../../api";
 import { useNav } from "../../shell/nav";
-import { base, proj, TabProps } from "./client";
+import { base, isDone, proj, TabProps } from "./client";
 import { NoteDialog, useInfo } from "./Overview";
 
 /** Snooze choices in local time: Date handles clock changes. */
@@ -40,7 +40,7 @@ export function ProjectSettings({ ws, onError, onRemoved, onChanged }: TabProps 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   const slug = ws.slug;
   if (!info) return <div className="scroll"><div className="main"><p className="small">Loading…</p></div></div>;
-  const s = info.state, snoozed = s.snooze_until > now;
+  const s = info.state, done = isDone(ws, s), snoozed = !done && s.snooze_until > now;
   const doIt = async (what: string, f: () => Promise<unknown>) => { const ok = await act(what, f); if (ok) onChanged?.(); return ok; };
   const at = pickAt ? new Date(pickAt).getTime() : NaN;
   return (
@@ -51,14 +51,14 @@ export function ProjectSettings({ ws, onError, onRemoved, onChanged }: TabProps 
           <button className="btn btn--secondary btn--sm" disabled={label == null || label === s.label}>Save</button>
         </form>
         <p className="small">Only the name shown in Rinne. The folder {base(ws.repo)} and its branches keep theirs. Leave it empty to use the folder's name.</p></section>
-      <section className="card card--pad"><h2>{s.done ? "Done" : snoozed ? "Snoozed" : "Active"}</h2>
-        <p className="small">{s.done ? "It is out of the active projects until you mark it active." : snoozed ? `Hidden from the active projects until ${when(s.snooze_until)}. Its sessions keep running.` : "Snooze hides it from the active projects for a while. Its sessions keep running."}</p>
+      <section className="card card--pad"><h2>{done ? "Done" : snoozed ? "Snoozed" : "Active"}</h2>
+        <p className="small">{done ? "It is out of the active projects until you mark it active." : snoozed ? `Hidden from the active projects until ${when(s.snooze_until)}. Its sessions keep running.` : "Snooze hides it from the active projects for a while. Its sessions keep running."}</p>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           {snoozed ? <button className="btn btn--secondary btn--sm" onClick={() => doIt("wake the project", () => proj.snooze(slug, 0))}>Wake now</button>
-            : !s.done && snoozeTimes().map(([l, t]) => <button key={l} className="btn btn--secondary btn--sm" onClick={() => doIt("snooze the project", () => proj.snooze(slug, t))}>{l}</button>)}
-          <button className="btn btn--secondary btn--sm" onClick={() => doIt("mark the project", () => proj.done(slug, !s.done))}>{s.done ? "Mark active" : "Mark done"}</button>
+            : !done && snoozeTimes().map(([l, t]) => <button key={l} className="btn btn--secondary btn--sm" onClick={() => doIt("snooze the project", () => proj.snooze(slug, t))}>{l}</button>)}
+          <button className="btn btn--secondary btn--sm" onClick={() => doIt("mark the project", () => proj.done(slug, !done))}>{done ? "Mark active" : "Mark done"}</button>
         </div>
-        {!s.done && !snoozed && <form className="row" style={{ flexWrap: "wrap", gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (at > Date.now() && (await doIt("snooze the project", () => proj.snooze(slug, at)))) setPickAt(""); }}>
+        {!done && !snoozed && <form className="row" style={{ flexWrap: "wrap", gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (at > Date.now() && (await doIt("snooze the project", () => proj.snooze(slug, at)))) setPickAt(""); }}>
           <label className="row small" style={{ gap: 8 }}>Until <input className="input" type="datetime-local" style={{ minHeight: 32 }} value={pickAt} onChange={(e) => setPickAt(e.target.value)} /></label>
           <button className="btn btn--secondary btn--sm" disabled={!(at > now)}>Snooze</button>{pickAt && !(at > now) && <span className="small">Pick a time that is still to come.</span>}</form>}</section>
       <section className="card card--pad"><h2>Notes</h2><p className="small">Every new session of this project is told where these are. They are in <span className="mono">{info.notes.dir}</span>.</p>

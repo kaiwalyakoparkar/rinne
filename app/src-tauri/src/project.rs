@@ -61,7 +61,7 @@ pub fn project_snooze(slug: String, until: i64) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn project_done(slug: String, done: bool) -> Result<(), String> {
-    project::change(&ws(&slug)?, |s| { s.done = done; s.snooze_until = 0; Ok(()) }).map_err(e)
+    project::change(&ws(&slug)?, |s| { s.done = done; s.kept_active = !done; s.snooze_until = 0; Ok(()) }).map_err(e)
 }
 
 /// Let sessions of this project change plan, tracker, todos and memory without asking. Only ever your click.

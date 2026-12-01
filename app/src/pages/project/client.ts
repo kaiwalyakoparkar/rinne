@@ -3,7 +3,7 @@ import type { Preview } from "../../api";
 import type { SessInfo, WsInfo } from "../Sessions";
 
 export type Track = { name: string; folder: string };
-export type ProjState = { label: string; snooze_until: number; done: boolean; tracks: Track[]; folders: string[]; links: Record<string, string>; tasks_ok: Record<string, string>; free_notes?: boolean };
+export type ProjState = { label: string; snooze_until: number; done: boolean; kept_active?: boolean; tracks: Track[]; folders: string[]; links: Record<string, string>; tasks_ok: Record<string, string>; free_notes?: boolean };
 export type Check = { line: number; text: string; done: boolean };
 export type Phase = { line: number; title: string; items: Check[] };
 export type Notes = { have: string[]; phases: Phase[]; todos: Check[]; added: string[]; dir: string };
@@ -16,6 +16,9 @@ export type Place = { slug: string; at: string; rel: string };
 
 /** What the Sessions page gives each tab. `onNewSession` may return the new session's terminal, so a phase can be linked to it. */
 export type TabProps = { ws: WsInfo; onError: (m: string) => void; onOpenSession: (term: string) => void; onNewSession: (opts?: { track?: string; prompt?: string }) => void | Promise<string | null | void>; /** A call of it waits for approval. */ waiting?: (s: SessInfo) => boolean };
+
+/** Done: you marked it so, or every session of it is merged and you did not mark it active. */
+export const isDone = (ws: WsInfo, s?: ProjState) => !!s?.done || (!s?.kept_active && ws.sessions.length > 0 && !ws.sessions.some((x) => x.status === "active"));
 
 export const proj = {
   read: (slug: string) => invoke<Info>("project_read", { slug }),

@@ -427,6 +427,8 @@ pub struct State {
     /// Hidden from the active projects until then (ms).
     pub snooze_until: i64,
     pub done: bool,
+    /// You marked it active: then it stays active even when every session of it is merged.
+    pub kept_active: bool,
     pub tracks: Vec<Track>,
     /// Attached folders, real paths.
     pub folders: Vec<PathBuf>,
@@ -707,7 +709,8 @@ pub fn change_list(ws: &Workspace, file: &str, op: &str, line: Option<usize>, ex
 }
 
 /// What a session of this project is told when it starts: "" while the project has no notes, tracks or folders.
-pub fn brief(ws: &Workspace, session: &str) -> String {
+/// `write_also`: what the session was given to write without asking (RINNE_WRITE_ALSO).
+pub fn brief(ws: &Workspace, session: &str, write_also: &str) -> String {
     let Ok(st) = state(ws) else { return String::new() };
     let mut s = String::new();
     if let Ok(dir) = notes(ws, false) {
@@ -716,8 +719,9 @@ pub fn brief(ws: &Workspace, session: &str) -> String {
             "Project notes for every session are in {}: brief.md (what the project is), plan.md (the plan), tracker.md (phases as `## Phase N: title` \
              with `- [ ]` items), todos.md, memory.md (facts worth keeping), added-files/ (files the user gave). Read the ones that matter for your task. \
              Tick an item in tracker.md or todos.md when it is really finished, add new work you find to todos.md, and add lasting facts to memory.md. \
-             Do not change brief.md or plan.md unless the user asks. Changes there may wait for the user's approval.\n",
-            dir.display()
+             Do not change brief.md or plan.md unless the user asks. {}\n",
+            dir.display(),
+            if st.free_notes && Path::new(write_also) == dir { "You may change plan.md, tracker.md, todos.md and memory.md there without approval; anything else there waits for it." } else { "Changes there may wait for the user's approval." }
         );
         let b = note(ws, "brief.md");
         if !b.trim().is_empty() {
@@ -736,7 +740,9 @@ pub fn brief(ws: &Workspace, session: &str) -> String {
     if let Some(t) = st.tracks.iter().find(|t| !t.folder.is_empty() && t.name == track) {
         s += &format!("Your track's folder: {}\n", t.folder);
     }
-    if !st.folders.is_empty() {
+    // Attached folders are given to the project's own sessions, not to bots.
+    let bot = ws.dir.parent().and_then(Path::parent).is_some_and(|home| crate::insight::is_bot(home, &ws.slug, session));
+    if !bot && !st.folders.is_empty() {
         s += &format!("The user attached these other folders to the project; changes there wait for approval: {}\n", st.folders.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", "));
     }
     s
@@ -1102,7 +1108,7 @@ mod tests {
     fn notes_are_made_when_needed_and_told_to_sessions() {
         let f = fix();
         assert!(!notes_dir(&f.ws).exists());
-        assert_eq!(brief(&f.ws, "upload-bug"), "");
+        assert_eq!(brief(&f.ws, "upload-bug", ""), "");
         assert!(read_notes(&f.ws).have.is_empty() && !notes_dir(&f.ws).exists(), "looking makes nothing");
         change_list(&f.ws, "todos.md", "add", None, "", "Buy milk").unwrap();
         assert_eq!(read_notes(&f.ws).todos[0].text, "Buy milk");
@@ -1114,10 +1120,23 @@ mod tests {
         change(&f.ws, |s| { s.links.insert("upload-bug".into(), "Phase 1: Read".into()); Ok(()) }).unwrap();
         set_track(&f.ws, "", "Uploads", "src").unwrap();
         f.ws.set_track("upload-bug", "Uploads").unwrap();
-        let b = brief(&f.ws, "upload-bug");
+        let b = brief(&f.ws, "upload-bug", "");
         for want in ["We build lanterns.", "1 of 3 items", "Phase 1: Read", "tracker.md", "folder: src"] { assert!(b.contains(want), "{want} not in {b}"); }
         save_note(&f.ws, "brief.md", Some("We build lanterns."), &"long ".repeat(3000), false).unwrap();
-        assert!(brief(&f.ws, "x").len() < 6000, "a long brief is shortened");
+        assert!(brief(&f.ws, "x", "").len() < 6000, "a long brief is shortened");
+        // "May wait for approval" unless the switch is on and this session was started with it.
+        let dir = notes(&f.ws, false).unwrap().to_string_lossy().into_owned();
+        let asks = |also: &str| { let b = brief(&f.ws, "upload-bug", also); assert_ne!(b.contains("may wait"), b.contains("without approval")); b.contains("may wait") };
+        assert!(asks("") && asks(&dir));
+        change(&f.ws, |s| { s.free_notes = true; Ok(()) }).unwrap();
+        assert!(asks("") && asks("/somewhere/else") && !asks(&dir));
+        // Attached folders are told to sessions, not to bots.
+        change(&f.ws, |s| { s.folders.push(f.base.join("other")); Ok(()) }).unwrap();
+        let b = crate::bots::Bot { slug: "helper".into(), name: "Helper".into(), role: "Helps".into(), job: "Help".into(), repo: f.ws.repo.to_string_lossy().into_owned(), ..Default::default() };
+        crate::bots::save(&f.home, &b, None, true).unwrap();
+        let name = crate::bots::session_base(&f.ws.slug, "helper");
+        assert!(crate::insight::is_bot(&f.home, &f.ws.slug, &name) && !crate::insight::is_bot(&f.home, &f.ws.slug, "upload-bug"));
+        assert!(brief(&f.ws, "upload-bug", "").contains("attached these") && !brief(&f.ws, &name, "").contains("attached these"));
     }
 
     #[test]

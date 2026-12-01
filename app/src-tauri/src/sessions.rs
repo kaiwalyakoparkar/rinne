@@ -381,8 +381,18 @@ pub fn checked(o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
 }
 
 /// `checked`, plus the project's attached folders through the same check.
-fn all_args(ws: &Workspace, o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
-    with_attached(o, rinne_core::project::add_dir_args(ws), checked)
+fn all_args(ws: &Workspace, name: &str, o: &StartOpts) -> Result<(Vec<String>, Vec<String>), String> {
+    with_attached(o, project_folders(ws, name, &home()), checked)
+}
+
+/// The project's attached folders, for its own sessions; a bot has its own list.
+fn project_folders(ws: &Workspace, name: &str, home: &Path) -> Vec<String> {
+    if rinne_core::insight::is_bot(home, &ws.slug, name) { vec![] } else { rinne_core::project::add_dir_args(ws) }
+}
+
+/// Where a session may keep the project's notes without asking: only when the project says so, and never a bot.
+fn project_notes(ws: &Workspace, name: &str, home: &Path) -> Result<Option<std::path::PathBuf>, String> {
+    if rinne_core::insight::is_bot(home, &ws.slug, name) { Ok(None) } else { rinne_core::project::free_notes_dir(ws).map_err(x) }
 }
 
 fn with_attached(o: &StartOpts, attached: Vec<String>, check: impl Fn(&StartOpts) -> Result<(Vec<String>, Vec<String>), String>) -> Result<(Vec<String>, Vec<String>), String> {
@@ -421,7 +431,7 @@ fn x<E: std::fmt::Display>(e: E) -> String {
 
 /// Start (or start again) what a session runs, in its own copy. `more` comes after the checked arguments.
 async fn launch(st: &AppState, ws: &Workspace, s: &Session, o: &StartOpts, more: &[String], prompt: Option<&str>) -> Result<String, String> {
-    let (pre, mut extra) = all_args(ws, o)?;
+    let (pre, mut extra) = all_args(ws, &s.name, o)?;
     extra.extend_from_slice(more);
     let slug = &ws.slug;
     let term = terminal_name(slug, &s.name);
@@ -434,7 +444,7 @@ async fn launch(st: &AppState, ws: &Workspace, s: &Session, o: &StartOpts, more:
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), slug.to_string()), ("session".to_string(), s.name.clone())]);
     // Off by default: then the hook has nothing to let through and every write there is an Inbox card.
-    if let Some(d) = rinne_core::project::free_notes_dir(ws).map_err(x)? {
+    if let Some(d) = project_notes(ws, &s.name, &home())? {
         env.insert("RINNE_WRITE_ALSO".into(), d.to_string_lossy().into_owned());
     }
     if o.kind == "shell" {
@@ -460,7 +470,7 @@ pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, op
     valid_name(name).map_err(x)?;
     check_terminal(slug, name).map_err(x)?;
     let ws = Workspace::open(&home(), slug).map_err(x)?;
-    all_args(&ws, opts)?; // before a copy is made for nothing
+    all_args(&ws, name, opts)?; // before a copy is made for nothing
     st.client().await?;
     let s = ws.new_session(name, task).map_err(x)?;
     ws.edit(name, |r| (r.track, r.kind) = (opts.track.trim().into(), opts.kind.clone())).map_err(x)?;
@@ -479,7 +489,7 @@ pub async fn session_fork(slug: String, name: String, new_name: String, st: Stat
         return Err("A plain terminal has no conversation to fork.".into());
     }
     let id = transcript(&ws, &name).and_then(|p| conversation_id(&p)).ok_or("This session has no conversation yet, so there is nothing to fork. Start a new session instead.")?;
-    all_args(&ws, &o)?;
+    all_args(&ws, &new_name, &o)?;
     st.client().await?;
     let (w, n) = (ws.clone(), new_name.clone());
     let s = tauri::async_runtime::spawn_blocking(move || w.fork_session(&name, &n)).await.map_err(x)?.map_err(x)?;
@@ -633,7 +643,7 @@ pub async fn session_resume(slug: String, name: String, opts: Option<StartOpts>,
     }
     let mut o = match &opts { Some(o) => o.clone(), None => read_opts(&s.dir)? };
     o.kind = rec.kind; // a session stays what it is
-    all_args(&ws, &o).map_err(|e| if opts.is_some() { e } else { format!("{e} Use Resume with options… to change it.") })?;
+    all_args(&ws, &name, &o).map_err(|e| if opts.is_some() { e } else { format!("{e} Use Resume with options… to change it.") })?;
     if let Ok(hc) = st.client().await {
         let _ = hc.kill(&terminal_name(&slug, &name)).await;
     }
@@ -786,6 +796,25 @@ mod tests {
         assert_eq!(go(&[at("work"), at("more")]).unwrap().1, ["--add-dir".to_string(), at("work"), "--add-dir".into(), at("more")]);
         assert!(go(&[at("home/.ssh")]).unwrap_err().contains("attached folder"));
         assert!(go(&["--dangerously-skip-permissions".into()]).is_err());
+    }
+
+    #[test]
+    fn project_folders_and_notes_are_for_sessions_not_bots() {
+        let t = tempfile_dir("bots").canonicalize().unwrap();
+        let (home, repo) = (t.join("Rinne"), t.join("lantern"));
+        for d in [&home, &repo, &t.join("other")] { std::fs::create_dir_all(d).unwrap(); }
+        std::fs::write(repo.join("a"), "").unwrap();
+        rinne_core::workspace::init_repo(&repo).unwrap();
+        let ws = Workspace::open_or_create(&home, &repo).unwrap();
+        rinne_core::project::change(&ws, |s| { s.free_notes = true; s.folders.push(t.join("other")); Ok(()) }).unwrap();
+        let b = rinne_core::bots::Bot { slug: "helper".into(), name: "Helper".into(), role: "Helps".into(), job: "Help".into(), repo: repo.to_string_lossy().into_owned(), ..Default::default() };
+        rinne_core::bots::save(&home, &b, None, true).unwrap();
+        let bot = rinne_core::bots::session_base("lantern", "helper");
+        assert_eq!(project_folders(&ws, "fix", &home), ["--add-dir".to_string(), t.join("other").to_string_lossy().into_owned()]);
+        assert_eq!(project_notes(&ws, "fix", &home).unwrap().unwrap(), ws.dir.canonicalize().unwrap().join("project"));
+        for n in [bot.clone(), format!("{bot}-2")] {
+            assert!(project_folders(&ws, &n, &home).is_empty() && project_notes(&ws, &n, &home).unwrap().is_none(), "{n}");
+        }
     }
 
     #[test]

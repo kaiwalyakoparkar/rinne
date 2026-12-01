@@ -12,7 +12,7 @@ import { api, failed, Hit, insight, WorkflowInfo } from "../api";
 import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
-import { FilePanel, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
+import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
@@ -179,7 +179,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
 
   /** The first project that is neither done nor snoozed. */
-  const firstProject = (l: WsInfo[], m: Record<string, ProjState> | null) => l.find((w) => !m?.[w.slug]?.done && !((m?.[w.slug]?.snooze_until ?? 0) > Date.now())) ?? l[0];
+  const firstProject = (l: WsInfo[], m: Record<string, ProjState> | null) => l.find((w) => !projectDone(w, m?.[w.slug]) && !((m?.[w.slug]?.snooze_until ?? 0) > Date.now())) ?? l[0];
   const refresh = () => Promise.all([listWorkspaces(), proj.marks().catch(() => null)]).then(([l, m]) => { setList(l); if (m) setMarks(m); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? firstProject(l, m).slug : firstProject(l, m).slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, []);
@@ -313,7 +313,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
 
   const label = (slug: string) => marks[slug]?.label || slug;
   const projects = (list ?? []).filter((w) => !qProj.trim() || `${w.slug} ${label(w.slug)}`.toLowerCase().includes(qProj.trim().toLowerCase()));
-  const isDone = (w: WsInfo) => !!marks[w.slug]?.done;
+  const isDone = (w: WsInfo) => projectDone(w, marks[w.slug]);
   const isSnoozed = (w: WsInfo) => !isDone(w) && (marks[w.slug]?.snooze_until ?? 0) > Date.now();
   const projectRow = (w: WsInfo) => {
     const needs = w.sessions.filter((s) => st(s) === "needs").length;
