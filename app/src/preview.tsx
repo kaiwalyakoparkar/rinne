@@ -75,10 +75,46 @@ handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
+const file = (name: string, kind: string, origin: string, h: number, size: number, more = {}) => ({ path: `/Users/you/Rinne/workspaces/lantern/sessions/upload-bug/copy/${name}`, name: name.split("/").pop(), rel: name, kind, size, at_ms: now - h * 3600e3, origin, project: "lantern", owner: "upload-bug", owner_kind: "session", terminal: "lantern--upload-bug", bot: null, favourite: false, folder: "", ...more });
+const PLAN = "# Retry uploads\n\nWhy: uploads fail when the cache is **busy**.\n\n## Steps\n\n1. Read `chunk.ts`\n2. Add a retry\n   - at most three times\n- [x] Tests\n\n| File | Change |\n|---|---|\n| chunk.ts | retry |\n\n```ts\nretry(3)\n```\n";
+let libFolders = ["Reports"];
+let libFiles = [
+  file("docs/report.md", "document", "changed", 1, 4200, { favourite: true, folder: "Reports" }), file("shot.png", "image", "attachment", 2, 68), file("src/upload/chunk.ts", "code", "changed", 3, 18_400),
+  file("data/issues.csv", "sheet", "changed", 30, 220_000), file("spec.pdf", "document", "attachment", 50, 1_800_000), file("demo.mov", "media", "attachment", 80, 42_000_000), file("build/out.bin", "other", "scratch", 90, 900),
+  file("labels.csv", "sheet", "attachment", 5, 900, { owner: "Triage bot", owner_kind: "bot", bot: "triage-bot", project: "" }),
+];
+const docTexts: Record<string, string> = { "/Users/you/code/lantern/CLAUDE.md": "# Lantern\n\nUse tabs. Run `npm test` before you finish.\n", "/Users/you/.claude/plans/retry-uploads.md": PLAN, "/Users/you/Rinne/bots/triage-bot/memory.md": "Labels: bug, docs\n" };
+Object.assign(handlers, {
+  usage_read: ({ starts }: { starts: number[] }) => ({ prices_read: "2026-11-03", rows: starts.flatMap((_, day) => [["lantern", "session", "upload-bug", "Fix #451: crash when the cache folder is missing", "claude-opus-5-5", 0.9], ["lantern", "bot", "bot-triage-bot", "Triage bot", "claude-haiku-5-5", 0.05], ["harbor", "session", "login-flow", "Add passkey sign-in", "some-new-model", null]].flatMap(([project, kind, name, title, model, c], k) => {
+    const n = Math.abs(Math.round(Math.sin(day * 1.7 + k * 2) * 40 * (k === 2 ? 0.2 : 1)));
+    return n < 6 || (day % 7 > 4 && k) ? [] : [{ day, project, kind, name, title, terminal: `${project}--${name}`, bot: kind === "bot" ? "triage-bot" : null, status: k === 2 ? "merged" : "active", model, input: n * 900, output: n * 700, cache_read: n * 41000, cache_write: n * 2600, replies: n, cost: c == null ? null : (n * (c as number)) / 10 }];
+  })) }),
+  library_list: () => ({ files: libFiles, folders: libFolders }),
+  library_mark: ({ path, favourite, folder }: any) => { libFiles = libFiles.map((f) => (f.path === path ? { ...f, favourite, folder } : f)); return null; },
+  library_folder: ({ from, to }: any) => { libFolders = [...libFolders.filter((f) => f !== from), ...(to ? [to] : [])].sort(); libFiles = libFiles.map((f) => (from && f.folder === from ? { ...f, folder: to } : f)); return null; },
+  library_open: () => null,
+  library_preview: ({ path }: any) => (path.endsWith(".png") ? { kind: "image", mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", note: "" } : path.endsWith(".md") ? { kind: "text", mime: "text/plain", data: PLAN, note: "" } : /\.(ts|csv)$/.test(path) ? { kind: "text", mime: "text/plain", data: "export const retries = 3;\n", note: "" } : { kind: "none", mime: "", data: "", note: "This type of file has no preview. Open it, or show it in Finder." }),
+  docs_list: () => Object.keys(docTexts).map((path, i) => ({ path, name: path.split("/").pop(), group: ["project", "plan", "memory"][i], owner: ["lantern", "", "Triage bot"][i], size: 100, at_ms: now - i * 86400e3, editable: i === 0 })),
+  doc_read: ({ path }: any) => docTexts[path],
+  doc_save: ({ path, text }: any) => { docTexts[path] = text; return null; },
+  search_all: ({ q, titlesOnly }: any) => [
+    { kind: "session", title: "old-spike", sub: "lantern · Spike: stream uploads in chunks", snippet: "", at_ms: now - 50 * 86400e3, archived: true, terminal: "lantern--old-spike" },
+    { kind: "file", title: "chunk.ts", sub: "upload-bug · src/upload/chunk.ts", at_ms: now - 3 * 3600e3, path: libFiles[2].path },
+    { kind: "plan", title: "retry-uploads.md", sub: "Your own", snippet: `Why: ${q} fails when the cache is busy.`, at_ms: now - 86400e3, path: "/Users/you/.claude/plans/retry-uploads.md" },
+    ...(titlesOnly ? [] : [0, 2].map((entry) => ({ kind: "message", title: "upload-bug", sub: "lantern · Claude", snippet: `…the crash comes from ${q} when the folder is missing, so I added a retry and a test for it…`, at_ms: now - 3600e3, path: "/t.jsonl", entry, terminal: "lantern--upload-bug", more: 4 }))),
+  ].map((h) => ({ snippet: "", project: "lantern", terminal: "", bot: null, path: "", entry: null, archived: false, discarded: false, more: 0, ...h })),
+  transcript_read: () => [
+    { role: "user", text: "Fix the upload crash", tool: null }, { role: "thinking", text: "Look at chunk.ts first.", tool: null },
+    { role: "assistant", text: "The crash comes from the **upload** path when the folder is missing.\n\n- Added a retry", tool: null },
+    { role: "tool", text: "", tool: { id: "t", name: "Edit", input: { file_path: "src/upload/chunk.ts" }, result: "ok", failed: false } },
+  ].map((e, i) => ({ ...e, time: "", at_ms: now - 3600e3 + i * 60e3, usage: null, model: "claude-opus-5-5" })),
+});
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
-  for (const k of ["schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context"]) handlers[k] = () => [];
+  for (const k of ["schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
   handlers.harness_overview = () => ({ patterns: [], latest: [] });
+  handlers.usage_read = () => ({ rows: [], prices_read: "2026-11-03" });
+  handlers.library_list = () => ({ files: [], folders: [] });
 }
 // ?trust: a session and the bot wait on Claude Code's folder-trust question.
 if (location.search.includes("trust")) {

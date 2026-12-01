@@ -9,6 +9,7 @@ use tauri::{Manager, State};
 
 mod bots;
 mod gate;
+mod insight;
 mod loops;
 mod native;
 mod schedule;
@@ -395,7 +396,18 @@ pub fn run() {
             schedule::schedule_history,
             schedule::schedule_calendar,
             schedule::schedule_webhook,
-            schedule::reply_quiet
+            schedule::reply_quiet,
+            insight::usage_read,
+            insight::library_list,
+            insight::library_mark,
+            insight::library_folder,
+            insight::library_open,
+            insight::library_preview,
+            insight::docs_list,
+            insight::doc_read,
+            insight::doc_save,
+            insight::search_all,
+            insight::transcript_read
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -5,11 +5,21 @@ export type Cmd = { label: string; group: string; run: () => void };
 
 const overlay: React.CSSProperties = { position: "fixed", inset: 0, background: "var(--ink-a18)", display: "flex", justifyContent: "center", alignItems: "flex-start", paddingTop: "12vh", zIndex: 20 };
 
-export function Palette({ cmds, onClose }: { cmds: Cmd[]; onClose: () => void }) {
+/** `find` adds results that take a moment (conversations, files…); they appear under the ones already listed. */
+export function Palette({ cmds, find, onClose }: { cmds: Cmd[]; find?: (q: string) => Promise<Cmd[]>; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  const shown = cmds.filter((c) => `${c.group} ${c.label}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const [found, setFound] = useState<{ q: string; cmds: Cmd[] }>({ q: "", cmds: [] });
+  const query = q.trim();
+  useEffect(() => {
+    if (!find || query.length < 2) return;
+    let on = true;
+    const done = (cmds: Cmd[]) => { if (on) setFound({ q: query, cmds }); };
+    const t = setTimeout(() => find(query).then(done, () => done([])), 200);
+    return () => { on = false; clearTimeout(t); };
+  }, [query]);
+  const shown = [...cmds.filter((c) => `${c.group} ${c.label}`.toLowerCase().includes(query.toLowerCase())), ...(found.q === query ? found.cmds : [])];
   const at = Math.min(i, Math.max(0, shown.length - 1));
   useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [at]);
   const run = (c?: Cmd) => { if (!c) return; onClose(); c.run(); };
@@ -22,15 +32,15 @@ export function Palette({ cmds, onClose }: { cmds: Cmd[]; onClose: () => void })
           else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(at - 1, 0)); }
           else if (e.key === "Enter") { e.preventDefault(); run(shown[at]); }
         }}>
-        <input className="input" autoFocus aria-label="Search pages, sessions, bots, workflows and actions" placeholder="Go to or do…" value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
+        <input className="input" autoFocus aria-label="Search pages, sessions, bots, conversations, files and actions" placeholder="Go to or do…" value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
           style={{ width: "100%", border: 0, borderBottom: "1px solid var(--line)", borderRadius: 0, minHeight: 48, outline: "none" }} />
         <div ref={list} role="listbox" aria-label="Results" style={{ maxHeight: 360, overflow: "auto", padding: 6 }}>
-          {shown.length === 0 && <p className="small" style={{ padding: 12 }}>Nothing matches.</p>}
+          {shown.length === 0 && <p className="small" style={{ padding: 12 }}>{find && query.length >= 2 && found.q !== query ? "Searching…" : "Nothing matches."}</p>}
           {shown.map((c, n) => (
-            <div key={c.group + c.label} role="option" aria-selected={n === at} onMouseMove={() => setI(n)} onClick={() => run(c)}
+            <div key={n} role="option" aria-selected={n === at} onMouseMove={() => setI(n)} onClick={() => run(c)}
               style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", borderRadius: 8, cursor: "pointer", background: n === at ? "var(--surface-3)" : "transparent" }}>
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.label}</span>
-              <span className="small">{c.group}</span>
+              <span className="small" style={{ maxWidth: "45%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.group}</span>
             </div>
           ))}
         </div>

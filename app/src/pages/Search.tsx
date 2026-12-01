@@ -1,0 +1,187 @@
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { Entry, failed, Hit, insight } from "../api";
+import { Cmd } from "../shell/Palette";
+import { Route, useNav } from "../shell/nav";
+import { icons } from "../shell/Shell";
+import { since } from "../status";
+import { Markdown } from "./Markdown";
+
+/** Where a hit opens. Conversations of the full page open in place (Conversation below). */
+export function hitRoute(h: Hit): Route {
+  switch (h.kind) {
+    case "bot": return { page: "bots", bot: h.bot ?? undefined };
+    case "workflow": return { page: "workflow", name: h.title };
+    case "file": return { page: "library", tab: "files", path: h.path };
+    case "plan": return { page: "library", tab: "plans", path: h.path };
+    case "schedule": return SCHEDULES;
+    default:
+      if (h.path) return { page: "search", talk: h.path, entry: h.entry ?? undefined };
+      // A discarded session is not on the Sessions page: look for its conversation instead.
+      return h.discarded ? { page: "search", q: h.title } : { page: "sessions", session: h.terminal || undefined };
+  }
+}
+/** The Schedules page, once it is there (the lead points this at its route). */
+const SCHEDULES: Route = { page: "home" };
+
+const KIND: Record<Hit["kind"], [string, string]> = {
+  project: ["Project", "Projects"], session: ["Session", "Sessions"], bot: ["Bot", "Bots"], message: ["Conversation", "Conversations"],
+  file: ["File", "Files"], plan: ["Plan or agent file", "Plans and agent files"], schedule: ["Schedule", "Schedules"], workflow: ["Workflow", "Workflows"],
+};
+const KINDS = Object.keys(KIND) as Hit["kind"][];
+
+/** ⌘K: what the palette does not list itself (it already has active sessions, bots and workflows). */
+export async function paletteFind(q: string, go: (r: Route) => void): Promise<Cmd[]> {
+  const hits = await insight.search(q, false);
+  const rest = hits.filter((h) => !["bot", "workflow"].includes(h.kind) && !(h.kind === "session" && !h.archived));
+  return [
+    ...rest.slice(0, 20).map((h) => ({ group: `${KIND[h.kind][0]} · ${h.kind === "message" ? h.title : h.sub}`, label: h.kind === "message" ? h.snippet : h.title, run: () => go(h.kind === "message" && h.path ? { page: "search", q, talk: h.path, entry: h.entry ?? undefined } : hitRoute(h)) })),
+    { group: "Search", label: `Search everything for “${q}”`, run: () => go({ page: "search", q }) },
+  ];
+}
+
+/** The words of `q` marked in `text`. */
+export function Marked({ text, q }: { text: string; q: string }) {
+  const words = q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return <>{text}</>;
+  return <>{text.split(new RegExp(`(${words.join("|")})`, "gi")).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</>;
+}
+
+/** A dialog over the page: Esc or a click outside closes it, Tab stays inside, focus comes back after. */
+export function Over({ title, head, onClose, children }: { title: string; head?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const was = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => was?.focus?.();
+  }, []);
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...box.current!.querySelectorAll<HTMLElement>("button:not(:disabled), input, select, textarea, iframe, [tabindex='0']")];
+    const at = f.indexOf(document.activeElement as HTMLElement);
+    if (!f.length || (e.shiftKey ? at > 0 : at >= 0 && at < f.length - 1)) return;
+    e.preventDefault();
+    f[e.shiftKey ? f.length - 1 : 0].focus();
+  };
+  return (
+    <div className="in-over" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="card in-dialog" style={{ outline: "none" }} onKeyDown={key}>
+        <div className="in-dhead">
+          <h2 className="in-grow in-trunc" title={title}>{title}</h2>
+          {head}
+          <button className="btn--icon" aria-label="Close" onClick={onClose}>{icons.close}</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const brief = (input: unknown) => {
+  const o = (input ?? {}) as Record<string, unknown>;
+  const v = o.description ?? o.file_path ?? o.command ?? o.pattern ?? o.url ?? "";
+  return typeof v === "string" ? v : "";
+};
+const STEP = 300;
+
+/** One conversation, read-only, opened at `at`. Works for finished and discarded sessions too. */
+export function Conversation({ path, at, q = "", onClose, onOpen, onError }: { path: string; at?: number; q?: string; onClose: () => void; onOpen?: () => void; onError: (m: string) => void }) {
+  const [list, setList] = useState<Entry[] | null>(null);
+  const [from, setFrom] = useState(0);
+  const hit = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    insight.transcript(path).then((l) => { setFrom(Math.max(0, (at ?? l.length) - STEP / 2)); setList(l); }).catch((e) => { onError(failed("open the conversation", e)); onClose(); });
+  }, [path]);
+  useEffect(() => { hit.current?.scrollIntoView({ block: "center" }); }, [list]);
+  // ponytail: a window of the conversation around the hit; "earlier"/"later" grow it. Virtualise if people read whole ones here.
+  const [to, setTo] = useState(STEP);
+  const shown = list?.slice(from, from + to) ?? [];
+  return (
+    <Over title="Conversation" onClose={onClose} head={onOpen && <button className="btn btn--secondary btn--sm" onClick={onOpen}>Open</button>}>
+      <div className="in-dbody stack">
+        {!list ? <p className="small">Reading the conversation…</p> : list.length === 0 ? <p className="small">Nothing was said in this conversation.</p> : null}
+        {from > 0 && <button className="btn btn--ghost btn--sm" onClick={() => { const f = Math.max(0, from - STEP); setTo(to + from - f); setFrom(f); }}>Show earlier</button>}
+        {shown.map((e, n) => {
+          const i = from + n, on = i === at;
+          if (e.role === "note") return null;
+          return (
+            <div key={i} ref={on ? hit : undefined} className={`in-turn ${e.role === "user" ? "in-turn--user" : ""} ${on ? "in-turn--at" : ""}`}>
+              {e.tool ? (
+                <details><summary className="small" style={{ cursor: "pointer" }}>{e.tool.failed ? "Failed: " : ""}<b>{e.tool.name}</b> {brief(e.tool.input)}</summary>
+                  <pre className="trace" style={{ maxHeight: 240 }}>{JSON.stringify(e.tool.input, null, 2)}{e.tool.result != null ? `\n\n${e.tool.result}` : ""}</pre></details>
+              ) : e.role === "thinking" ? (
+                <details><summary className="small" style={{ cursor: "pointer" }}>Thinking</summary><p className="small" style={{ whiteSpace: "pre-wrap" }}>{e.text}</p></details>
+              ) : (
+                <>
+                  <span className="small"><b>{e.role === "user" ? "You" : "Claude"}</b>{e.at_ms > 0 && ` · ${new Date(e.at_ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}</span>
+                  {on || e.role === "user" ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Marked text={e.text} q={on ? q : ""} /></div> : <Markdown text={e.text} />}
+                </>
+              )}
+            </div>
+          );
+        })}
+        {list && from + to < list.length && <button className="btn btn--ghost btn--sm" onClick={() => setTo(to + STEP)}>Show later</button>}
+      </div>
+    </Over>
+  );
+}
+
+/** Search everything. */
+export function Search({ q: q0 = "", talk, entry, onError }: { q?: string; talk?: string; entry?: number; onError: (m: string) => void }) {
+  const go = useNav();
+  const [q, setQ] = useState(q0);
+  const [titles, setTitles] = useState(false);
+  const [kind, setKind] = useState<Hit["kind"] | null>(null);
+  const [res, setRes] = useState<{ q: string; hits: Hit[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<{ path: string; at?: number; hit?: Hit } | null>(talk ? { path: talk, at: entry } : null);
+  const query = q.trim();
+  useEffect(() => {
+    if (query.length < 2) { setRes(null); setBusy(false); return; }
+    let on = true;
+    setBusy(true);
+    const t = setTimeout(() => insight.search(query, titles)
+      .then((hits) => { if (on) { setRes({ q: query, hits }); setKind(null); } })
+      .catch((e) => { if (on) onError(failed("search", e)); })
+      .finally(() => { if (on) setBusy(false); }), 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [query, titles]);
+  const pick = (h: Hit) => (h.kind === "message" && h.path ? setOpen({ path: h.path, at: h.entry ?? undefined, hit: h }) : go(hitRoute(h)));
+  const present = KINDS.filter((k) => res?.hits.some((h) => h.kind === k));
+  const from = open?.hit ?? res?.hits.find((h) => h.kind === "message" && h.path === open?.path);
+  const place: Route | null = !from ? null : from.bot ? { page: "bots", bot: from.bot } : from.discarded ? null : { page: "sessions", session: from.terminal };
+  return (
+    <div className="main in-page">
+      <header className="header"><div className="titles"><h1>Search</h1><p className="sub">Projects, sessions and everything said in them, bots, files, plans, schedules and workflows. Merged and discarded sessions too.</p></div></header>
+      <div className="in-tools">
+        <input className="input in-grow" type="search" autoFocus={!talk} aria-label="Search everything" placeholder="Search everything…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={titles} onChange={(e) => setTitles(e.target.checked)} /> Titles only</label>
+      </div>
+      <p className="small" role="status" style={{ minHeight: 18 }}>{query.length < 2 ? "Type two letters or more. Every word must be there, in any order." : busy ? "Searching…" : res ? (res.hits.length === 0 ? `Nothing found for “${res.q}”.${titles ? " Turn off Titles only to look inside conversations." : " Try fewer words."}` : `${res.hits.length >= 200 ? "The first " : ""}${res.hits.length} found`) : ""}</p>
+      {present.length > 1 && (
+        <div className="in-tools" role="group" aria-label="Show only">
+          {present.map((k) => <button key={k} className={`chip ${kind === k ? "chip--warn" : "chip--neutral"}`} style={{ border: 0, cursor: "pointer", minHeight: 28, padding: "0 12px" }} aria-pressed={kind === k} onClick={() => setKind(kind === k ? null : k)}>{KIND[k][1]} {res!.hits.filter((h) => h.kind === k).length}</button>)}
+        </div>
+      )}
+      {res && present.filter((k) => !kind || k === kind).map((k) => (
+        <section key={k} className="stack" style={{ opacity: busy ? 0.6 : 1 }}>
+          <h2 className="eyebrow">{KIND[k][1]}</h2>
+          <div className="card" style={{ overflow: "hidden" }}>
+            {res.hits.filter((h) => h.kind === k).map((h, i, l) => (
+              <button key={i} className="in-row" onClick={() => pick(h)}>
+                <span className="in-grow">
+                  <span className="row" style={{ gap: 8, minWidth: 0 }}><b className="in-trunc" style={{ fontWeight: 600 }}><Marked text={h.title} q={res.q} /></b>
+                    {h.archived && <span className="chip chip--neutral">{h.discarded ? "Discarded" : "Merged"}</span>}</span>
+                  <span className="small in-trunc" style={{ display: "block" }}>{h.sub}{h.more > 0 && l[i + 1]?.path !== h.path ? ` · ${h.more} more in this conversation` : ""}</span>
+                  {h.snippet && <span style={{ display: "block", fontSize: 13, color: "var(--ink-2)", overflowWrap: "anywhere" }}><Marked text={h.snippet} q={res.q} /></span>}
+                </span>
+                {h.at_ms > 0 && <span className="small" style={{ flex: "none" }} title={new Date(h.at_ms).toLocaleString()}>{since(h.at_ms)}</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      {open && <Conversation key={open.path + open.at} path={open.path} at={open.at} q={res?.q ?? query} onClose={() => setOpen(null)} onOpen={place ? () => go(place) : undefined} onError={onError} />}
+    </div>
+  );
+}

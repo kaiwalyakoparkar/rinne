@@ -226,3 +226,38 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .sc-num { position: relative; pointer-events: none; padding: 2px 4px; font-size: 12px; color: var(--ink-3); }
 .sc-num--today { color: var(--warn); font-weight: 700; }
 .sc-more { position: relative; align-self: flex-start; border: 0; background: transparent; padding: 0 6px; font-size: 11px; color: var(--ink-3); cursor: pointer; }
+
+/* Usage, Library, Search, Plans (pages/Usage.tsx, Library.tsx, Search.tsx, Markdown.tsx). */
+.in-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.in-tile { padding: 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.in-tile > b { font-size: 24px; font-weight: 600; font-variant-numeric: proportional-nums; overflow-wrap: anywhere; }
+.in-plot { position: relative; min-width: 0; }
+.in-axis { font-size: 11px; fill: var(--ink-3); }
+.in-tip { position: absolute; pointer-events: none; z-index: 3; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--elev); font-size: 13px; white-space: nowrap; }
+.in-link { border: 0; padding: 0; background: transparent; color: var(--ink); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); overflow-wrap: anywhere; }
+.in-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-md { display: flex; flex-direction: column; gap: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.in-code { font-family: 'JetBrains Mono', monospace; font-size: .92em; padding: 0 4px; border-radius: 4px; background: var(--surface-3); }
+.in-over { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--ink-a18); }
+.in-dialog { width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.in-dhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); min-width: 0; }
+.in-dbody { flex: 1; min-height: 120px; overflow: auto; padding: 16px; }
+.in-split { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; }
+.in-split--docs { grid-template-columns: 260px minmax(0, 1fr); }
+.in-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.in-side > button, .in-pick { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); text-align: left; cursor: pointer; font-size: 13px; }
+.in-side > button[aria-current], .in-pick[aria-current] { background: var(--surface-3); color: var(--ink); font-weight: 600; }
+.in-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.in-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; min-width: 0; }
+.in-row:first-child { border-top: 0; }
+.in-row:hover, .in-row:focus-visible { background: var(--ink-a04); outline-offset: -2px; }
+.in-grow { flex: 1; min-width: 0; }
+.in-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.in-cardbtn { padding: 0; overflow: hidden; display: flex; flex-direction: column; text-align: left; color: var(--ink); cursor: pointer; min-width: 0; }
+.in-thumb { height: 96px; width: 100%; display: flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--ink-3); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.in-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.in-thumb--row { width: 44px; height: 32px; border-radius: 6px; overflow: hidden; flex: none; font-size: 9px; letter-spacing: 0; }
+.in-page mark, .in-dialog mark { background: var(--amber-3); color: inherit; border-radius: 2px; }
+.in-turn { padding: 10px 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; scroll-margin: 60px; }
+.in-turn--user { background: var(--surface-3); }
+.in-turn--at { box-shadow: 0 0 0 2px var(--accent); }

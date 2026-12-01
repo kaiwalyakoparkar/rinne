@@ -15,6 +15,9 @@ import { Cmd, Palette, Shortcuts } from "./shell/Palette";
 import { useRunning, useFinished } from "./pages/loopStore";
 import { STATUS } from "./status";
 import { Approval, Inbox, usePending } from "./pages/Inbox";
+import { Library } from "./pages/Library";
+import { Usage } from "./pages/Usage";
+import { Search, paletteFind } from "./pages/Search";
 
 /** ⌘1–⌘7, in rail order. */
 const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "connections" }, { page: "schedules" }];
@@ -23,6 +26,7 @@ const TITLES: Record<Route["page"], string> = {
   home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
   workflow: "Harness", newworkflow: "New workflow", connections: "Connections", onboarding: "Welcome",
   schedules: "Schedules",
+  library: "Library", usage: "Usage", search: "Search",
 };
 
 function loadTheme(): "light" | "dark" {
@@ -144,6 +148,8 @@ export default function App() {
   }, [route.page]);
   const cmds: Cmd[] = [
     ...PAGES.map((r, i) => ({ group: `Page · ⌘${i + 1}`, label: TITLES[r.page], run: () => go(r) })),
+    ...(["library", "usage", "search"] as const).map((p) => ({ group: "Page", label: TITLES[p], run: () => go({ page: p }) })),
+    { group: "Page", label: "Plans and agent files", run: () => go({ page: "library", tab: "plans" }) },
     { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
     { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
@@ -174,6 +180,9 @@ export default function App() {
     case "bots": page = <Bots bot={route.bot} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
+    case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
+    case "usage": page = <Usage onError={setError} />; break;
+    case "search": page = <Search q={route.q} talk={route.talk} entry={route.entry} onError={setError} />; break;
     case "sessions": page = <Sessions open={route.session} create={route.create} onError={setError} />; break;
   }
   if (route.page === "onboarding") {
@@ -207,7 +216,7 @@ export default function App() {
             summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
-        {sheet === "palette" && <Palette cmds={cmds} onClose={() => setSheet(null)} />}
+        {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}
         {sheet === "keys" && <Shortcuts onClose={() => setSheet(null)} />}
       </div>
     </NavContext.Provider>
