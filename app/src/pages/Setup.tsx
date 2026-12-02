@@ -581,10 +581,8 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
     ...(g?.installed && !g.signed_in ? [{ key: "cn-gh", name: t("GitHub CLI"), el: <GitHubNeed onRecheck={ghCheck} onError={onError} /> }] : []),
     ...(env && !env.python_ok ? [{ key: "cn-py", name: t("Python 3.10+"), el: <PythonNeed env={env} /> }] : []),
   ];
-  // The first answer picks the tab when none was picked before: Needs you when something does, else All tools.
   const settled = !claude.busy && !!env && !!g;
-  useEffect(() => { if (settled && !tab) setTab(items.length ? "needs" : "all"); }, [settled]);
-  const cur = tab ?? "needs";
+  const cur = tab ?? "mac";
   const m = minutesAgo(claude.at, now);
   const checked = claude.busy ? t("Checking now…") : m < 1 ? t("Checked just now") : m === 1 ? t("Checked 1 min ago") : m < 60 ? t("Checked {n} min ago", { n: m }) : t("Checked over an hour ago");
   const parts: [string, Tone, () => void][] = [
@@ -595,9 +593,9 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
     ...(nFail ? [[nFail === 1 ? t("1 not working") : t("{n} not working", { n: nFail }), "bad", () => pick("needs")] as [string, Tone, () => void]] : []),
   ];
   const TABS: [Tab, string, number | null][] = [
+    ["mac", t("On this Mac"), 3],
     ["needs", t("Needs you"), claude.v || claude.err ? items.length : null],
     ["all", t("All tools"), claude.v ? 1 + list.length + tools.length : null],
-    ["mac", t("On this Mac"), 3],
     ["access", t("Agents' access"), null],
   ];
   const keys = (e: React.KeyboardEvent) => {
