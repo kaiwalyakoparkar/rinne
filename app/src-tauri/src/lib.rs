@@ -22,6 +22,7 @@ mod schedule;
 mod selftest;
 mod sessions;
 mod setup;
+mod tables;
 mod workflows;
 
 /// hc instance for this Rinne home: "rinne" for ~/Rinne, a separate one per RINNE_HOME so terminal names from
@@ -505,7 +506,17 @@ pub fn run() {
             project::task_stop,
             project::task_output,
             project::project_free_notes,
-            project::project_remove
+            project::project_remove,
+            tables::table_list,
+            tables::table_get,
+            tables::table_create,
+            tables::table_contacts,
+            tables::table_save,
+            tables::table_row,
+            tables::table_row_delete,
+            tables::table_delete,
+            tables::table_import_csv,
+            tables::table_export_csv
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
