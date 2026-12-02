@@ -1756,7 +1756,6 @@
  "export the flow": "exporter le flux",
  "export the table": "exporter la table",
  "failed · ": "échec · ",
- "finished": "terminé",
  "github-mcp-server stdio": "github-mcp-server stdio",
  "go to the Trash. Finder can put the file back.": "vont à la Corbeille. Le Finder peut remettre le fichier en place.",
  "goes to the Trash. Its memories and files stay.": "va à la Corbeille. Ses souvenirs et fichiers restent.",
@@ -1794,7 +1793,6 @@
  "move {base} to the Trash": "placer {base} dans la Corbeille",
  "move {name} to the Trash": "placer {name} dans la Corbeille",
  "muted": "muet",
- "need you ·": "vous attendent ·",
  "needs you to review a change": "attend que vous examiniez une modification",
  "newest cases, sealed until the final check": "cas les plus récents, scellés jusqu’à la vérification finale",
  "no price": "pas de prix",
@@ -1902,7 +1900,6 @@
  "{done} of {total} runs done": "{done} exécutions terminées sur {total}",
  "{file} is not there yet. Every session of this project is told about it once it is.": "{file} n’existe pas encore. Chaque session de ce projet en sera informée une fois créé.",
  "{floor} min {x} s": "{floor} min {x} s",
- "{inboxCount} need you": "{inboxCount} vous attendent",
  "{join} both changed {f}": "{join} ont tous deux modifié {f}",
  "{join} have gone back and forth 5 times": "{join} ont fait 5 allers-retours",
  "{label}. Use the left and right arrow keys to read each day.": "{label}. Utilisez les flèches gauche et droite pour lire chaque jour.",
@@ -1991,7 +1988,6 @@
  "Capital letters and extra spaces do not matter.": "Les majuscules et les espaces en trop n’ont pas d’importance.",
  "Change the right answer for: {x}": "Changer la bonne réponse pour : {x}",
  "Checked on the set-aside examples: {pct} % (it was {before} % before).": "Vérifié sur les exemples mis de côté : {pct} % (c’était {before} % avant).",
- "Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before).": "Vérifié sur les {of} exemples mis de côté : {right} bonnes réponses sur {of} (c’était {before_right} sur {of} avant).",
  "Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).": "Vérifié sur les {of} exemples mis de côté : {right} bonnes réponses sur {of} (c’était {before} sur {of} avant).",
  "Checking on the {aside} set-aside examples…": "Vérification sur les {aside} exemples mis de côté…",
  "Choose a session…": "Choisir une session…",
@@ -2336,5 +2332,9 @@
  "It has not tried your examples yet. Start practising to see how often it gets them right.": "Elle n’a pas encore essayé vos exemples. Lancez l’entraînement pour voir à quelle fréquence elle a juste.",
  "Added. It now has {n} examples to practise on.": "Ajouté. Elle a maintenant {n} exemples pour s’entraîner.",
  "It practises on it from the next practice.": "Elle s’en servira dès le prochain entraînement.",
- "Nothing changed, so there was nothing new to check on the set-aside examples.": "Rien n’a changé, il n’y avait donc rien de nouveau à vérifier sur les exemples mis de côté."
+ "Nothing changed, so there was nothing new to check on the set-aside examples.": "Rien n’a changé, il n’y avait donc rien de nouveau à vérifier sur les exemples mis de côté.",
+ "{n} finished": "Terminés : {n}",
+ "You skipped it": "Vous l’avez ignorée",
+ "1 thing needs you": "1 élément vous attend",
+ "{n} things need you": "{n} éléments vous attendent"
 }

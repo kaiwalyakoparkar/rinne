@@ -1756,7 +1756,6 @@
  "export the flow": "den Flow exportieren",
  "export the table": "die Tabelle exportieren",
  "failed · ": "fehlgeschlagen · ",
- "finished": "fertig",
  "github-mcp-server stdio": "github-mcp-server stdio",
  "go to the Trash. Finder can put the file back.": "kommen in den Papierkorb. Der Finder kann die Datei zurücklegen.",
  "goes to the Trash. Its memories and files stay.": "kommt in den Papierkorb. Seine Erinnerungen und Dateien bleiben.",
@@ -1794,7 +1793,6 @@
  "move {base} to the Trash": "{base} in den Papierkorb verschieben",
  "move {name} to the Trash": "{name} in den Papierkorb verschieben",
  "muted": "stumm",
- "need you ·": "brauchen Sie ·",
  "needs you to review a change": "braucht Sie, um eine Änderung zu prüfen",
  "newest cases, sealed until the final check": "neueste Fälle, versiegelt bis zur Abschlussprüfung",
  "no price": "kein Preis",
@@ -1902,7 +1900,6 @@
  "{done} of {total} runs done": "{done} von {total} Läufen fertig",
  "{file} is not there yet. Every session of this project is told about it once it is.": "{file} ist noch nicht da. Jede Sitzung dieses Projekts erfährt davon, sobald es da ist.",
  "{floor} min {x} s": "{floor} min {x} s",
- "{inboxCount} need you": "{inboxCount} brauchen Sie",
  "{join} both changed {f}": "{join} haben beide {f} geändert",
  "{join} have gone back and forth 5 times": "{join} haben 5-mal hin und her gewechselt",
  "{label}. Use the left and right arrow keys to read each day.": "{label}. Mit den Pfeiltasten links und rechts jeden Tag lesen.",
@@ -2221,7 +2218,6 @@
  "{plus}New job": "{plus}Neue Aufgabe",
  "{right} of {of} right": "{right} von {of} richtig",
  "{right} of {of} right on average.": "Im Schnitt {right} von {of} richtig.",
- "Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before).": "Geprüft an den {of} zurückgelegten Beispielen: {right} von {of} richtig (vorher {before_right} von {of}).",
  "Checking on the {aside} set-aside examples…": "Prüfung an den {aside} zurückgelegten Beispielen…",
  "Do you want to try this idea?": "Möchten Sie diese Idee ausprobieren?",
  "Finished practising: {pct} % (it was {before_pct} % at the start).": "Üben beendet: {pct} % (am Anfang {before_pct} %).",
@@ -2336,5 +2332,9 @@
  "It has not tried your examples yet. Start practising to see how often it gets them right.": "Es hat Ihre Beispiele noch nicht ausprobiert. Beginnen Sie mit dem Üben, um zu sehen, wie oft es sie richtig löst.",
  "Added. It now has {n} examples to practise on.": "Hinzugefügt. Es hat jetzt {n} Beispiele zum Üben.",
  "It practises on it from the next practice.": "Es übt ab dem nächsten Üben daran.",
- "Nothing changed, so there was nothing new to check on the set-aside examples.": "Nichts hat sich geändert, also gab es an den zurückgelegten Beispielen nichts Neues zu prüfen."
+ "Nothing changed, so there was nothing new to check on the set-aside examples.": "Nichts hat sich geändert, also gab es an den zurückgelegten Beispielen nichts Neues zu prüfen.",
+ "{n} finished": "Fertig: {n}",
+ "You skipped it": "Von Ihnen übersprungen",
+ "1 thing needs you": "1 Sache braucht Sie",
+ "{n} things need you": "{n} Sachen brauchen Sie"
 }

@@ -1756,7 +1756,6 @@
  "export the flow": "exportar el flujo",
  "export the table": "exportar la tabla",
  "failed · ": "falló · ",
- "finished": "terminado",
  "github-mcp-server stdio": "github-mcp-server stdio",
  "go to the Trash. Finder can put the file back.": "van a la Papelera. Finder puede recuperar el archivo.",
  "goes to the Trash. Its memories and files stay.": "va a la Papelera. Sus recuerdos y archivos se quedan.",
@@ -1794,7 +1793,6 @@
  "move {base} to the Trash": "mover {base} a la Papelera",
  "move {name} to the Trash": "mover {name} a la Papelera",
  "muted": "silenciado",
- "need you ·": "te necesitan ·",
  "needs you to review a change": "necesita que revises un cambio",
  "newest cases, sealed until the final check": "casos más recientes, sellados hasta la comprobación final",
  "no price": "sin precio",
@@ -1902,7 +1900,6 @@
  "{done} of {total} runs done": "{done} de {total} ejecuciones hechas",
  "{file} is not there yet. Every session of this project is told about it once it is.": "{file} aún no existe. A cada sesión de este proyecto se le informa de él en cuanto exista.",
  "{floor} min {x} s": "{floor} min {x} s",
- "{inboxCount} need you": "{inboxCount} te necesitan",
  "{join} both changed {f}": "{join} cambiaron ambos {f}",
  "{join} have gone back and forth 5 times": "{join} han ido y vuelto 5 veces",
  "{label}. Use the left and right arrow keys to read each day.": "{label}. Usa las flechas izquierda y derecha para leer cada día.",
@@ -1991,7 +1988,6 @@
  "Capital letters and extra spaces do not matter.": "Las mayúsculas y los espacios de más no importan.",
  "Change the right answer for: {x}": "Cambiar la respuesta correcta de: {x}",
  "Checked on the set-aside examples: {pct} % (it was {before} % before).": "Comprobado con los ejemplos reservados: {pct} % (antes era {before} %).",
- "Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before).": "Comprobado con los {of} ejemplos reservados: {right} de {of} correctas (antes {before_right} de {of}).",
  "Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).": "Comprobado con los {of} ejemplos reservados: {right} de {of} correctas (antes {before} de {of}).",
  "Checking on the {aside} set-aside examples…": "Comprobando con los {aside} ejemplos reservados…",
  "Choose a session…": "Elegir una sesión…",
@@ -2336,5 +2332,9 @@
  "It has not tried your examples yet. Start practising to see how often it gets them right.": "Aún no ha probado tus ejemplos. Empieza a practicar para ver con qué frecuencia acierta.",
  "Added. It now has {n} examples to practise on.": "Añadido. Ahora tiene {n} ejemplos para practicar.",
  "It practises on it from the next practice.": "Lo usará desde la próxima práctica.",
- "Nothing changed, so there was nothing new to check on the set-aside examples.": "No cambió nada, así que no había nada nuevo que comprobar con los ejemplos reservados."
+ "Nothing changed, so there was nothing new to check on the set-aside examples.": "No cambió nada, así que no había nada nuevo que comprobar con los ejemplos reservados.",
+ "{n} finished": "Terminados: {n}",
+ "You skipped it": "La omitiste",
+ "1 thing needs you": "1 cosa te necesita",
+ "{n} things need you": "{n} cosas te necesitan"
 }
