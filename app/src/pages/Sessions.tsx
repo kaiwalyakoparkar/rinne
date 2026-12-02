@@ -429,7 +429,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         {s && s.state === "live" && s.activity === "trust" && <div style={{ padding: 12, minWidth: 0 }}><TrustCard id={term} copy={s.copy} onError={onError} /></div>}
         {!s ? <div className="empty" style={{ flex: 1 }}><p>Starting…</p></div>
           : s.state === "live"
-            ? <div style={{ flex: 1, minHeight: s.activity === "trust" ? 120 : 200, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>
+            ? <div style={{ flex: 1, minHeight: s.activity === "trust" ? 120 : 200, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} files={!s.bot} /></div>
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? "This session is merged" : s.state === "finished" ? "This session ended" : "This session stopped"}</h2><p>{s.status === "merged" ? `Its work is in ${ws!.base}.` : "Its own copy and branch are kept."}</p>
                 {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>Open on the Bots page</button>}
                 {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>Resume</button>}

@@ -480,3 +480,12 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .tf-find .input { min-height: 28px; width: 180px; min-width: 0; flex: 1; }
 .tf-find .btn--icon { width: 28px; height: 28px; }
 .tf-count { min-width: 64px; text-align: right; white-space: nowrap; }
+.tf-drop { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 16px; outline: 2px dashed var(--accent); outline-offset: -6px; background: var(--ink-a18); pointer-events: none; }
+.tf-drop > span { padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 13px; text-align: center; }
+/* Editing: line numbers in the coloured copy under the text, so they follow wrapped lines too. */
+.pj-edit .pj-stack > * { padding-left: 68px; }
+.pj-eline { position: relative; min-height: 20px; }
+.pj-eline::before { content: attr(data-n); position: absolute; left: -64px; width: 44px; text-align: right; color: var(--ink-5); font-style: normal; }
+.pj-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.pj-find .input { min-height: 28px; min-width: 0; flex: 1; max-width: 280px; }
+.pj-find .btn--icon { width: 28px; height: 28px; }

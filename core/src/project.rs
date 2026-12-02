@@ -618,17 +618,35 @@ pub fn add_file(ws: &Workspace, home: &Path, user_home: &Path, from: &Path) -> R
     if src.metadata()?.len() > ADD_LIMIT {
         bail!("{} is over 200 MB.", name_of(&p));
     }
+    store(ws, &name_of(&p), &mut src)
+}
+
+/// A picture pasted into a session: no file of its own yet. `name` is only a suggestion; it is made safe here.
+pub fn add_bytes(ws: &Workspace, name: &str, bytes: &[u8]) -> Result<String> {
+    if bytes.len() as u64 > ADD_LIMIT {
+        bail!("That is over 200 MB.");
+    }
+    let clean: String = name.chars().filter(|c| !c.is_control() && *c != '/').collect::<String>().trim_start_matches('.').chars().take(100).collect();
+    let clean = if clean.trim().is_empty() { "pasted".to_string() } else { clean.trim().to_owned() };
+    if clean.to_lowercase().starts_with(".env") || is_git(&clean) {
+        bail!("That name is not used for an added file.");
+    }
+    store(ws, &clean, &mut std::io::Cursor::new(bytes))
+}
+
+/// Copy into added-files/ under `name`, or `name 2`, … Never replaces one. Returns the name used.
+fn store(ws: &Workspace, name: &str, src: &mut impl Read) -> Result<String> {
     let n = notes(ws, true)?;
     if fs::symlink_metadata(n.join("added-files")).is_err() {
         mkdir_safe(&n.join("added-files"))?;
     }
     let dir = existing(&n, "added-files")?;
-    let name = name_of(&p);
+    let name = name.to_owned();
     let (stem, ext) = match name.rsplit_once('.') { Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")), _ => (name.clone(), String::new()) };
     for i in 1..1000 {
         let name = if i == 1 { name.clone() } else { format!("{stem} {i}{ext}") };
         match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(O_NOFOLLOW_ANY).open(dir.join(&name)) {
-            Ok(mut out) => { std::io::copy(&mut src, &mut out)?; return Ok(name); }
+            Ok(mut out) => { std::io::copy(src, &mut out)?; return Ok(name); }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
@@ -1244,6 +1262,10 @@ mod tests {
             assert!(add(bad.clone()).is_err(), "{}", bad.display());
         }
         assert_eq!(read_notes(&f.ws).added, ["a 2.txt", "a.txt"]);
+        assert_eq!(add_bytes(&f.ws, "a.txt", b"x").unwrap(), "a 3.txt");
+        assert_eq!(add_bytes(&f.ws, "../../x/shot.png", b"x").unwrap(), "xshot.png", "no folder in a pasted name");
+        assert_eq!(add_bytes(&f.ws, "\n", b"x").unwrap(), "pasted");
+        assert_eq!(add_bytes(&f.ws, ".env", b"x").unwrap(), "env", "never a hidden file");
         fs::rename(&other, f.base.join("moved")).unwrap();
         symlink(&f.user, &other).unwrap();
         assert!(root(&f.ws, "folder:0").is_err() && add_dir_args(&f.ws).is_empty(), "swapped for a link");
@@ -1295,6 +1317,21 @@ mod tests {
         symlink(f.base.join("evil.json"), dir.join("tasks.json")).unwrap();
         fs::write(f.base.join("evil.json"), r#"{"tasks":[{"label":"x","type":"shell","command":"ls"}]}"#).unwrap();
         assert!(tasks(&f.ws, &f.user).is_err(), "a tasks.json that is a link out of the repo is not read");
+    }
+
+    #[test]
+    fn a_folder_renames_whole_and_is_given_to_the_trash_as_itself() {
+        let f = fix();
+        let r = f.root("repo");
+        rename(&r, "src", "code").unwrap();
+        assert_eq!(read_text(&r, "code/a.rs").unwrap(), "fn a() {}\n");
+        new_folder(&r, "other").unwrap();
+        assert!(rename(&r, "code", "other").is_err(), "never replaces a folder");
+        assert!(rename(&r, "code", "../out").is_err() && rename(&r, "", "x").is_err());
+        symlink(f.base.join("user"), r.join("link")).unwrap();
+        assert_eq!(trash_path(&r, "link").unwrap(), r.join("link"), "a link goes, not what it points to");
+        assert_eq!(trash_path(&r, "code").unwrap(), r.join("code"));
+        assert!(trash_path(&r, "").is_err(), "never the whole root");
     }
 
     #[test]

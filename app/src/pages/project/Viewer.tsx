@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { stepTo } from "../sessions/term";
 import { failed } from "../../api";
 import { Markdown } from "../Markdown";
 import { icons } from "../../shell/Shell";
@@ -77,8 +78,24 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
   const ask = (a: "line" | "rename" | "trash") => { setValue(a === "rename" ? name : ""); setAsking(asking === a ? null : a); };
   const json = tab === "preview" && ext === "json" ? jsonError(text) : null;
 
+  // Find in this file (⌘F): every match ignoring case; the current one's line is marked and scrolled to.
+  const [find, setFind] = useState<{ q: string; at: number } | null>(null);
+  const [sel, setSel] = useState<[number, number] | undefined>();
+  const findBox = useRef<HTMLInputElement>(null);
+  const hits = useMemo(() => {
+    const out: number[] = [], s = text.toLowerCase(), n = find?.q.toLowerCase() ?? "";
+    if (n) for (let i = s.indexOf(n); i >= 0 && out.length < 5000; i = s.indexOf(n, i + n.length)) out.push(i);
+    return out;
+  }, [text, find?.q]);
+  const pos = find && hits.length ? hits[Math.min(find.at, hits.length) - 1] : null;
+  const markLine = pos == null ? undefined : text.slice(0, pos).split("\n").length;
+  useEffect(() => { if (markLine) { setTab("text"); if (!draft) setGoto(markLine); } }, [markLine, pos]);
+  const openFind = () => { if (!isText) return; setFind((f) => f ?? { q: "", at: 1 }); requestAnimationFrame(() => findBox.current?.select()); };
+  const closeFind = () => { if (draft && pos != null && find) setSel([pos, pos + find.q.length]); setFind(null); };
+  const step = (d: 1 | -1) => setFind((f) => (f && hits.length ? { ...f, at: stepTo(f.at, hits.length, d) } : f));
+
   return (
-    <section className="pj-viewer" aria-label={`File ${rel}`}>
+    <section className="pj-viewer" aria-label={`File ${rel}`} onKeyDown={(e) => { if (e.metaKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "f" && isText) { e.preventDefault(); e.stopPropagation(); openFind(); } }}>
       <div className="pj-vhead">
         <span className="in-grow"><b className="in-trunc" style={{ display: "block" }} title={rel}>{name}{draft && <span title="Not saved"> •</span>}</b><span className="small in-trunc" style={{ display: "block", fontSize: 12 }} title={rel}>{rel}{file && ` · ${fileSize(file.size)}`}</span></span>
         {draft ? <>
@@ -97,6 +114,7 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
           <button className="btn btn--ghost btn--sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap on" : "Wrap off"}</button>
           <button className="btn btn--ghost btn--sm" aria-expanded={asking === "line"} onClick={() => ask("line")}>Go to line</button>
         </>}
+        {isText && <button className="btn btn--ghost btn--sm" aria-expanded={!!find} title="Find in this file · ⌘F" onClick={() => (find ? closeFind() : openFind())}>Find</button>}
         {isText && <button className="btn btn--ghost btn--sm" onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => onError("Could not copy the file."))}>{copied ? "Copied" : "Copy"}</button>}
         {onMoved && !note && <>
           <button className="btn btn--ghost btn--sm" aria-expanded={asking === "rename"} onClick={() => ask("rename")}>Rename</button>
@@ -110,6 +128,19 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
             : <input className="input in-grow" autoFocus style={{ minHeight: 32 }} aria-label={asking === "line" ? "Line number" : "New name"} placeholder={asking === "line" ? "Line number" : "New name"} inputMode={asking === "line" ? "numeric" : undefined} value={value} onChange={(e) => setValue(e.target.value)} />}
           <button className="btn btn--secondary btn--sm" autoFocus={asking === "trash"} disabled={asking === "line" ? !(Number(value) > 0) : asking === "rename" && (!value.trim() || value.trim() === name)}>{asking === "line" ? "Go" : asking === "rename" ? "Rename" : "Move to Trash"}</button>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsking(null)}>Cancel</button>
+        </form>
+      )}
+      {find && (
+        <form role="search" aria-label={`Find in ${name}`} className="pj-find" onSubmit={(e) => e.preventDefault()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFind(); }
+            else if (e.key === "Enter" || (e.metaKey && e.key.toLowerCase() === "g")) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+          }}>
+          <input ref={findBox} className="input" aria-label="Text to find" placeholder="Find in this file" value={find.q} onChange={(e) => setFind({ q: e.target.value, at: 1 })} />
+          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : hits.length ? `${Math.min(find.at, hits.length)} of ${hits.length}${hits.length >= 5000 ? "+" : ""}` : "No match"}</span>
+          <button type="button" className="btn--icon" aria-label="Previous match" title="Previous · ⇧↵" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
+          <button type="button" className="btn--icon" aria-label="Next match" title="Next · ↵" disabled={!hits.length} onClick={() => step(1)}>↓</button>
+          <button type="button" className="btn--icon" aria-label="Close find" title={draft ? "Close and select the match · esc" : "Close · esc"} onClick={closeFind}>✕</button>
         </form>
       )}
       {(stale || conflict) && draft && (
@@ -130,7 +161,7 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
             : tab === "preview" && canPreview ? (
               ext === "json" ? (json ? <div className="pj-pad"><p role="alert" style={{ color: "var(--danger)" }}>Line {json.line}, column {json.col}: {json.message}</p><button className="btn btn--secondary btn--sm" style={{ marginTop: 8 }} onClick={() => { setTab("text"); setGoto(json.line); }}>Show line {json.line}</button></div> : <div className="pj-pad mono" style={{ fontSize: 13 }}><JsonTree value={JSON.parse(text)} /></div>)
               : ext.startsWith("htm") ? <HtmlPreview text={text} name={name} /> : <div className="pj-pad"><Markdown text={text} /></div>)
-            : draft ? <CodeEdit text={draft.text} name={name} wrap={wrap} line={goto} onChange={(t) => setDraft({ ...draft, text: t })} onSave={() => save()} />
+            : draft ? <CodeEdit text={draft.text} name={name} wrap={wrap} line={goto} mark={find ? markLine : undefined} sel={sel} onChange={(t) => setDraft({ ...draft, text: t })} onSave={() => save()} />
             : <CodeView text={text} name={name} wrap={wrap} line={goto} />}
         </div>}
     </section>

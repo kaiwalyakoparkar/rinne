@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { failed } from "../../api";
-import { FileNode, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
+import { base, beside, FileNode, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
 import { hasDraft, Viewer } from "./Viewer";
 
 /** Drag, or ←/→ when focused, to resize what is beside it; double-click resets. `from`: which side the sized panel is on. */
@@ -76,6 +76,19 @@ export function ProjectFiles({ ws, onError, show }: TabProps & { show?: { at: st
       setMaking(null); setName(""); setVersion((v) => v + 1);
     } catch (x) { onError(failed(`make the ${making}`, x)); }
   }
+  // A chosen folder: rename it, or move it (and all in it) to the Trash.
+  const [folderAsk, setFolderAsk] = useState<{ kind: "rename" | "trash"; name: string } | null>(null);
+  async function folderAct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sel || !folderAsk) return;
+    try {
+      if (folderAsk.kind === "rename") { const to = beside(sel, folderAsk.name.trim()); await proj.rename(slug, at, sel, to); setSel(to); }
+      else { await proj.trash(slug, at, sel); setSel(null); }
+      setOpen((o) => new Set([...o].filter((x) => x !== sel && !x.startsWith(`${sel}/`))));
+      if (file && (file.rel === sel || file.rel.startsWith(`${sel}/`))) setFile(null);
+      setFolderAsk(null); setVersion((v) => v + 1);
+    } catch (x) { onError(failed(folderAsk.kind === "rename" ? `rename ${base(sel)}` : `move ${base(sel)} to the Trash`, x)); }
+  }
   const places: [string, string][] = [["repo", `Repo · ${ws.base}`], ...ws.sessions.filter((s) => s.copy && s.status === "active").map((s) => [`session:${s.name}`, `Session · ${s.name}`] as [string, string]), ...(hasNotes ? [["notes", "Project notes"] as [string, string]] : []), ...folders.map((f, i) => [`folder:${i}`, `Attached · ${f.slice(f.lastIndexOf("/") + 1)}`] as [string, string])];
   return (
     <div className="pj-files">
@@ -90,6 +103,19 @@ export function ProjectFiles({ ws, onError, show }: TabProps & { show?: { at: st
         {making && <form className="stack" style={{ gap: 6 }} onSubmit={make} onKeyDown={(e) => { if (e.key === "Escape") setMaking(null); }}>
           <input className="input" autoFocus style={{ minHeight: 32, minWidth: 0 }} aria-label={`Name of the new ${making}`} placeholder={`${inDir}name`} value={name} onChange={(e) => setName(e.target.value)} />
           <div className="row" style={{ gap: 4 }}><button className="btn btn--primary btn--sm" disabled={!name.trim()}>Make {making}</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setMaking(null)}>Cancel</button></div>
+        </form>}
+        {sel && selDir && !hits && <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
+          <span className="small in-trunc" style={{ flex: 1, minWidth: 0 }} title={sel}>{base(sel)}/</span>
+          <button className="btn btn--ghost btn--sm" aria-expanded={folderAsk?.kind === "rename"} onClick={() => setFolderAsk(folderAsk?.kind === "rename" ? null : { kind: "rename", name: base(sel) })}>Rename</button>
+          <button className="btn btn--ghost btn--sm" aria-expanded={folderAsk?.kind === "trash"} onClick={() => setFolderAsk(folderAsk?.kind === "trash" ? null : { kind: "trash", name: "" })}>Trash</button>
+        </div>}
+        {folderAsk && sel && selDir && <form className="stack" style={{ gap: 6 }} onSubmit={folderAct} onKeyDown={(e) => { if (e.key === "Escape") setFolderAsk(null); }}>
+          {folderAsk.kind === "rename" ? <input className="input" autoFocus style={{ minHeight: 32, minWidth: 0 }} aria-label="New folder name" value={folderAsk.name} onChange={(e) => setFolderAsk({ ...folderAsk, name: e.target.value })} />
+            : <span className="small">Move {base(sel)} and everything in it to the Trash? You can put it back from there.</span>}
+          <div className="row" style={{ gap: 4 }}>
+            <button className="btn btn--secondary btn--sm" autoFocus={folderAsk.kind === "trash"} disabled={folderAsk.kind === "rename" && (!folderAsk.name.trim() || folderAsk.name.trim() === base(sel))}>{folderAsk.kind === "rename" ? "Rename" : "Move to Trash"}</button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFolderAsk(null)}>Cancel</button>
+          </div>
         </form>}
         <div className="pj-tree" role="tree" aria-label="File tree">
           {hits ? <>{hits.length === 0 && <p className="small" style={{ padding: 8 }}>No file name matches.</p>}{hits.map((h) => <button key={h} role="treeitem" aria-selected={file?.rel === h} className="pj-node" title={h} onClick={() => { setFile({ rel: h }); setSel(h); setSelDir(false); }}><span className="in-trunc" style={{ direction: "rtl", textAlign: "left" }}>{h}</span></button>)}</>

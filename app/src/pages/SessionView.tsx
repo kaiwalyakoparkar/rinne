@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { failed } from "../api";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { findAll, stepTo } from "./sessions/find";
+import { base64, findAll, stepTo, typedPath } from "./sessions/term";
 
 type SessionEvent = { type: "Data"; b64: string } | { type: "Closed" };
 const decode = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
@@ -29,11 +31,37 @@ export const PATH = /(?<![\w/.:@-])((?:\.{0,2}\/)?(?:[\w@.+-]+\/)+[\w@.+-]*\w|[\
  * while the window is covered, so the drawn rows can lag behind what the terminal holds. */
 export const liveTerms = new Set<Terminal>();
 
-export default function SessionView({ id, onError }: { id: string; onError: (msg: string) => void }) {
+/** `files`: a file dropped on it, or a picture pasted, is copied to the project's added files and its path typed into
+ * the prompt, never sent by itself (project sessions only; bots have their own attachments). */
+export default function SessionView({ id, onError, files }: { id: string; onError: (msg: string) => void; files?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [lost, setLost] = useState(false);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!files) return;
+    const add = (a: { path?: string; name?: string; data?: string }) => invoke<string>("session_add_file", { term: id, path: a.path ?? null, name: a.name ?? null, data: a.data ?? null })
+      .then((p) => invoke("session_write", { id, data: `${typedPath(p)} ` })).then(() => term.current?.focus())
+      .catch((e) => onError(failed(`add ${a.name ?? a.path?.split("/").pop() ?? "the file"}`, e)));
+    const paste = (e: ClipboardEvent) => {
+      const pic = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+      if (!pic || e.clipboardData?.getData("text/plain")) return; // text pastes as text
+      e.preventDefault(); e.stopPropagation();
+      pic.arrayBuffer().then((b) => add({ name: pic.name && pic.name !== "image.png" ? pic.name : `pasted ${new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".")}.${pic.type.split("/")[1] || "png"}`, data: base64(b) }));
+    };
+    const el = box.current!;
+    el.addEventListener("paste", paste, true);
+    // Tauri gives dropped files with their real paths, for the whole window: take only drops over this terminal.
+    const inside = (p?: { x: number; y: number }) => { const r = el.getBoundingClientRect(), x = (p?.x ?? -1) / devicePixelRatio, y = (p?.y ?? -1) / devicePixelRatio; return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+    const un = isTauri() ? getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload, at = p.type === "leave" ? false : inside(p.position) && !document.querySelector("[role=dialog]");
+      setOver(at && p.type !== "drop");
+      if (p.type === "drop" && at) (async () => { for (const path of p.paths) await add({ path }); })();
+    }) : null;
+    return () => { el.removeEventListener("paste", paste, true); un?.then((f) => f()).catch(() => {}); };
+  }, [id, files]);
   /** Find in the terminal (⌘F): what is looked for, how many matches, and which one is selected (1-based). */
   const [find, setFind] = useState<{ q: string; n: number; at: number } | null>(null);
   const findBox = useRef<HTMLInputElement>(null);
@@ -150,8 +178,9 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
   }, [id]);
 
   return (
-    <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+    <div ref={box} style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
+      {over && <div className="tf-drop" aria-hidden="true"><span>Drop to add a copy to the project and type its path here</span></div>}
       {find && (
         <form role="search" aria-label="Find in the terminal" className="tf-find" onSubmit={(e) => e.preventDefault()}
           onKeyDown={(e) => {

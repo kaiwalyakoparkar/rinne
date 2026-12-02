@@ -64,10 +64,19 @@ export const CodeView = memo(function CodeView({ text, name, wrap, line }: { tex
 });
 
 /** The text is typed in a see-through textarea over its coloured copy: same font, same wrapping. */
-export function CodeEdit({ text, name, wrap, line, onChange, onSave }: { text: string; name: string; wrap: boolean; line?: number; onChange: (t: string) => void; onSave: () => void }) {
+export function CodeEdit({ text, name, wrap, line, mark, sel, onChange, onSave }: { text: string; name: string; wrap: boolean; line?: number; /** A line (from 1) to mark and scroll to, keeping focus where it is: Find. */ mark?: number; /** [start, end] to select: Find closed on a match. */ sel?: [number, number]; onChange: (t: string) => void; onSave: () => void }) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const colour = text.length <= COLOUR_LIMIT / 3;
-  const tok = useMemo(() => (colour ? tokens(text, extOf(name)) : []), [text, name, colour]);
+  // One block per line, numbered by CSS: the numbers wrap with their line, as the text above them does.
+  const rows = useMemo(() => (colour ? linesOf(text, extOf(name)) : text.split("\n").map((l): Tok[] => [["", l]])), [text, name, colour]);
+  useEffect(() => {
+    const t = ta.current;
+    if (!t || !sel) return;
+    t.focus();
+    t.setSelectionRange(sel[0], sel[1]);
+    t.closest(".pj-edit")?.scrollTo({ top: Math.max(0, text.slice(0, sel[0]).split("\n").length * 20 - 200) });
+  }, [sel?.[0], sel?.[1]]);
+  useEffect(() => { if (mark) ta.current?.closest(".pj-edit")?.scrollTo({ top: Math.max(0, mark * 20 - 200) }); }, [mark]);
   const go = (n: number) => {
     const t = ta.current, rows = text.split("\n");
     if (!t) return;
@@ -80,7 +89,7 @@ export function CodeEdit({ text, name, wrap, line, onChange, onSave }: { text: s
   return (
     <div className={`pj-edit ${wrap ? "pj-wrap" : ""}`}>
       <div className="pj-stack">
-        <pre aria-hidden="true" style={{ visibility: colour ? "visible" : "hidden" }}>{colour ? spans(tok) : text}{"\n"}</pre>
+        <pre aria-hidden="true" style={colour ? undefined : { color: "transparent" }}>{rows.map((l, i) => <div key={i} className={`pj-eline ${mark === i + 1 ? "pj-line--on" : ""}`} data-n={i + 1}>{spans(l)}</div>)}</pre>
         <textarea ref={ta} aria-label={`Edit ${name}`} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap={wrap ? "soft" : "off"} style={{ color: colour ? "transparent" : "var(--ink)" }}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.metaKey && e.key.toLowerCase() === "s") { e.preventDefault(); onSave(); } }} />

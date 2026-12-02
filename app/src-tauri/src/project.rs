@@ -233,15 +233,42 @@ pub struct Place {
 /// The file behind a path printed in a session's terminal (`<project>--<session>`).
 #[tauri::command(async)]
 pub fn project_locate(term: String, text: String) -> Result<Place, String> {
+    let (w, name) = session_of(&term)?;
+    let (at, rel) = project::locate(&w, &name, &text).map_err(e)?;
+    Ok(Place { slug: w.slug, at, rel })
+}
+
+/// The project and session behind a session's terminal (`<project>--<session>`).
+fn session_of(term: &str) -> Result<(Workspace, String), String> {
     // A project's name may have "--" in it, so find the one that really has this session.
     for w in Workspace::list(&home()) {
         let Some(name) = term.strip_prefix(&format!("{}--", w.slug)) else { continue };
         if w.registry().is_ok_and(|r| r.sessions.iter().any(|s| s.name == name)) {
-            let (at, rel) = project::locate(&w, name, &text).map_err(e)?;
-            return Ok(Place { slug: w.slug, at, rel });
+            let name = name.to_owned();
+            return Ok((w, name));
         }
     }
     Err("That session does not belong to a project.".into())
+}
+
+/// A file dropped (`path`) or a picture pasted (`name` + base64 `data`) on a session: copied into the project's
+/// added-files. Returns the copy's full path, which the page types into the prompt (and never sends by itself).
+#[tauri::command(async)]
+pub fn session_add_file(term: String, path: Option<String>, name: Option<String>, data: Option<String>) -> Result<String, String> {
+    let (w, session) = session_of(&term)?;
+    if rinne_core::insight::is_bot(&home(), &w.slug, &session) {
+        return Err("This is a bot's session. Attach files on the Bots page.".into());
+    }
+    let added = match (path, data) {
+        (Some(p), None) => project::add_file(&w, &home(), &user_home()?, &rinne_core::workspace::clean_path(&p)).map_err(e)?,
+        (None, Some(d)) => {
+            let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d.as_bytes()).map_err(|_| "The pasted picture could not be read.".to_string())?;
+            project::add_bytes(&w, name.as_deref().unwrap_or("pasted.png"), &bytes).map_err(e)?
+        }
+        _ => return Err("Give a file or a picture.".into()),
+    };
+    let dir = project::notes_dir(&w).canonicalize().map_err(e)?;
+    Ok(dir.join("added-files").join(added).to_string_lossy().into_owned())
 }
 
 #[tauri::command(async)]
