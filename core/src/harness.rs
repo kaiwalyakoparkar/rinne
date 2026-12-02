@@ -347,6 +347,9 @@ def _items(v):
     if isinstance(v, list):
         return [str(x).strip() for x in v if str(x).strip()]
     return [x.strip() for x in str(v or "").split(",") if x.strip()]
+def _and(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 "#;
 
 const EXACT: &str = r#"
@@ -355,7 +358,7 @@ def score(output, label):
     want = ", ".join(_items(label)) if isinstance(label, list) else ("" if label is None else str(label))
     if _norm(said) == _norm(want):
         return {"score": 1.0, "failed": [], "reason": "Same as the right answer."}
-    return {"score": 0.0, "failed": ["answer differs"], "reason": "It said %r; the right answer is %r." % (said[:200], want[:200])}
+    return {"score": 0.0, "failed": ["answer differs"], "reason": "It said \u201c%s\u201d, but the right answer is \u201c%s\u201d." % (said[:200], want[:200])}
 "#;
 
 const LABELS: &str = r#"
@@ -368,13 +371,14 @@ def score(output, label):
     invented = {x for x in wrong if allowed and x not in allowed}
     s = 1.0 if not truth and not said else max(0.0, (len(good) - len(wrong)) / max(len(truth), 1))
     failed, why = [], []
+    extra = wrong - invented
     if missing:
-        failed.append("missed a label"); why.append("missing: " + ", ".join(sorted(missing)))
-    if wrong - invented:
-        failed.append("extra label"); why.append("not right: " + ", ".join(sorted(wrong - invented)))
+        failed.append("missed a label"); why.append("It left out %s." % _and(sorted(missing)))
+    if extra:
+        failed.append("extra label"); why.append(("%s is not one of the right tags." if len(extra) == 1 else "%s are not among the right tags.") % _and(sorted(extra)))
     if invented:
-        failed.append("invented label"); why.append("not on the list: " + ", ".join(sorted(invented)))
-    return {"score": round(s, 4), "failed": failed, "reason": "; ".join(why) or "All labels right."}
+        failed.append("invented label"); why.append(("%s is not on the list of tags." if len(invented) == 1 else "%s are not on the list of tags.") % _and(sorted(invented)))
+    return {"score": round(s, 4), "failed": failed, "reason": " ".join(why) or "All the tags are right."}
 "#;
 
 const CONTAINS: &str = r#"
@@ -388,10 +392,10 @@ def score(output, label):
     s = 1.0 if total == 0 else (total - len(missing) - len(present)) / total
     failed, why = [], []
     if missing:
-        failed.append("missing a required word"); why.append("missing: " + ", ".join(missing))
+        failed.append("missing a required word"); why.append("It does not say %s." % _and(missing))
     if present:
-        failed.append("has a word it must not"); why.append("must not say: " + ", ".join(present))
-    return {"score": round(s, 4), "failed": failed, "reason": "; ".join(why) or "Has every word it needs and none it must not."}
+        failed.append("has a word it must not"); why.append("It says %s, which it must not." % _and(present))
+    return {"score": round(s, 4), "failed": failed, "reason": " ".join(why) or "It says every word it needs and none it must not."}
 "#;
 
 const NUMBER: &str = r#"
@@ -407,8 +411,8 @@ def score(output, label):
     if want is None:
         return {"score": 0.0, "failed": ["no right number"], "reason": "The right answer is not a number."}
     if abs(said - want) <= tol + 1e-9:
-        return {"score": 1.0, "failed": [], "reason": "%g is within %g of %g." % (said, tol, want)}
-    return {"score": 0.0, "failed": ["number off"], "reason": "%g is more than %g away from %g." % (said, tol, want)}
+        return {"score": 1.0, "failed": [], "reason": "%g is close enough to the right answer, %g (within %g)." % (said, want, tol)}
+    return {"score": 0.0, "failed": ["number off"], "reason": "%g is more than %g away from the right answer, %g." % (said, tol, want)}
 "#;
 
 const FIELDS: &str = r#"
@@ -434,7 +438,7 @@ def score(output, label):
     wrong = [n for n in names if _norm(got.get(_norm(n))) != _norm(want.get(n))]
     s = 1.0 if not names else (len(names) - len(wrong)) / len(names)
     return {"score": round(s, 4), "failed": ["field " + n for n in wrong],
-            "reason": ("wrong or missing: " + ", ".join(wrong)) if wrong else "Every field matches."}
+            "reason": (("%s is wrong or missing." if len(wrong) == 1 else "%s are wrong or missing.") % _and(wrong)) if wrong else "Every field matches."}
 "#;
 
 /// A rubric check never runs Python; if it ever did, it fails, and a failed score is unscored, never 0.
@@ -1434,7 +1438,9 @@ mod tests {
         let half = run(&c, "LABELS: bug", json!(["bug", "needs-repro"])).await;
         assert_eq!(half["score"], 0.5);
         assert_eq!(half["failed"], json!(["missed a label"]));
-        assert!(half["reason"].as_str().unwrap().contains("missing: needs-repro"));
+        assert_eq!(half["reason"], "It left out needs-repro.");
+        assert_eq!(run(&c, "LABELS: bug, docs", json!(["docs"])).await["reason"], "bug is not one of the right tags.", "a plain sentence, not \"not right: bug\"");
+        assert_eq!(run(&c, "LABELS: docs, cache, ui", json!(["docs"])).await["reason"], "cache and ui are not on the list of tags.");
         // 2 right, 1 wrong, of 2 → (2-1)/2
         assert_eq!(run(&c, "LABELS: bug, needs-repro, feature", json!(["bug", "needs-repro"])).await["score"], 0.5);
         let inv = run(&c, "LABELS: bug, cache", json!(["bug"])).await;
@@ -1447,7 +1453,8 @@ mod tests {
     async fn contains_number_and_fields_checks() {
         let c = Check { words: Some(strings(&["root cause"])), must_not: Some(strings(&["sorry"])), ..ck(CheckKind::Contains) };
         assert_eq!(run(&c, "The Root  Cause is X.", Value::Null).await["score"], 1.0);
-        assert_eq!(run(&c, "Sorry, the root cause is X.", Value::Null).await["score"], 0.5);
+        let sorry = run(&c, "Sorry, the root cause is X.", Value::Null).await;
+        assert_eq!((sorry["score"].clone(), sorry["reason"].clone()), (json!(0.5), json!("It says sorry, which it must not.")));
         let from_answer = ck(CheckKind::Contains);
         assert_eq!(run(&from_answer, "it mentions alpha and beta", json!(["alpha", "gamma"])).await["score"], 0.5);
 
@@ -1462,6 +1469,7 @@ mod tests {
         let one = run(&f, "amount: 12.50\ndate: 2026-03-02", want).await;
         assert_eq!(one["score"], 0.5);
         assert_eq!(one["failed"], json!(["field date"]));
+        assert_eq!(one["reason"], "date is wrong or missing.");
     }
 
     #[tokio::test]

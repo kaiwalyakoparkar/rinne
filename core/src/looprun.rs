@@ -291,7 +291,9 @@ others). Read the report below, failures.md and tuner/journal.md. Make exactly O
 add, reword or remove one rule. Never edit worker/.claude/settings.json, cases/, worker/cache/ or anything outside \
 worker/; if the worker needs a permission, append the request to tuner/proposals.md instead. Rules tagged like (F2) \
 trace to a logged failure: you may reword them, never delete them. You never see the right answers. When done, reply \
-in this exact format:\nREASON: <one sentence>\nPREDICT: <one sentence>";
+in this exact format:\nREASON: <one sentence>\nPREDICT: <one sentence>\nThe person who reads these two sentences is \
+not an expert: say in plain words what the change does to the answers, without words like case, label, holdout or \
+worker.";
 
 /// Run every job `repeats` times on its own copy of `worker`, in parallel, and score each run.
 async fn run_batch(cfg: &LoopConfig, code: &Scorer, jobs: &[Job], worker: &Path, dir: &Path, repeats: usize, on: &Arc<dyn Fn(LoopEvent) + Send + Sync>) -> Result<(Batch, usize)> {
