@@ -5,6 +5,7 @@ use crate::loops::home;
 use crate::sessions::{model_args, start_session, terminals, StartOpts};
 use crate::{bots, AppState};
 use rinne_core::schedule::{self as core, Clock, Due, Record, Run, Schedule, Store, Target};
+use rinne_core::workflow::Workflow;
 use rinne_core::workspace::Workspace;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -75,12 +76,13 @@ impl From<String> for Stop {
 }
 
 fn new_run(rec: &Record, trigger: &str, result: &str, reason: &str) -> Run {
-    let (bot, flow) = match &rec.s.target {
-        Target::Bot { slug, .. } => (Some(slug.clone()), None),
-        Target::Flow { slug } => (None, Some(slug.clone())),
-        Target::Project { .. } => (None, None),
+    let (bot, flow, harness) = match &rec.s.target {
+        Target::Bot { slug, .. } => (Some(slug.clone()), None, None),
+        Target::Flow { slug } => (None, Some(slug.clone()), None),
+        Target::Project { .. } => (None, None, None),
+        Target::Harness { name } => (None, None, Some(name.clone())),
     };
-    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot, flow }
+    Run { id: rec.s.id.clone(), name: rec.s.name.clone(), at_ms: core::now() * 1000, result: result.into(), reason: reason.into(), trigger: trigger.into(), terminal: None, bot, flow, harness, answer: None }
 }
 
 /// Start one run and write it to history.
@@ -94,7 +96,7 @@ pub(crate) async fn fire(app: &AppHandle, rec: &Record, trigger: &str, body: Opt
         Err(Stop::Skip("The last run is still starting.".into()))
     };
     match r {
-        Ok((term, note)) => (run.terminal, run.reason) = (term, note),
+        Ok((term, note, answer)) => (run.terminal, run.reason, run.answer) = (term, note, answer),
         Err(Stop::Skip(why)) => (run.result, run.reason) = ("skipped".into(), why),
         Err(Stop::Fail(why)) => (run.result, run.reason) = ("failed".into(), why),
     }
@@ -134,7 +136,15 @@ pub fn terminal_state(terms: &HashMap<String, (String, Option<String>)>, term: &
     terms.get(term).map_or((None, None), |(s, a)| (Some(s.clone()), a.clone()))
 }
 
-async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>, busy: Busy) -> Result<(Option<String>, String), Stop> {
+/// Ok = (terminal, note, a Harness job's answer).
+async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>, busy: Busy) -> Result<(Option<String>, String, Option<String>), Stop> {
+    if let Target::Harness { name } = &rec.s.target {
+        // The prompt is the job's input; what a webhook or GitHub sent goes under it as marked data. The busy mark
+        // stays until the answer is in, so runs of one schedule never overlap.
+        let r = crate::harness::use_job(name, &rinne_core::harness::job_input(&rec.s.prompt, body)).await?;
+        drop(busy);
+        return Ok((None, String::new(), Some(r.answer)));
+    }
     if let Target::Flow { slug } = &rec.s.target {
         if crate::flow::name_of(slug).is_none() {
             return Err(Stop::Fail("Its flow was deleted. Delete the schedule too.".into()));
@@ -144,14 +154,14 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
         }
         let input = rinne_core::flow::Input { text: rec.s.prompt.trim().into(), data: body.map(str::to_owned) };
         crate::flow::begin(app, slug, input, trigger, None)?;
-        return Ok((None, String::new()));
+        return Ok((None, String::new(), None));
     }
     let st = app.state::<AppState>();
     // Also the check that the terminal engine answers, before a copy is made for nothing.
     let terms = terminals(&st).await?;
     let prompt = core::compose(&rec.s.prompt, body);
     match &rec.s.target {
-        Target::Flow { .. } => unreachable!("handled above"),
+        Target::Flow { .. } | Target::Harness { .. } => unreachable!("handled above"),
         Target::Project { slug, track } => {
             let ws = Workspace::open(&home(), slug).map_err(|_| format!("The project {slug} is no longer in Rinne. Edit the schedule to pick another, or delete it."))?;
             if let Some(t) = rec.last_term.as_ref().and_then(|t| terms.get(t)) {
@@ -172,7 +182,7 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
                 }
                 Ok(())
             });
-            Ok((Some(term), String::new()))
+            Ok((Some(term), String::new(), None))
         }
         Target::Bot { slug, separate } => {
             let b = bot(app, slug).await?;
@@ -189,7 +199,7 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
                 bots::Delivered::Waits(why) => why.into(),
             };
             drop(busy);
-            Ok((bots::bot_terminal(slug).ok(), note))
+            Ok((bots::bot_terminal(slug).ok(), note, None))
         }
     }
 }
@@ -305,6 +315,7 @@ pub async fn schedule_save(schedule: Schedule, app: AppHandle) -> Result<String,
         Target::Project { slug, .. } if !Workspace::list(&home()).iter().any(|w| w.slug == *slug) => return Err("Pick a project.".into()),
         Target::Bot { slug, .. } if !rinne_core::bots::list(&home()).iter().any(|b| b.slug == *slug) => return Err("Pick a bot.".into()),
         Target::Flow { slug } if crate::flow::name_of(slug).is_none() => return Err("Pick a flow.".into()),
+        Target::Harness { name } if Workflow::open(&home(), name).is_err() => return Err("Pick a Harness job.".into()),
         _ => {}
     }
     let sch = app.state::<Schedules>();

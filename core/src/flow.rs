@@ -18,6 +18,9 @@ pub enum Action {
     Bot { slug: String, #[serde(default)] separate: bool },
     Session { slug: String, #[serde(default)] track: String, #[serde(default)] model: String, #[serde(default)] effort: String, #[serde(default)] keep: u32 },
     Notify,
+    /// Runs a Harness job once (its current instructions) with `input_template` filled in (the step text when empty);
+    /// its answer is the step's answer.
+    Harness { name: String, #[serde(default)] input_template: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +37,16 @@ pub struct Step {
     /// Where its box is on the canvas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<(f64, f64)>,
+}
+
+impl Step {
+    /// The text that becomes the step's prompt (or a Harness job's input).
+    pub fn template(&self) -> &str {
+        match &self.action {
+            Action::Harness { input_template, .. } if !input_template.trim().is_empty() => input_template,
+            _ => &self.text,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,6 +135,7 @@ impl Run {
                     Action::Bot { .. } => "bot",
                     Action::Session { .. } => "session",
                     Action::Notify => "notify",
+                    Action::Harness { .. } => "harness",
                 };
                 StepRun { name: s.name.clone(), kind: kind.into(), state: if only.is_none_or(|o| o == i) { "waiting" } else { "skipped" }.into(), ..Default::default() }
             })
@@ -328,8 +342,12 @@ impl Flow {
             if !name_ok(&s.name) {
                 bail!("Give step {n} a name of up to 60 characters.");
             }
-            if s.text.trim().is_empty() || s.text.len() > 20_000 || s.text.contains('\0') {
+            let text = s.template();
+            if text.trim().is_empty() || text.len() > 20_000 || text.contains('\0') {
                 bail!("Step {n}: write what it should do, in up to 20,000 characters.");
+            }
+            if matches!(&s.action, Action::Harness { name, .. } if crate::bots::slugify(name) != *name || name.is_empty()) {
+                bail!("Step {n}: pick a Harness job.");
             }
             if matches!(s.action, Action::Session { keep, .. } if keep > 500) {
                 bail!("Step {n}: keep at most 500 finished runs, or 0 to keep all.");
@@ -354,7 +372,7 @@ impl Flow {
                 }
                 Ok(())
             };
-            for p in parts(&s.text).with_context(|| format!("Step {n}"))? {
+            for p in parts(s.template()).with_context(|| format!("Step {n}"))? {
                 if let Part::Step(k) = p {
                     earlier(k, "uses the answer of")?;
                 }

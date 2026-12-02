@@ -143,6 +143,18 @@ const pMarks: Record<string, any> = { "ledger-api": { label: "Ledger", snooze_un
 const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
 // Harness jobs (pages/harness/preview.ts); ?harness also leaves a half-done draft to continue.
 Object.assign(handlers, harnessHandlers(location.search.includes("harness") && !location.search.includes("empty"), handlers));
+// Harness round 2 (HB): fallbacks until pages/harness/preview.ts mocks these with its own job state.
+const hxEx: Record<string, any[]> = {};
+handlers.harness_examples ??= ({ name, op }: any) => {
+  const list = (hxEx[name] ??= [...(handlers.harness_overview({ name }) as any).examples]);
+  if (op.add) list.push(...op.add.map((e: any, i: number) => ({ ...e, id: e.id || `n${Date.now()}${i}`, answer: e.aside ? null : e.answer })));
+  if (op.delete) hxEx[name] = list.filter((e) => !op.delete.includes(e.id));
+  if (op.aside) for (const c of op.aside) { const e = list.find((x) => x.id === c.id); if (!e) throw `There is no example ${c.id} in this job.`; if (!c.aside && e.aside && name === "label-issues") throw "The final check has already used this set-aside example. Moving it to practice would let Rinne learn the answer it was checked on, so it stays set aside."; e.aside = c.aside; if (c.aside) e.answer = null; }
+  if (op.import_file || op.import_github) list.push({ id: `r${Date.now()}`, input: "Issue #301: Sync stops after sleep", answer: ["bug"], aside: false });
+  return hxEx[name];
+};
+handlers.harness_check_set ??= () => null;
+handlers.harness_drafts ??= () => (location.search.includes("empty") ? [] : [{ name: "Invoice fields", job: "Reads an invoice and fills in amount, date and vendor.", step: 1, updated_ms: Date.now() - 2 * 3600e3 }]);
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
   for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];

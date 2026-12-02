@@ -37,6 +37,8 @@ pub enum Target {
     Bot { slug: String, #[serde(default)] separate: bool },
     /// Runs a flow (its id) with the prompt as its input.
     Flow { slug: String },
+    /// Runs a Harness job once with the prompt as its input; the answer is kept in the run's history line.
+    Harness { name: String },
 }
 
 /// If Rinne was closed (or the Mac slept) at that time.
@@ -112,6 +114,12 @@ pub struct Run {
     /// Set when the run started a flow.
     #[serde(default)]
     pub flow: Option<String>,
+    /// Set when the run used a Harness job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// A Harness job's answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 pub fn now() -> i64 {
@@ -330,6 +338,11 @@ impl Schedule {
         }
         if self.keep > 500 {
             bail!("Keep at most 500 finished runs, or 0 to keep all.");
+        }
+        if let Target::Harness { name } = &self.target
+            && (name.is_empty() || crate::bots::slugify(name) != *name)
+        {
+            bail!("Pick a Harness job.");
         }
         self.when.validate()
     }
@@ -610,7 +623,7 @@ mod tests {
         let back = st.load().unwrap();
         assert_eq!((&back[0].s.when, &back[0].s.target, back[0].clock), (&s.when, &s.target, c(5)));
         for i in 0..3 {
-            st.log(&Run { id: "a1".into(), name: "n".into(), at_ms: i, result: "started".into(), reason: String::new(), trigger: "timer".into(), terminal: None, bot: None, flow: None }).unwrap();
+            st.log(&Run { id: "a1".into(), name: "n".into(), at_ms: i, result: "started".into(), reason: String::new(), trigger: "timer".into(), terminal: None, bot: None, flow: None, harness: None, answer: None }).unwrap();
         }
         assert_eq!(st.history().iter().map(|r| r.at_ms).collect::<Vec<_>>(), [2, 1, 0]);
         for f in ["schedules.json", "history.jsonl"] {
