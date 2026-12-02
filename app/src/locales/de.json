@@ -1445,7 +1445,6 @@
  "The first ": "Die ersten ",
  "The flow is running": "Der Flow läuft",
  "The folder itself stays": "Der Ordner selbst bleibt",
- "The git branch its copy works on. Empty = the name above, after rinne/.": "Der git-Branch, auf dem seine Kopie arbeitet. Leer = der Name oben, nach rinne/.",
  "The loop stopped": "Die Schleife wurde gestoppt",
  "The menu bar follows.": "Die Menüleiste folgt.",
  "The newest cases, sealed in the vault. Neither agent has seen them. The loop opens them once, after its last round, and only if a change was kept.": "Die neuesten Fälle, versiegelt im Tresor. Keiner der Agents hat sie gesehen. Die Schleife öffnet sie einmal, nach ihrer letzten Runde, und nur, wenn eine Änderung behalten wurde.",
@@ -2402,5 +2401,6 @@
  "{effort} effort": "Aufwand {effort}",
  "Start session · Enter": "Sitzung starten · Eingabe",
  "Agent, model and more": "Agent, Modell und mehr",
- "What should it do? (optional)": "Was soll er tun? (optional)"
+ "What should it do? (optional)": "Was soll er tun? (optional)",
+ "{name} is taken. Try {next}.": "{name} ist schon vergeben. Wie wäre es mit {next}?"
 }

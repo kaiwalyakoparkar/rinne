@@ -155,6 +155,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [talk, setTalk] = useState<{ path: string; at?: number } | null>(null);
   const [ask, setAsk] = useState<{ kind: "title" | "track"; s: SessInfo } | null>(null);
   const [resuming, setResuming] = useState<SessInfo | null>(null);
+  /** What Resume with options hangs from: the button that opened it, or the session's row (from its ⋯ menu). */
+  const resumeFrom = useRef<HTMLElement | null>(null);
+  const resumeAt = (s: SessInfo, from?: HTMLElement) => { resumeFrom.current = from ?? document.querySelector<HTMLElement>(`.sx-rowbtn[title="${s.name}"], .sx-rowbtn[title^="${s.name} · "]`); setResuming(s); };
   /** F stores `list_limits` in settings.json. */
   const [limits, setLimits] = useState({ count: 30, days: 30 });
   useEffect(() => { invoke<{ list_limits?: { count?: number; days?: number } }>("settings_get").then((v) => setLimits((l) => ({ count: num(v?.list_limits?.count) ?? l.count, days: num(v?.list_limits?.days) ?? l.days }))).catch(() => {}); }, []);
@@ -390,7 +393,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     const hit = said(s), marked = !!s.mark && (!on || kept.current.has(s.terminal));
     const gone = s.status !== "active" && t("Its copy was merged.");
     const menuItems = () => [
-      ...(live ? [{ label: t("Stop"), run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" && !s.bot ? [{ label: t("Resume with options…"), run: () => setResuming(s) }] : []),
+      ...(live ? [{ label: t("Stop"), run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" && !s.bot ? [{ label: t("Resume with options…"), run: () => resumeAt(s) }] : []),
       ...(s.bot ? [{ label: t("Open on the Bots page"), run: () => go({ page: "bots", bot: s.bot! }) }] : []),
       ...(shell ? [] : [...(s.bot ? [] : [{ label: t("Fork"), run: () => { fork(s); }, off: gone || undefined }]), { label: t("View messages"), run: () => { messages(s); } }, { label: t("Copy session id"), run: () => { copyId(s); } }]),
       null,
@@ -461,7 +464,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? t("This session is merged") : s.state === "finished" ? t("This session ended") : t("This session stopped")}</h2><p>{s.status === "merged" ? t("Its work is in {base}.", { base: ws!.base }) : t("Its own copy and branch are kept.")}</p>
                 {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>{t("Open on the Bots page")}</button>}
                 {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}
-                {s.status === "active" && !s.bot && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={() => setResuming(s)}>{t("Resume with options…")}</button>}</div>}
+                {s.status === "active" && !s.bot && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={(e) => resumeAt(s, e.currentTarget)}>{t("Resume with options…")}</button>}</div>}
       </DropPane>
     );
   };
@@ -552,7 +555,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                   </div>
                   <button ref={plus} data-ns-toggle className="btn--icon ns-plus" aria-label={t("New session")} title={t("New session · ⌘N")} aria-expanded={dialog === "list"} onClick={() => (dialog === "list" ? closeNew(null) : newSession(undefined, "list"))}>{icons.plus}</button>
                 </div>
-                {dialog === "list" && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="list" anchor={plus.current} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} onError={onError} />}
+                {dialog === "list" && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="list" anchor={plus.current} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} />}
                 <div style={{ padding: "0 12px 8px" }}><input className="input sx-search" style={{ width: "100%" }} aria-label={t("Search sessions")} placeholder={t("Search active & archived…")} value={qSess} onChange={(e) => setQSess(e.target.value)} /></div>
                 <div className="sx-filters">
                   <div role="group" aria-label={t("Show only")} style={{ display: "contents" }}>{FILTERS.map(([f, l]) => <button key={f} className="sx-chip" aria-pressed={filter === f} onClick={() => setFilter(filter === f ? "" : f)}>{l}</button>)}</div>
@@ -605,8 +608,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         </div>
       )}
 
-      {dialog === "float" && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="float" onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} onError={onError} />}
-      {resuming && ws && <NewSession key={resuming.name} ws={ws} track="" resume={resuming} place="float" onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); startedNew(t); }} onError={onError} />}
+      {dialog === "float" && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="float" onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} />}
+      {resuming && ws && <NewSession key={resuming.name} ws={ws} track="" resume={resuming} place="float" anchor={resumeFrom.current} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); startedNew(t); }} />}
       {tasks && ws && <Over title={t("Tasks of {label}", { label: label(ws.slug) })} onClose={() => setTasks(false)}><div className="in-dbody stack"><p className="small">{t("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.")}</p><ProjectTasks slug={ws.slug} onError={onError} /></div></Over>}
       {naming && ws && <AskLine title={t("Rename {label}", { label: label(ws.slug) })} label={t("Name")} value={label(ws.slug)} hint={t("Only what Rinne shows. The folder and its branches keep theirs. Empty = the folder’s name.")}
         onSave={(v) => { setNaming(false); proj.label(ws.slug, v === ws.slug ? "" : v).then(refresh).catch((e) => onError(failed(t("rename the project"), e))); }} onClose={() => setNaming(false)} />}

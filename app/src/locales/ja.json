@@ -1445,7 +1445,6 @@
  "The first ": "最初の ",
  "The flow is running": "フローを実行中です",
  "The folder itself stays": "フォルダ自体は残ります",
- "The git branch its copy works on. Empty = the name above, after rinne/.": "コピーが作業する git ブランチ。空欄なら rinne/ の後に上の名前を付けます。",
  "The loop stopped": "ループが停止しました",
  "The menu bar follows.": "メニューバーも連動します。",
  "The newest cases, sealed in the vault. Neither agent has seen them. The loop opens them once, after its last round, and only if a change was kept.": "保管庫に封印された最新のケースです。どちらのエージェントも見ていません。ループは最後のラウンドの後、変更が採用された場合にのみ一度だけ開きます。",
@@ -2402,5 +2401,6 @@
  "{effort} effort": "推論量 {effort}",
  "Start session · Enter": "セッションを開始 · Enter",
  "Agent, model and more": "エージェント、モデルなど",
- "What should it do? (optional)": "何をしますか？（省略可）"
+ "What should it do? (optional)": "何をしますか？（省略可）",
+ "{name} is taken. Try {next}.": "{name} は使用済みです。{next} はどうですか。"
 }

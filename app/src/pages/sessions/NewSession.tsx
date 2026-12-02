@@ -5,7 +5,7 @@ import { pick } from "../../pick";
 import { icons } from "../../shell/Shell";
 import type { SessInfo, WsInfo } from "../Sessions";
 import { branchOk } from "./term";
-import { suggestName } from "./suggest";
+import { freeName, suggestName } from "./suggest";
 import { t } from "../../i18n";
 import { oneAtATime } from "../bots/send";
 
@@ -37,8 +37,9 @@ function Chip({ name, value, list, onChange }: { name: string; value: string; li
 }
 
 /** New session, or with `resume` Resume with options…: one popover that drops from the + it was opened with
- * (`place` "list": in the sessions list, under its header) or floats under the top bar's New session button. */
-export function NewSession({ ws, track, prompt = "", resume, place, anchor, onClose, onStarted, onError }: { ws: WsInfo; track: string; prompt?: string; resume?: SessInfo; place: "list" | "float"; anchor?: HTMLElement | null; onClose: () => void; onStarted: (term: string) => void; onError: (m: string) => void }) {
+ * (`place` "list": in the sessions list, under its header) or floats under `anchor` (default: the top bar's New
+ * session button). Its errors show in it, not in the app's banner. */
+export function NewSession({ ws, track, prompt = "", resume, place, anchor, onClose, onStarted }: { ws: WsInfo; track: string; prompt?: string; resume?: SessInfo; place: "list" | "float"; anchor?: HTMLElement | null; onClose: () => void; onStarted: (term: string) => void }) {
   /** What was typed as the name; null = the name follows the first message (suggestName). */
   const [typed, setTyped] = useState<string | null>(null);
   const [o, setO] = useState<StartOpts>({ ...NO_OPTS, track, prompt });
@@ -50,9 +51,9 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [pos, setPos] = useState<{ top?: number; left?: number; notch: number | null }>({ notch: null });
+  const [pos, setPos] = useState<{ top?: number; left?: number; maxHeight?: number; notch: number | null }>({ notch: null });
   const box = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null), msg = useRef<HTMLTextAreaElement>(null);
-  const back = useRef(document.activeElement as HTMLElement | null), hang = useRef<HTMLElement | null>(null), busyNow = useRef(false);
+  const back = useRef(document.activeElement as HTMLElement | null), hang = useRef<HTMLElement | null>(null), busyNow = useRef(false), pen = useRef<CanvasRenderingContext2D | null>(null);
   busyNow.current = busy;
   useEffect(() => {
     invoke<Defaults>("session_defaults_get", { slug: ws.slug, name: resume?.name ?? null }).then((x) => {
@@ -62,16 +63,18 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
     }).catch(() => {});
   }, []);
   const room = nameRoom(ws.slug);
-  const name = typed ?? suggestName(o.prompt, ws.sessions.map((s) => s.name), room);
-  const nameOk = /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-");
+  const names = ws.sessions.map((s) => s.name);
+  const name = typed ?? suggestName(o.prompt, names, room);
+  const taken = !resume && names.includes(name); // the backend checks again: it has the last word
+  const nameOk = /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-") && !taken;
   const valid = !!resume || (nameOk && branchOk(o.branch));
   const shell = (resume ? resume.kind : o.kind) === "shell";
   const pre = o.pre.trim() === "" || /^[A-Za-z0-9@%+=:,./_ -]+$/.test(o.pre);
-  const problem = err || (!resume && name && !nameOk ? (name.startsWith("bot-") ? t("Names starting with bot- are kept for bots.") : name.length > room ? t("At most {room} characters in {slug}.", { room: room, slug: ws.slug }) : t("Lowercase letters, digits and dashes.")) : "")
+  const problem = err || (!resume && name && !nameOk ? (taken ? t("{name} is taken. Try {next}.", { name: name, next: freeName(name, names, room) }) : name.startsWith("bot-") ? t("Names starting with bot- are kept for bots.") : name.length > room ? t("At most {room} characters in {slug}.", { room: room, slug: ws.slug }) : t("Lowercase letters, digits and dashes.")) : "")
     || (!resume && !branchOk(o.branch) ? t("Not a branch name git takes. Use letters, digits and - _ . /, like fix/upload-crash.") : "");
 
-  // Hang from the anchor: in the list, only the notch moves; floating, the popover sits under the top bar's New
-  // session button, or under the top centre of the page when that button is not on screen.
+  // Hang from the anchor: in the list, only the notch moves; floating, the popover sits under its anchor (the top bar's
+  // New session button unless given), or under the top centre of the page when that is not on screen.
   useLayoutEffect(() => {
     const el = box.current!;
     const put = () => {
@@ -81,7 +84,7 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
       hang.current = seen ? a! : null;
       const w = el.offsetWidth, at = (x: number) => Math.min(Math.max(x, 22), w - 22);
       if (place === "list") return setPos({ notch: seen ? at(r!.left + r!.width / 2 - el.getBoundingClientRect().left) : null });
-      if (seen) { const left = Math.min(Math.max(r!.right - w, 8), innerWidth - w - 8); return setPos({ top: r!.bottom + 10, left, notch: at(r!.left + r!.width / 2 - left) }); }
+      if (seen) { const mid = r!.left + r!.width / 2, left = Math.min(Math.max(mid - w / 2, 8), innerWidth - w - 8); return setPos({ top: r!.bottom + 10, left, maxHeight: innerHeight - r!.bottom - 22, notch: at(mid - left) }); }
       const c = document.querySelector(".sx-main")?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, 0);
       setPos({ top: c.top + 12, left: Math.max(8, c.left + (c.width - w) / 2), notch: null });
     };
@@ -117,8 +120,7 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
       if (el && !still()) await el.animate(drop(el).reverse(), { duration: 160, easing: "cubic-bezier(.7,0,.84,0)", fill: "forwards" }).finished.catch(() => {});
       onStarted(term);
     } catch (e) {
-      const m = failed(resume ? `resume ${resume.name}` : t("start the session"), e);
-      setErr(m); onError(m); setBusy(false);
+      setErr(failed(resume ? `resume ${resume.name}` : t("start the session"), e)); setBusy(false);
     }
   });
   const keys = (e: KeyboardEvent) => {
@@ -128,9 +130,22 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
   const addDir = (p: string) => { const v = p.trim(); if (v && !o.add_dirs.includes(v)) set({ add_dirs: [...o.add_dirs, v] }); setDir(""); };
   const saveDefaults = (v: StartOpts | null) => invoke("session_defaults_set", { slug: ws.slug, opts: v })
     .then(() => { setD((x) => x && { ...x, project: v }); setSaved(v ? t("Saved. New sessions in this project start with these.") : t("This project uses your general defaults again.")); })
-    .catch((e) => onError(failed(t("save the defaults"), e)));
+    .catch((e) => setErr(failed(t("save the defaults"), e)));
 
-  const summary = shell ? [t("Plain terminal")] : [t("Claude Code"), o.model ? label(MODELS, o.model) : t("Default model"), o.effort && t("{effort} effort", { effort: o.effort }), o.mode && label(MODES, o.mode)].filter(Boolean);
+  const mid = shell ? "" : [o.model ? label(MODELS, o.model) : t("Default model"), o.effort && t("{effort} effort", { effort: o.effort }), o.mode && label(MODES, o.mode)].filter(Boolean).join(" · ");
+  const dot = <span className="ns-dot" aria-hidden="true">·</span>;
+  const suggested = !resume && typed === null && !!name;
+  // The name fits its field: 24px, down to 17px for a long one. Also sizes the mark behind a suggested name.
+  useLayoutEffect(() => {
+    const f = field.current;
+    if (!f) return;
+    const c = (pen.current ??= document.createElement("canvas").getContext("2d"));
+    if (!c) return;
+    c.font = "600 24px Manrope, system-ui, sans-serif";
+    const v = name || "upload", w = Math.max(1, c.measureText(v).width - 0.36 * v.length), px = Math.max(17, Math.min(24, Math.floor((24 * f.clientWidth) / w)));
+    f.style.fontSize = `${px}px`;
+    f.style.setProperty("--sug-w", `${Math.ceil((w * px) / 24) + 4}px`);
+  }, [name, busy]);
   const go = (
     <button type="button" className="ns-go" disabled={!busy && (!valid || !pre)} aria-busy={busy || undefined} aria-label={resume ? t("Resume") : t("Start session")} title={resume ? t("Resume") : t("Start session · Enter")} onClick={start}>
       {busy ? <svg className="ns-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9" /></svg> : icons.enter}{resume && <span>{t("Resume")}</span>}
@@ -139,21 +154,23 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
   return (
     <div ref={box} role="dialog" aria-modal="false" aria-label={resume ? t("Resume {name} with options", { name: resume.name }) : t("New session in {slug}", { slug: ws.slug })}
       className={`ns ns--${place}`} data-set={open || undefined} onKeyDown={keys}
-      style={{ top: pos.top, left: pos.left, transformOrigin: pos.notch == null ? "50% 0" : `${pos.notch}px 0` }}>
+      style={{ top: pos.top, left: pos.left, maxHeight: pos.maxHeight, transformOrigin: pos.notch == null ? "50% 0" : `${pos.notch}px 0` }}>
       {pos.notch != null && <span className="ns-notch" style={{ left: pos.notch }} aria-hidden="true" />}
       <div className={`ns-field${resume ? " ns-field--still" : ""}`}>
         {resume ? <span className="ns-name sx-trunc">{resume.name}</span>
-          : <input ref={field} className="ns-name" aria-label={t("Name")} aria-invalid={!!problem || undefined} aria-describedby="ns-sub" value={name} placeholder="upload" readOnly={busy} spellCheck={false} autoComplete="off" autoCapitalize="off"
+          : <input ref={field} className={suggested ? "ns-name ns-name--sug" : "ns-name"} aria-label={t("Name")} aria-invalid={!!problem || undefined} aria-describedby="ns-sub" value={name} placeholder="upload" readOnly={busy} spellCheck={false} autoComplete="off" autoCapitalize="off"
               onChange={(e) => { setTyped(e.target.value.toLowerCase().replace(/ /g, "-")); setErr(""); }} onFocus={(e) => typed === null && e.target.select()} />}
         {go}
       </div>
       <div className="ns-quiet">
-        <button type="button" className="ns-line" aria-expanded={open} aria-controls="ns-set" title={t("Agent, model and more")} onClick={() => setOpen(!open)}>
-          {shell ? <span className="mono" aria-hidden="true">&gt;_</span> : <span className="sx-agent" aria-hidden="true">✳</span>}{summary.slice(0, -1).map((p) => `${p}\u2002·\u2002`).join("")}<span className="ns-nw">{summary[summary.length - 1]}{"\u2002·\u2002"}{icons.gear}</span>
+        {/* One line: agent · model, effort, mode (cut short with …) · gear. Open, the chips say it all: only the gear. */}
+        <button type="button" className="ns-line" aria-expanded={open} aria-controls="ns-set" aria-label={open ? t("Agent, model and more") : undefined} title={t("Agent, model and more")} onClick={() => setOpen(!open)}>
+          {!open && <>{shell ? <span className="mono" aria-hidden="true">&gt;_</span> : <span className="sx-agent" aria-hidden="true">✳</span>}
+            <span className="ns-l1">{shell ? t("Plain terminal") : t("Claude Code")}</span>{mid && <>{dot}<span className="ns-mid">{mid}</span></>}{dot}</>}{icons.gear}
         </button>
-        <p id="ns-sub" className={`ns-sub${problem ? " ns-bad" : ""}`}>
+        {(problem || !open) && <p id="ns-sub" className={`ns-sub${problem ? " ns-bad" : ""}`}>
           {problem || <>{icons.git}<span className="mono sx-trunc">{resume ? resume.branch ?? `rinne/${resume.name}` : o.branch || `rinne/${name || "…"}`}</span>{track && <span className="sx-trunc">· {t("Track")} <span className="mono">{track}</span></span>}</>}
-        </p>
+        </p>}
         {!open && !shell && o.prompt && <p className="ns-sub ns-quote sx-trunc" title={o.prompt}>“{o.prompt}”</p>}
       </div>
       <div id="ns-set" className="ns-set" inert={!open}>
@@ -166,9 +183,8 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
           {!resume && <>
             <div className="ns-row">
               <span className="ns-ico" aria-hidden="true">{icons.git}</span>
-              <input className="ns-in mono" aria-label={t("Branch")} aria-describedby="ns-branch" aria-invalid={!branchOk(o.branch) || undefined} value={o.branch} placeholder={`rinne/${name || "…"}`} spellCheck={false} autoComplete="off" onChange={(e) => set({ branch: e.target.value.trim() })} />
+              <input className="ns-in mono" aria-label={t("Branch")} aria-describedby="ns-sub" aria-invalid={!branchOk(o.branch) || undefined} value={o.branch} placeholder={`rinne/${name || "…"}`} spellCheck={false} autoComplete="off" onChange={(e) => set({ branch: e.target.value.trim() })} />
             </div>
-            <p id="ns-branch" className={`ns-help${branchOk(o.branch) ? "" : " ns-bad"}`}>{branchOk(o.branch) ? t("The git branch its copy works on. Empty = the name above, after rinne/.") : t("Not a branch name git takes. Use letters, digits and - _ . /, like fix/upload-crash.")}</p>
           </>}
           {shell ? <p className="ns-help">{t("A terminal in this session’s own copy of the repo. Nothing in it goes through Rinne’s approvals: you type every command yourself.")}</p> : <>
             <textarea ref={(el) => { msg.current = el; grow(el); }} className="ns-in ns-msg" rows={1} aria-label={resume ? t("Say something first (optional)") : t("First message (optional)")} placeholder={resume ? t("Say something first (optional)") : t("What should it do? (optional)")}

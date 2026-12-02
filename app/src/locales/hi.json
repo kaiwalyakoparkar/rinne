@@ -1445,7 +1445,6 @@
  "The first ": "पहले ",
  "The flow is running": "फ़्लो चल रहा है",
  "The folder itself stays": "फ़ोल्डर खुद बना रहता है",
- "The git branch its copy works on. Empty = the name above, after rinne/.": "वह git ब्रांच जिस पर इसकी कॉपी काम करती है। खाली = ऊपर वाला नाम, rinne/ के बाद।",
  "The loop stopped": "लूप रुक गया",
  "The menu bar follows.": "मेन्यू बार भी उसी हिसाब से बदलता है।",
  "The newest cases, sealed in the vault. Neither agent has seen them. The loop opens them once, after its last round, and only if a change was kept.": "सबसे नए केस, वॉल्ट में बंद। किसी भी एजेंट ने इन्हें नहीं देखा। लूप इन्हें एक बार खोलता है, अपने आखिरी राउंड के बाद, और सिर्फ़ तब जब कोई बदलाव रखा गया हो।",
@@ -2402,5 +2401,6 @@
  "{effort} effort": "{effort} मेहनत",
  "Start session · Enter": "सेशन शुरू करें · Enter",
  "Agent, model and more": "एजेंट, मॉडल और बाकी",
- "What should it do? (optional)": "इसे क्या करना चाहिए? (ज़रूरी नहीं)"
+ "What should it do? (optional)": "इसे क्या करना चाहिए? (ज़रूरी नहीं)",
+ "{name} is taken. Try {next}.": "{name} पहले से लिया गया है। {next} आज़माएँ।"
 }
