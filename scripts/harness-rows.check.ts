@@ -1,6 +1,7 @@
 // node --experimental-strip-types scripts/harness-rows.check.ts   (the Harness screens' example/answer helpers)
 import assert from "node:assert/strict";
-import { answerText, asideCount, parseAnswer, parseRows, readSaid, withAside } from "../app/src/pages/harness/rows.ts";
+import { answerText, asideCount, parseAnswer, parseRows, pendingIdea, readSaid, squash, waiting, withAside } from "../app/src/pages/harness/rows.ts";
+import type { StoryLine } from "../app/src/pages/harness/hx.ts";
 
 assert.deepEqual(parseAnswer(" bug; docs ,", "labels"), ["bug", "docs"]);
 assert.deepEqual(parseAnswer("amount: 12 · date: 2026-11-03", "fields", ["amount", "date", "vendor"]), { amount: "12", date: "2026-11-03", vendor: "" });
@@ -19,4 +20,13 @@ assert.deepEqual(readSaid("LABELS: bug, needs-repro", "labels"), ["bug", "needs-
 assert.equal(readSaid("ANSWER: billing", "choice"), "billing");
 assert.deepEqual(readSaid('{"amount": 12, "date": "2026-11-03"}', "fields", ["amount", "date"]), { amount: "12", date: "2026-11-03" });
 assert.equal(readSaid("Paris, France", "text"), "Paris, France");
+// The story as harness_story returns it (core harness::story, oldest first) while an idea waits, then answered.
+const L = (at_ms: number, kind: StoryLine["kind"], key: string, diff?: string): StoryLine => ({ at_ms, kind, text_key: `harness.story.${key}`, vars: {}, ...(diff ? { diff } : {}) });
+const asking: StoryLine[] = [L(1, "trying", "trying"), L(2, "trying", "progress"), L(3, "result", "result"), L(4, "trying", "thinking"), L(5, "idea", "idea", "+a"), L(6, "ask", "ask", "+a")];
+assert.equal(waiting(asking), true, "the newest line asks: the buttons show");
+assert.equal(pendingIdea(asking)?.diff, "+a");
+assert.equal(waiting([...asking].reverse()), false, "newest first would hide the buttons (the round 2 bug)");
+assert.equal(waiting([...asking, L(7, "trying", "progress")]), true, "progress after the question still waits");
+assert.equal(waiting([...asking, L(7, "undone", "skipped")]), false);
+assert.deepEqual(squash(asking).map((l) => l.text_key.slice(14)), ["progress", "result", "thinking", "idea", "ask"]);
 console.log("rows.check: ok");

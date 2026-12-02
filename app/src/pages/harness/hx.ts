@@ -38,6 +38,7 @@ export const hx = {
   estimate: (draft: Draft) => invoke<Estimate>("harness_estimate", { draft }),
   create: (draft: Draft, start: boolean) => invoke<string>("harness_create", { draft, start }),
   overview: (name: string) => invoke<Overview>("harness_overview", { name }),
+  /** Oldest first, like the live `harness-story` events (the page appends those). */
   story: (name: string) => invoke<StoryLine[]>("harness_story", { name }),
   answerIdea: (name: string, keep: boolean) => invoke<void>("harness_answer_idea", { name, keep }),
   practise: (name: string, practice: Practice) => invoke<void>("harness_practise", { name, practice }),

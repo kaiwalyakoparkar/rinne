@@ -3,16 +3,11 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "../../i18n";
 import { api, failed } from "../../api";
-import { hx, StoryLine } from "./hx";
+import { hx, pendingIdea, squash, StoryLine } from "./hx";
 import { STORY_TONE, storyText } from "./words";
 import { Diff } from "./parts";
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-/** Progress lines replace the one before them, so the story reads one line per step. */
-export const squash = (lines: StoryLine[]) => lines.filter((l, i) => !(l.kind === "trying" && lines[i + 1]?.kind === "trying"));
-/** An idea waits for you when the last line that is not progress asks. */
-export const waiting = (lines: StoryLine[]) => [...lines].reverse().find((l) => l.kind !== "trying")?.kind === "ask";
 
 export function Story({ name, binary, running, onChanged, onError }: { name: string; binary: boolean; running: boolean; onChanged: () => void; onError: (m: string) => void }) {
   const [lines, setLines] = useState<StoryLine[]>([]);
@@ -31,8 +26,8 @@ export function Story({ name, binary, running, onChanged, onError }: { name: str
     return () => { un.then((f) => f()); clearInterval(h); };
   }, [name, running]);
   const shown = squash(lines);
-  const ask = running && waiting(lines);
-  const pending = ask ? [...lines].reverse().find((l) => l.kind === "ask" || l.kind === "idea") : undefined;
+  const pending = running ? pendingIdea(lines) : undefined;
+  const ask = !!pending;
   async function answer(keep: boolean) {
     setBusy(true);
     try { await hx.answerIdea(name, keep); await load(); onChanged(); } catch (e) { onError(failed(keep ? t("try the idea") : t("skip the idea"), e)); } finally { setBusy(false); }
@@ -47,7 +42,7 @@ export function Story({ name, binary, running, onChanged, onError }: { name: str
         {running && <button type="button" className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={stop}>{t("Stop")}</button>}
       </div>
       {running && <p className="small">{t("You can leave this page; it keeps going.")}</p>}
-      {ask && pending && (
+      {pending && (
         <div className="hx-ask" role="group" aria-label={t("The coach's idea")}>
           <p>{t("The coach suggests this change to the instructions. Try it on your examples?")}</p>
           {pending.diff && <Diff diff={pending.diff} />}

@@ -1223,7 +1223,8 @@ pub fn story_line(kind: &str, key: &str, vars: Value, at_ms: u64) -> StoryLine {
     line(at_ms, kind, key, vars, None)
 }
 
-/// The saved story, newest first. A job that practised before stories were kept gets one from its last summary.
+/// The saved story, oldest first: the order it happened, the same order the live `harness-story` events arrive in (the
+/// page appends those). A job that practised before stories were kept gets one from its last summary.
 pub fn story(wf: &Workflow) -> Vec<StoryLine> {
     let mut v: Vec<StoryLine> = read_jsonl(&story_path(wf));
     if v.is_empty()
@@ -1236,7 +1237,6 @@ pub fn story(wf: &Workflow) -> Vec<StoryLine> {
         }
         v.extend(st.on(&LoopEvent::Done(s), 0).0);
     }
-    v.reverse();
     v
 }
 
@@ -1687,10 +1687,13 @@ mod tests {
             .map(|(i, c)| (c.id.clone(), json!([{"n": 0, "score": if i < 6 { 1.0 } else { 0.0 }, "failed": [], "output": "LABELS: docs"}]))).collect();
         fs::write(wf.dir.join("runs/0-baseline/scores.json"), Value::Object(batch).to_string()).unwrap();
         let mut st = Story::new(&wf, 8, 2);
-        for ev in [LoopEvent::Phase { round: 0, phase: "baseline".into() }, LoopEvent::RunDone { done: 1, total: 24 }, LoopEvent::Phase { round: 1, phase: "proposal".into() }] {
+        let idea = LoopEvent::Review(Proposal { round: 1, reason: "idea 1".into(), predict: "better".into(), diff: "+rule".into() });
+        for ev in [LoopEvent::Phase { round: 0, phase: "baseline".into() }, LoopEvent::RunDone { done: 1, total: 24 }, LoopEvent::Phase { round: 1, phase: "proposal".into() }, idea] {
             let (l, log) = st.on(&ev, 5);
             record(&wf, &ev, &l, log).unwrap();
         }
+        // Ask me: while the idea waits, the question is the story's last line (the page shows the buttons for it).
+        assert_eq!(story(&wf).last().unwrap().kind, "ask");
         fs::write(wf.dir.join("worker/CLAUDE.md"), "Pick labels.\nNew rule.\n").unwrap();
         commit(&wf.dir, "round 1: New rule.").unwrap();
         commit(&wf.dir, "journal: round 1").unwrap();
@@ -1702,7 +1705,8 @@ mod tests {
             record(&wf, &ev, &l, log).unwrap();
         }
         let story = story(&wf);
-        assert_eq!(story.first().unwrap().text_key, "harness.story.final", "newest first");
+        let keys: Vec<&str> = story.iter().map(|l| l.text_key.trim_start_matches("harness.story.")).collect();
+        assert_eq!(keys, ["trying", "result", "thinking", "idea", "ask", "kept", "done", "final"], "oldest first, as the live events come");
         assert!(!story.iter().any(|l| l.text_key.ends_with("progress")), "progress is live only");
 
         let o = overview(&wf, &key, false).unwrap();

@@ -1,5 +1,5 @@
 // Pure helpers for examples and answers (no app imports, so scripts/harness-rows.check.ts runs under plain node).
-import type { Answer, AnswerKind, Example } from "./hx";
+import type { Answer, AnswerKind, Example, StoryLine } from "./hx";
 
 export const MIN_EXAMPLES = 8;
 
@@ -55,3 +55,11 @@ export function parseRows(text: string, kind: AnswerKind, fields: string[] = [])
   }
   return out;
 }
+
+// The story comes oldest first (harness_story and the live events alike); the page shows it newest at top.
+/** Progress lines replace the one before them, so the story reads one line per step. */
+export const squash = (lines: StoryLine[]) => lines.filter((l, i) => !(l.kind === "trying" && lines[i + 1]?.kind === "trying"));
+/** An idea waits for you when the last line that is not progress asks. */
+export const waiting = (lines: StoryLine[]) => [...lines].reverse().find((l) => l.kind !== "trying")?.kind === "ask";
+/** The idea that waits: the newest ask (it carries the change). */
+export const pendingIdea = (lines: StoryLine[]) => (waiting(lines) ? [...lines].reverse().find((l) => l.kind === "ask") : undefined);
