@@ -2,10 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../i18n";
-import { failed } from "../../api";
+import { api, failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { listWorkspaces, WsInfo } from "../Sessions";
-import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Preset, Template, withAside } from "./hx";
+import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Preset, Template, uniqueName, withAside } from "./hx";
 import { ANSWER_WORDS, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
 import { ExamplesStep } from "./Examples";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
@@ -23,7 +23,7 @@ function blocker(d: Draft, step: number): string | null {
   return step === 2 ? checkBlocker(d.check) : null;
 }
 
-export function NewJob({ draft: draftName, template, step: at, onError }: { draft?: string; template?: string; step?: number; onError: (m: string) => void }) {
+export function NewJob({ draft: draftName, template, from, step: at, onError }: { draft?: string; template?: string; from?: { slug: string; name: string }; step?: number; onError: (m: string) => void }) {
   const go = useNav();
   const [d, setD] = useState<Draft>(empty);
   const [step, setStep] = useState(Math.min(3, Math.max(0, at ?? 0)));
@@ -38,7 +38,16 @@ export function NewJob({ draft: draftName, template, step: at, onError }: { draf
     hx.templates().then((ts) => {
       setTemplates(ts);
       if (draftName) hx.draftGet(draftName).then((x) => { if (x) { setD(x); if (x.step != null && at == null) { setStep(x.step); setSeen(x.step); } } loaded.current = true; }).catch((e) => { onError(failed(t("open the draft"), e)); loaded.current = true; });
-      else { const tp = ts.find((x) => x.id === template); if (tp) setD(apply(empty(), tp)); loaded.current = true; }
+      else {
+        const tp = ts.find((x) => x.id === template);
+        if (tp) {
+          setD(apply(empty(), tp));
+          // Opened for one starting point ("Try it with 20 sample issues"): a name to start from, not yet taken.
+          if (tp.id !== "blank" && tp.id !== "session") Promise.all([api.workflowList().catch(() => []), hx.drafts().catch(() => [])])
+            .then(([ws, ds]) => setD((x) => (x.name ? x : { ...x, name: uniqueName(TEMPLATE_WORDS[tp.id]?.title ?? tp.title, [...ws.flatMap((w) => [w.name, w.title]), ...ds.map((d) => d.name)]) })));
+        }
+        loaded.current = true;
+      }
     }).catch((e) => onError(failed(t("load the starting points"), e)));
   }, []);
   // Saved as a draft as you go (once it has a name).
@@ -79,7 +88,7 @@ export function NewJob({ draft: draftName, template, step: at, onError }: { draf
         <span className="small">{t("Question {n} of 4", { n: step + 1 })}</span>
         <h1 ref={h1} tabIndex={-1}>{QUESTIONS[step]}</h1>
       </header>
-      {step === 0 && <JobStep d={d} set={set} templates={templates} onError={onError} />}
+      {step === 0 && <JobStep d={d} set={set} templates={templates} from={from} onError={onError} />}
       {step === 1 && <ExamplesStep d={d} set={set} onError={onError} />}
       {step === 2 && <CheckPicker check={d.check} setCheck={(check) => set({ check })} choices={d.choices} examples={d.examples} kind={d.answer_kind} recommended={RECOMMENDED[d.answer_kind]} onError={onError} />}
       {step === 3 && <PracticeStep d={d} set={set} onError={onError} />}
@@ -98,9 +107,11 @@ function apply(d: Draft, tp: Template): Draft {
   return { ...d, template: tp.id, job: d.job || (TEMPLATE_WORDS[tp.id]?.blurb ?? tp.blurb), instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, check: tp.check, examples: tp.sample?.length ? tp.sample : d.examples.length ? d.examples : [] };
 }
 
-function JobStep({ d, set, templates, onError }: { d: Draft; set: (p: Partial<Draft>) => void; templates: Template[]; onError: (m: string) => void }) {
+function JobStep({ d, set, templates, from, onError }: { d: Draft; set: (p: Partial<Draft>) => void; templates: Template[]; from?: { slug: string; name: string }; onError: (m: string) => void }) {
   const [wss, setWss] = useState<WsInfo[] | null>(null);
   useEffect(() => { if (d.template === "session" && !wss) listWorkspaces().then(setWss).catch((e) => onError(failed(t("list your sessions"), e))); }, [d.template]);
+  // "Make a Harness job from this" on a session: that session is already chosen.
+  useEffect(() => { if (from && d.template === "session" && !d.from_session) fromSession(`${from.slug}\n${from.name}`); }, [d.template]);
   async function fromSession(v: string) {
     const [slug, name] = v.split("\n");
     if (!slug) return set({ from_session: undefined });

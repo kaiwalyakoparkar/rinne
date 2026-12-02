@@ -36,7 +36,7 @@ export function ProjectGit({ ws, onError, onOpenFile, waiting, discard, onDiscar
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
                 <span className="mono in-grow in-trunc" style={{ color: "var(--ink)" }}>{s.branch ?? `rinne/${s.name}`}</span>
                 <span className="small">{t("{count} ahead · {count2}", { count: count(s.ahead, "commit"), count2: count(s.changes.length, "file") })}</span>
-                {s.status === "merged" && onSaveWorkflow && <button className="btn btn--ghost btn--sm" onClick={() => onSaveWorkflow(s.name)}>{t("Save as workflow")}</button>}
+                {s.status === "merged" && onSaveWorkflow && <button className="btn btn--ghost btn--sm" onClick={() => onSaveWorkflow(s.name)}>{t("Make a Harness job from this")}</button>}
                 {s.status === "merged" ? <span className="chip chip--ok">{t("In {base}", { base: ws.base })}</span> : waiting?.(s) ? <StatusChip s="needs" /> : overlap.length ? <span className="chip chip--warn">{t("Overlaps {join}", { join: overlap.join(", ") })}</span> : ready ? <span className="chip chip--ok">{t("Ready")}</span> : <span className="chip chip--neutral">{t("No changes yet")}</span>}
               </div>
               {s.status === "active" && <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>

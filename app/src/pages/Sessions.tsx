@@ -4,7 +4,6 @@ import SessionView, { DropPane, TrustCard } from "./SessionView";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
-import { SaveWorkflow } from "./SaveWorkflow";
 import { ScheduleDialog, ScheduleMark } from "./Schedule";
 import { pick } from "../pick";
 import { agentStatus, byStatus, RANK, since, Status, STATUS, StatusChip } from "../status";
@@ -132,7 +131,6 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [marks, setMarks] = useState<Record<string, ProjState>>({});
   const [naming, setNaming] = useState(false);
   const [tasks, setTasks] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null);
   /** The waiting file change shown under a pane's "Needs you" bar. */
   const [peek, setPeek] = useState<number | null>(null);
   const [newTrack, setNewTrack] = useState("");
@@ -202,6 +200,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     setPanes((p) => { const same = p.filter((x) => prefix(x) === prefix(t)); return same.includes(t) ? p : same.length >= 4 ? [t, ...p.filter((x) => prefix(x) !== prefix(t))] : [...p, t]; });
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
+  // A session that did a job well: the 4-question Harness setup, starting from it.
+  const makeJob = (session: string) => ws && go({ page: "newworkflow", template: "session", from: { slug: ws.slug, name: session } });
   const waitingOn = new Set(pending.map((p) => p.session));
   const isWaiting = (s: SessInfo) => waitingOn.has(s.terminal);
   const st = (s: SessInfo) => sessStatus(s, isWaiting(s));
@@ -431,7 +431,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? t("Plain terminal") : t("Claude Code")} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? t("Plain terminal") : t("Claude Code")}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
-            {s && s.kind !== "shell" && <button className="btn--icon" aria-label={t("Save as workflow")} title={t("Save as workflow")} onClick={() => setSaving(s.name)}>{icons.bookmark}</button>}
+            {s && s.kind !== "shell" && <button className="btn--icon" aria-label={t("Make a Harness job from this")} title={t("Make a Harness job from this")} onClick={() => makeJob(s.name)}>{icons.bookmark}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label={t("Open in Terminal")} title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
             {shown.length > 1 && <button className="btn--icon" aria-label={t("Close pane")} title={t("Close this pane. The session keeps running.")} onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
@@ -592,12 +592,11 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           {view === "overview" && <ProjectOverview key={ws.slug} {...tab} onOpenFile={openFile} />}
           {view === "plan" && <ProjectPlan key={ws.slug} {...tab} />}
           {view === "files" && <ProjectFiles key={ws.slug} {...tab} show={file} />}
-          {view === "git" && <ProjectGit key={ws.slug} {...tab} onOpenFile={openFile} discard={discarding} onChanged={refresh} onSaveWorkflow={setSaving} onDiscarded={(s) => { setDiscarding(null); setPanes((p) => p.filter((x) => x !== s.terminal)); }} />}
+          {view === "git" && <ProjectGit key={ws.slug} {...tab} onOpenFile={openFile} discard={discarding} onChanged={refresh} onSaveWorkflow={makeJob} onDiscarded={(s) => { setDiscarding(null); setPanes((p) => p.filter((x) => x !== s.terminal)); }} />}
           {view === "settings" && <ProjectSettings key={ws.slug} {...tab} onChanged={refresh} onRemoved={() => { setSel(null); setView("sessions"); refresh(); }} />}
         </div>
       )}
 
-      {saving && ws && <SaveWorkflow slug={ws.slug} session={saving} onClose={() => setSaving(null)} onError={onError} />}
       {dialog && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); refresh(); show(t); }} onError={onError} />}
       {resuming && ws && <NewSession ws={ws} track="" resume={resuming} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); refresh(); show(t); }} onError={onError} />}
       {tasks && ws && <Over title={t("Tasks of {label}", { label: label(ws.slug) })} onClose={() => setTasks(false)}><div className="in-dbody stack"><p className="small">{t("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.")}</p><ProjectTasks slug={ws.slug} onError={onError} /></div></Over>}

@@ -1,6 +1,6 @@
 // node --experimental-strip-types scripts/harness-rows.check.ts   (the Harness screens' example/answer helpers)
 import assert from "node:assert/strict";
-import { answerText, asideCount, parseAnswer, parseRows, pendingIdea, readSaid, squash, waiting, withAside } from "../app/src/pages/harness/rows.ts";
+import { answerText, asideCount, parseAnswer, parseRows, pendingIdea, readSaid, slug, squash, uniqueName, waiting, withAside } from "../app/src/pages/harness/rows.ts";
 import type { StoryLine } from "../app/src/pages/harness/hx.ts";
 
 assert.deepEqual(parseAnswer(" bug; docs ,", "labels"), ["bug", "docs"]);
@@ -29,4 +29,7 @@ assert.equal(waiting([...asking].reverse()), false, "newest first would hide the
 assert.equal(waiting([...asking, L(7, "trying", "progress")]), true, "progress after the question still waits");
 assert.equal(waiting([...asking, L(7, "undone", "skipped")]), false);
 assert.deepEqual(squash(asking).map((l) => l.text_key.slice(14)), ["progress", "result", "thinking", "idea", "ask"]);
+assert.equal(slug("  Tag issues! "), "tag-issues");
+assert.equal(uniqueName("Tag issues", []), "Tag issues");
+assert.equal(uniqueName("Tag issues", ["tag-issues", "Tag issues 2"]), "Tag issues 3", "a job folder or a draft's name takes it");
 console.log("rows.check: ok");
