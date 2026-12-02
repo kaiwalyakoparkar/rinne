@@ -427,19 +427,28 @@ export async function selftest() {
     if (bad.length) throw new Error(bad.join("\n"));
     return `${stops.length} pages × 3 sizes fit`;
   });
-  await step("connections: this Mac, tools (with Claude Code's own) and project notes", async () => {
+  await step("connections: Needs you shows each problem's fix; All tools opens a row; nothing is pressed that signs in or switches", async () => {
     await click("Connections");
-    await waitFor("connections", () => text().includes("On this Mac") && text().includes("GitHub CLI") && !text().includes("Checking…"), 30000);
+    const tab = (name: string) => [...document.querySelectorAll<HTMLElement>("[role=tab]")].find((x) => x.textContent?.startsWith(name));
     // Claude Code's own tools: any finished state (a list, none, not found, or could not ask) counts.
-    await waitFor("From Claude Code finished", () => text().includes("From Claude Code") && !text().includes("Asking Claude Code which tools it has"), 60000);
+    await waitFor("Claude Code answered", () => tab("Needs you") && !text().includes("Asking Claude Code which tools it has") && !text().includes("Checking now…"), 60000);
+    if (!document.querySelector(".cn-health .cn-part")) throw new Error("no status line under the title");
+    const sum = [...document.querySelectorAll(".cn-health .cn-part")].map((x) => x.textContent).join(" · ");
+    tab("Needs you")!.click();
+    await sleep(300);
+    const needs = [...document.querySelectorAll(".cn-needs .cn-nrow")];
+    const fixes = needs.map((r) => r.querySelector(".cn-fix button")?.textContent?.trim());
+    if (!needs.length && !text().includes("Everything is connected and working.")) throw new Error("Needs you shows neither problems nor the all-clear");
+    if (fixes.some((f) => !f)) throw new Error("a problem in Needs you has no fix button");
+    const need = needs.length ? `Needs you ${needs.length}: first “${needs[0].querySelector("b")?.textContent}” → ${fixes[0]}` : "all clear";
     await shot("12-connections");
-    if (!document.querySelector(".cn-sum .cn-part")) throw new Error("no status line under the title");
-    const sum = [...document.querySelectorAll(".cn-sum .cn-part")].map((x) => x.textContent).join(" · ");
+    tab("All tools")!.click();
+    await waitFor("All tools", () => tab("All tools")?.getAttribute("aria-selected") === "true" && text().includes("From Claude Code"));
     const rows = [...document.querySelectorAll<HTMLButtonElement>("button.cn-act")];
     // One Claude Code tool opens in place with its actions and its switch, and Escape closes it. Nothing is pressed
     // inside: no sign-in, no switch.
     const row = rows.find((r) => r.textContent?.includes("Needs sign-in") || r.textContent?.includes("Not working")) ?? rows[0];
-    if (!row) return `no tools of Claude Code's own to open · ${sum}`;
+    if (!row) return `${need}; no tools of Claude Code's own to open · ${sum}`;
     row.click();
     const more = await waitFor("the row opens", () => row.getAttribute("aria-expanded") === "true" && document.getElementById(`${row.id}-more`));
     if (!more.querySelector("[role=switch]")) throw new Error("no Use in Rinne sessions and bots switch in the open row");
@@ -449,7 +458,7 @@ export async function selftest() {
     await shot("12-connections-open");
     more.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await waitFor("Escape closes it", () => row.getAttribute("aria-expanded") === "false" && !document.getElementById(`${row.id}-more`));
-    return `${rows.length} of Claude Code's own tools shown; opened “${row.querySelector("b")?.textContent}” (${state}): ${acts.join(", ") || "switch only"}; Escape closed it · ${sum}`;
+    return `${need}; ${rows.length} of Claude Code's own tools shown; opened “${row.querySelector("b")?.textContent}” (${state}): ${acts.join(", ") || "switch only"}; Escape closed it · ${sum}`;
   });
   await step("home", async () => { await click("Home"); await waitFor("home", () => text().includes("What do you need?")); await shot("13-home"); });
 
