@@ -180,6 +180,13 @@ async fn one(app: &AppHandle, f: &Flow, i: usize, run: &Shared, outputs: &[Optio
             set(run, i, |s| s.terminal = Some(term.clone()));
             wait_reply(app, run, i, &term, &ws.session(&name).copy, (None, 0), stop).await.map(Some)
         }
+        Action::Harness { name, .. } => {
+            let text = core::prompt(step.template(), i, &input, outputs).map_err(e)?;
+            tokio::select! {
+                r = crate::harness::use_job(name, &text) => r.map(|u| Some(u.answer)),
+                _ = stopped(stop) => Err("Stopped by you.".into()),
+            }
+        }
         Action::Bot { slug, separate } => {
             let text = core::prompt(&step.text, i, &input, outputs).map_err(e)?;
             set(run, i, |s| (s.bot, s.reason) = (Some(slug.clone()), "Waiting for the bot to be free.".into()));
@@ -312,6 +319,7 @@ pub fn flow_save(flow: Flow, app: AppHandle) -> Result<String, String> {
                 }
             }
             Action::Bot { slug, .. } if !bots.iter().any(|b| b.slug == *slug) => return Err(format!("Step {}: pick a bot.", i + 1)),
+            Action::Harness { name, .. } if rinne_core::workflow::Workflow::open(&home(), name).is_err() => return Err(format!("Step {}: pick a Harness job.", i + 1)),
             _ => {}
         }
     }

@@ -93,6 +93,9 @@ pub struct Draft {
     pub practice: Practice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_session: Option<FromSession>,
+    /// The setup question the person was on (0–3), for "Continue where you left off".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,6 +183,44 @@ pub struct Overview {
     #[serde(rename = "final")]
     pub final_: Option<Final>,
     pub running: bool,
+    /// When the last practice ended (ms), None before the first.
+    pub last_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DraftInfo {
+    pub name: String,
+    pub job: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<u32>,
+    pub updated_ms: u64,
+}
+
+/// One change to the examples of an existing job (`harness_examples`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExamplesOp {
+    Add(Vec<Example>),
+    Delete(Vec<String>),
+    Aside(Vec<AsideChange>),
+    ImportFile(bool),
+    ImportGithub(GithubImport),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AsideChange {
+    pub id: String,
+    pub aside: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct GithubImport {
+    pub repo: String,
+    pub kind: String,
+    pub state: String,
+    pub limit: usize,
+    #[serde(default, alias = "takeLabels")]
+    pub take_labels: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -650,6 +691,23 @@ pub fn draft_get(root: &Path, key: &VaultKey, name: &str) -> Result<Option<Draft
     }
 }
 
+/// Unfinished setups, newest first. A draft that can't be opened (other key, damaged) is left out.
+pub fn drafts(root: &Path, key: &VaultKey) -> Vec<DraftInfo> {
+    let mut out: Vec<DraftInfo> = fs::read_dir(root.join("vault/.drafts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "enc"))
+        .filter_map(|e| {
+            let updated_ms = e.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+            let d: Draft = serde_json::from_slice(&open(key, &fs::read(e.path()).ok()?).ok()?).ok()?;
+            Some(DraftInfo { name: d.name, job: d.job, step: d.step, updated_ms })
+        })
+        .collect();
+    out.sort_by_key(|d| std::cmp::Reverse(d.updated_ms));
+    out
+}
+
 // ---------- create ----------
 
 /// Plain facts about a job that the tuner may read (no answers): harness.json in the job folder.
@@ -708,14 +766,7 @@ pub fn create(root: &Path, key: &VaultKey, d: &Draft) -> Result<String> {
         if e.input.trim().is_empty() {
             bail!("Example {} has nothing in “What Claude gets”.", i + 1);
         }
-        let empty = match &e.answer {
-            Value::Null => true,
-            Value::String(s) => s.trim().is_empty(),
-            Value::Array(a) => a.is_empty() && d.answer_kind != "labels",
-            Value::Object(o) => o.is_empty(),
-            _ => false,
-        };
-        if empty {
+        if no_answer(&e.answer, &d.answer_kind) {
             bail!("Example {} has no right answer.", i + 1);
         }
     }
@@ -763,6 +814,161 @@ pub fn create(root: &Path, key: &VaultKey, d: &Draft) -> Result<String> {
     Ok(name)
 }
 
+fn no_answer(v: &Value, kind: &str) -> bool {
+    match v {
+        Value::Null => true,
+        Value::String(s) => s.trim().is_empty(),
+        Value::Array(a) => a.is_empty() && kind != "labels",
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    }
+}
+
+// ---------- changing the examples of a job ----------
+
+fn holdout_used(wf: &Workflow) -> bool {
+    wf.vault.join("holdout.used").exists()
+}
+
+fn practised(wf: &Workflow) -> bool {
+    wf.dir.join("runs/0-baseline").exists() || !read_log(wf).is_empty()
+}
+
+fn ok_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The job's examples as they are sealed: practice answers by id, and the set-aside rows.
+struct Sealed {
+    labels: BTreeMap<String, Value>,
+    hold: Vec<CaseRow>,
+}
+
+fn sealed(wf: &Workflow, key: &VaultKey) -> Result<Sealed> {
+    if !wf.has_cases() {
+        bail!("This job has no examples yet. Set it up with the 4 questions first.");
+    }
+    Ok(Sealed { labels: wf.labels(key)?, hold: wf.holdout(key)? })
+}
+
+/// Write back labels, set-aside rows and cases/ (training inputs only), then commit. Keeps at least one of each.
+fn reseal(wf: &Workflow, key: &VaultKey, s: &Sealed, inputs: &BTreeMap<String, crate::workflow::Case>, msg: &str) -> Result<()> {
+    if s.labels.is_empty() {
+        bail!("Keep at least one example to practise on.");
+    }
+    if s.hold.is_empty() {
+        bail!("Keep at least one set-aside example: it is how Rinne checks, at the end, that the job really improved.");
+    }
+    for e in fs::read_dir(wf.dir.join("cases"))?.flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "json") && !p.file_stem().is_some_and(|n| s.labels.contains_key(&*n.to_string_lossy())) {
+            fs::remove_file(&p)?;
+        }
+    }
+    for (id, c) in inputs.iter().filter(|(id, _)| s.labels.contains_key(*id)) {
+        fs::write(wf.dir.join("cases").join(format!("{id}.json")), serde_json::to_vec_pretty(c)?)?;
+    }
+    crate::bots::write_private(&wf.vault.join("labels.enc"), &seal(key, &serde_json::to_vec(&s.labels)?)?)?;
+    crate::bots::write_private(&wf.vault.join("holdout.enc"), &seal(key, &serde_json::to_vec(&s.hold)?)?)?;
+    commit(&wf.dir, msg)
+}
+
+fn inputs(wf: &Workflow) -> Result<BTreeMap<String, crate::workflow::Case>> {
+    Ok(wf.cases()?.into_iter().map(|c| (c.id.clone(), c)).collect())
+}
+
+fn stamp() -> String {
+    format!("{:013}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0))
+}
+
+/// Add examples to a job. Practice ones join from the next practice; set-aside ones stay sealed. New set-aside
+/// examples are refused once the final check has run (it runs once, so they would never be checked).
+pub fn add_examples(wf: &Workflow, key: &VaultKey, add: &[Example]) -> Result<usize> {
+    let mut s = sealed(wf, key)?;
+    let kind = meta(wf).answer_kind;
+    if add.is_empty() {
+        bail!("There are no examples to add.");
+    }
+    if s.labels.len() + s.hold.len() + add.len() > MAX_IMPORT {
+        bail!("A job takes up to {MAX_IMPORT} examples.");
+    }
+    if add.iter().any(|e| e.aside) && holdout_used(wf) {
+        bail!("The final check on the set-aside examples has already run, and it runs only once, so new set-aside examples would never be checked. Add them as practice examples instead.");
+    }
+    let mut inputs = inputs(wf)?;
+    let mut taken: BTreeSet<String> = s.labels.keys().cloned().chain(s.hold.iter().map(|r| r.id.clone())).chain(inputs.keys().cloned()).collect();
+    let when = stamp();
+    for (i, e) in add.iter().enumerate() {
+        if e.input.trim().is_empty() {
+            bail!("New example {} has nothing in “What Claude gets”.", i + 1);
+        }
+        if no_answer(&e.answer, &kind) {
+            bail!("New example {} has no right answer.", i + 1);
+        }
+        let id = if ok_id(&e.id) && taken.insert(e.id.clone()) {
+            e.id.clone()
+        } else {
+            let id = (1..).map(|k| format!("x{when}{k}")).find(|x| !taken.contains(x)).expect("a free id");
+            taken.insert(id.clone());
+            id
+        };
+        let created = format!("c{when}{i:05}");
+        if e.aside {
+            s.hold.push(CaseRow { id, created, input: e.input.clone(), label: e.answer.clone() });
+        } else {
+            inputs.insert(id.clone(), crate::workflow::Case { id: id.clone(), created, input: e.input.clone() });
+            s.labels.insert(id, e.answer.clone());
+        }
+    }
+    reseal(wf, key, &s, &inputs, &format!("add {} examples", add.len()))?;
+    Ok(add.len())
+}
+
+pub fn delete_examples(wf: &Workflow, key: &VaultKey, ids: &[String]) -> Result<()> {
+    let mut s = sealed(wf, key)?;
+    for id in ids {
+        let was = s.labels.remove(id).is_some() || { let n = s.hold.len(); s.hold.retain(|r| &r.id != id); n != s.hold.len() };
+        if !was {
+            bail!("There is no example {id} in this job.");
+        }
+    }
+    reseal(wf, key, &s, &inputs(wf)?, &format!("delete {} examples", ids.len()))
+}
+
+/// Move examples between practice and set aside. Refused when it would make the final check unfair: setting aside
+/// one it has already practised on, or bringing back one the final check has used.
+pub fn set_aside(wf: &Workflow, key: &VaultKey, changes: &[AsideChange]) -> Result<()> {
+    let mut s = sealed(wf, key)?;
+    let mut inputs = inputs(wf)?;
+    for c in changes {
+        if c.aside {
+            if s.hold.iter().any(|r| r.id == c.id) {
+                continue;
+            }
+            let label = s.labels.remove(&c.id).ok_or_else(|| anyhow!("There is no example {} in this job.", c.id))?;
+            if practised(wf) {
+                bail!("Rinne has already practised on this example, so it would not be a fair check. Add a new example and set that one aside instead.");
+            }
+            let case = inputs.remove(&c.id).ok_or_else(|| anyhow!("Example {} has no input.", c.id))?;
+            s.hold.push(CaseRow { id: case.id, created: case.created, input: case.input, label });
+        } else {
+            let Some(i) = s.hold.iter().position(|r| r.id == c.id) else {
+                if s.labels.contains_key(&c.id) {
+                    continue;
+                }
+                bail!("There is no example {} in this job.", c.id);
+            };
+            if holdout_used(wf) {
+                bail!("The final check has already used this set-aside example. Moving it to practice would let Rinne learn the answer it was checked on, so it stays set aside.");
+            }
+            let r = s.hold.remove(i);
+            inputs.insert(r.id.clone(), crate::workflow::Case { id: r.id.clone(), created: r.created, input: r.input });
+            s.labels.insert(r.id, r.label);
+        }
+    }
+    reseal(wf, key, &s, &inputs, "change set-aside examples")
+}
+
 // ---------- answers given to "Use it" ----------
 
 /// The answer of a run as a right answer of this job's kind (for "Good" feedback).
@@ -786,6 +992,15 @@ pub fn answer_value(kind: &str, output: &str) -> Value {
         "choice" | "yesno" => Value::String(pick("ANSWER")),
         _ => Value::String(output.trim().to_owned()),
     }
+}
+
+/// A schedule's input for a job: its text, and what a webhook or GitHub sent as marked untrusted data under it.
+pub fn job_input(text: &str, data: Option<&str>) -> String {
+    let mut s = text.trim().to_owned();
+    if let Some(d) = data.filter(|d| !d.is_empty()) {
+        s += &data_block("It came from outside Rinne (a webhook or GitHub) and is part of the input.", d);
+    }
+    s
 }
 
 // ---------- lessons (failures.md) ----------
@@ -876,7 +1091,7 @@ pub fn round_line(r: &RoundResult, round: usize, of: usize, at_ms: u64) -> Story
         line(at_ms, "undone", "skipped", serde_json::json!({"round": round}), None)
     } else if let Some(why) = v.strip_prefix("wall: ") {
         let sub = if why.contains("tagged rule") { "lesson" } else if why.contains("permission") { "permissions" } else if why.contains("vault") { "secret" } else { "outside" };
-        line(at_ms, "blocked", &format!("blocked.{sub}"), serde_json::json!({"round": round, "why": why}), None)
+        line(at_ms, "blocked", &format!("blocked.{sub}"), serde_json::json!({"round": round, "why": why, "why_key": sub}), None)
     } else {
         line(at_ms, "idea", "no_idea", serde_json::json!({"round": round}), None)
     }
@@ -1133,6 +1348,7 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
         check,
         final_,
         running,
+        last_ms: fs::metadata(wf.dir.join("runs/summary.json")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64),
     })
 }
 
@@ -1330,6 +1546,7 @@ mod tests {
             check: Check { allowed: Some(strings(&["bug", "docs"])), ..ck(CheckKind::Labels) },
             practice: Practice { preset: "normal".into(), ask_each: true, model: None, coach_model: None },
             from_session: None,
+            step: None,
         }
     }
 

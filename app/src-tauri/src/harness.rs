@@ -250,17 +250,22 @@ fn valid_run_id(id: &str) -> Result<(), String> {
 /// One run of the job's current instructions on a new input, in the same sandbox as practice runs.
 #[tauri::command]
 pub async fn harness_use(name: String, input: String) -> Result<UseResult, String> {
+    use_job(&name, &input).await
+}
+
+/// Also what schedules and flow steps run for a Harness job.
+pub async fn use_job(name: &str, input: &str) -> Result<UseResult, String> {
     if input.trim().is_empty() {
         return Err("Type what Claude gets first.".into());
     }
     if input.chars().count() > 100_000 {
         return Err("That is too long (over 100,000 characters).".into());
     }
-    let wf = job(&name)?;
+    let wf = job(name)?;
     let p = hx::meta(&wf).practice;
     let cfg = LoopConfig { model: p.and_then(|p| p.model).unwrap_or_else(|| "haiku".into()), ..base_config()? };
     let run_id = format!("u{}", now_ms());
-    let answer = rinne_core::looprun::run_once(&wf, &cfg, &run_id, &input)
+    let answer = rinne_core::looprun::run_once(&wf, &cfg, &run_id, input)
         .await
         .map_err(e)?
         .ok_or("Claude gave no usable answer (it may have tried to reach outside its folder, or timed out). Try again.")?;
@@ -287,4 +292,53 @@ pub fn harness_feedback(name: String, run_id: String, good: bool, right_answer: 
     };
     let row = CaseRow { id: run_id.clone(), created: format!("u{}", now_ms()), input: rec["input"].as_str().unwrap_or("").to_owned(), label };
     wf.add_training(&vault_key()?, &[row]).map_err(|x| if x.to_string().contains("already exists") { "That answer is already an example.".to_string() } else { e(x) })
+}
+
+// ---------- round 2: change a job after it exists ----------
+
+/// Change the examples of a job: add, delete, set aside / bring back, or bring more in from a file or GitHub (added
+/// as practice examples). Returns the examples as the page shows them (set-aside answers stay sealed).
+#[tauri::command]
+pub async fn harness_examples(name: String, op: hx::ExamplesOp, app: AppHandle) -> Result<Vec<Example>, String> {
+    use tauri::Manager;
+    not_running(&name, &app.state::<Loops>())?;
+    let wf = job(&name)?;
+    let key = vault_key()?;
+    match op {
+        hx::ExamplesOp::Add(v) => hx::add_examples(&wf, &key, &v).map(|_| ()),
+        hx::ExamplesOp::Delete(ids) => hx::delete_examples(&wf, &key, &ids),
+        hx::ExamplesOp::Aside(c) => hx::set_aside(&wf, &key, &c),
+        hx::ExamplesOp::ImportFile(_) => {
+            let a = app.clone();
+            let v = tauri::async_runtime::spawn_blocking(move || harness_import_file(a)).await.map_err(e)??;
+            if v.is_empty() {
+                return hx::overview(&wf, &key, false).map(|o| o.examples).map_err(e); // cancelled
+            }
+            hx::add_examples(&wf, &key, &v).map(|_| ())
+        }
+        hx::ExamplesOp::ImportGithub(g) => {
+            let v = harness_import_github(g.repo, g.kind, g.state, g.limit, g.take_labels).await?;
+            hx::add_examples(&wf, &key, &v).map(|_| ())
+        }
+    }
+    .map_err(e)?;
+    hx::overview(&wf, &key, false).map(|o| o.examples).map_err(e)
+}
+
+/// Change how answers are judged: a new Python check from the choice, or the rubric Claude grades with. Sealed in
+/// the vault like at setup, and said in the story.
+#[tauri::command(async)]
+pub fn harness_check_set(name: String, check: Check, loops: State<'_, Loops>, app: AppHandle) -> Result<(), String> {
+    not_running(&name, &loops)?;
+    let wf = job(&name)?;
+    hx::save_check(&wf, &vault_key()?, &check).map_err(e)?;
+    let kind = serde_json::to_value(check.kind).map_err(e)?;
+    tell_line(&app, &wf, &name, "result", "check_changed", json!({"check_kind": kind}));
+    Ok(())
+}
+
+/// Unfinished setups (sealed drafts), newest first.
+#[tauri::command(async)]
+pub fn harness_drafts() -> Result<Vec<hx::DraftInfo>, String> {
+    Ok(hx::drafts(&home(), &vault_key()?))
 }
