@@ -411,7 +411,6 @@ pub fn run() {
             harness::harness_check_set,
             harness::harness_drafts,
             workflows::session_draft,
-            workflows::workflow_save_draft,
             workflows::workflow_inputs,
             workflows::workflow_run,
             workflows::workflow_progress,

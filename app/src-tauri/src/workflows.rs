@@ -28,14 +28,6 @@ pub fn session_draft(slug: String, name: String) -> Result<Draft, String> {
 }
 
 #[tauri::command(async)]
-pub fn workflow_save_draft(draft: Draft) -> Result<String, String> {
-    let name = rinne_core::bots::slugify(&draft.name);
-    let md = draft::render(&draft);
-    Workflow::scaffold(&home(), &name, &md, &md).map_err(e)?;
-    Ok(name)
-}
-
-#[tauri::command(async)]
 pub fn workflow_inputs(name: String) -> Result<Vec<String>, String> {
     let wf = Workflow::open(&home(), &name).map_err(e)?;
     Ok(draft::parse(&std::fs::read_to_string(wf.dir.join("workflow.md")).map_err(e)?).inputs)

@@ -180,7 +180,6 @@ Object.assign(handlers, {
   session_defaults_get: () => ({ project: null, global: null, session: { model: "opus", effort: "high", mode: "plan" } }),
   session_defaults_set: () => null,
   session_draft: () => ({ name: "", task: "Suggest labels for #452", inputs: [], steps: [{ text: "Read the issue", review: false }, { text: "Post the labels", review: true }], rules: ["Use only labels the repo has."] }),
-  workflow_save_draft: ({ draft }: any) => draft.name,
 });
 handlers.terminal_states = () => [...sessions, ...(handlers.bot_list({}) as typeof sessions)].filter((s) => s.terminal && s.state).map((s) => [s.terminal, s.state, s.activity]);
 // ?project: the project tabs on their own, until the Sessions page mounts them.
