@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, count, err, failed, fmt, who, WorkflowInfo } from "../api";
+import { api, err, failed, who, WorkflowInfo } from "../api";
 import { Ask, useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { describe, usePending } from "./Inbox";
@@ -36,7 +36,7 @@ function AgentRows({ env, onRecheck }: { env: EnvCheck | null; onRecheck: () => 
         {env && <Ok yes={env.claude_found && env.claude_signed_in} ok={t("Signed in")} no={env.claude_found ? t("Not signed in") : t("Not found")} />}</div>
       {env?.claude_found && !env.claude_signed_in && <div className="li small">{t("Run {cmd} in a terminal and sign in, then {again}.", { cmd: <span className="mono">claude</span>, again: <a onClick={onRecheck}>{t("check again")}</a> })}</div>}
       <div className="li"><Tile ch="X" /><span style={{ flex: 1 }}><b>{t("Codex")}</b><br /><span className="small">{t("Coming in a later version")}</span></span><span className="chip chip--neutral">{t("Planned")}</span></div>
-      <div className="li"><Tile ch={t("Py")} /><span style={{ flex: 1 }}><b>{t("Python 3.10+")}</b><br /><span className="small">{t("Runs score code for the loop.")}{env?.python_version ? t(" Found {python_version}.", { python_version: env.python_version }) : ""}</span></span>
+      <div className="li"><Tile ch={t("Py")} /><span style={{ flex: 1 }}><b>{t("Python 3.10+")}</b><br /><span className="small">{t("Checks Claude's answers while a Harness job practises.")}{env?.python_version ? t(" Found {python_version}.", { python_version: env.python_version }) : ""}</span></span>
         {env && <Ok yes={env.python_ok} ok={t("Ready")} no={env.python_found ? t("Too old") : t("Not found")} />}</div>
     </div>
   );
@@ -47,19 +47,19 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
   const go = useNav();
   const [step, setStep] = useState(0);
   const [env, recheck] = useEnv();
-  const [example, setExample] = useState(false);
+  const [example, setExample] = useState("");
   const [servers, setServers] = useState(0);
   useEffect(() => { invoke<Server[]>("connections_list").then((s) => setServers(s.length)).catch(() => {}); }, [step]);
   async function addExample() {
-    try { await invoke("example_add"); setExample(true); } catch (e) { const m = String(e); if (m.includes("already exists")) setExample(true); else onError(m); }
+    try { setExample(await addSample()); } catch (e) { onError(failed(t("add the example"), e)); }
   }
   async function finish(to: () => void) { await invoke("settings_set", { key: "onboarded", value: true }).catch(() => {}); onDone(); to(); }
   const labels = [t("Your AI"), t("Tools"), t("Example"), t("Done")];
   if (step === 0) {
     return (
       <div className="main--centered"><div style={{ alignItems: "center", textAlign: "center", paddingTop: 80 }}>
-        <h1 style={{ fontSize: 40, lineHeight: 1.1, maxWidth: 640 }}>{t("Turn good chats into workflows")}</h1>
-        <p className="sub" style={{ maxWidth: 520 }}>{t("Run your coding agent in sessions. Save the chats that work, then make them better in measured rounds.")}</p>
+        <h1 style={{ fontSize: 40, lineHeight: 1.1, maxWidth: 640 }}>{t("Work with Claude Code, and teach it the jobs you repeat")}</h1>
+        <p className="sub" style={{ maxWidth: 520 }}>{t("Run Claude Code in sessions, each in its own copy of your repo. Show it a job done right a few times, and it gets better at it on its own.")}</p>
         <button className="btn btn--primary" onClick={() => setStep(1)}>{t("Get started")}</button>
         <span className="small">{t("Takes about 2 minutes")}</span>
       </div></div>
@@ -79,11 +79,11 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
       {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>{t("Add tools")}</h1><p className="sub">{t("Let the agent read and act beyond the chat. Every outside write waits for your approval.")}</p></header><GitHubCard onError={onError} /><ServerList onError={onError} onChange={setServers} /></>}
       {step === 3 && (
         <>
-          <header className="titles stack" style={{ gap: 8 }}><h1>{t("Try the example workflow")}</h1><p className="sub">{t("It runs on invented issues for a sample repository. Nothing gets posted.")}</p></header>
+          <header className="titles stack" style={{ gap: 8 }}><h1>{t("Try the example Harness job")}</h1><p className="sub">{t("A Harness job teaches Claude a job you repeat. The example tags invented GitHub issues. Nothing gets posted.")}</p></header>
           <div className="card card--pad">
-            <div className="row"><b style={{ fontSize: 16 }}>{t("Issue triage")}</b><span className="mono">example/lantern</span>{example ? <span className="chip chip--ok" style={{ marginLeft: "auto" }}>{t("Added")}</span> : <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={addExample}>{t("Add example")}</button>}</div>
-            <p className="small">{t("Suggests labels for a new issue.")}</p>
-            {example && <div className="stack small"><span className="mono">~/Rinne/workflows/issue-triage/</span><span>{t("workflow.md · the steps, in plain words")}</span><span>{t("Worker folder · instructions for the agent")}</span><span>{t("60 sample issues · 40 to train on, 20 kept back as the holdout")}</span><span>{t("Labels for each issue · sealed in the encrypted score vault")}</span></div>}
+            <div className="row"><b style={{ fontSize: 16 }}>{t("Tag issues")}</b>{example ? <span className="chip chip--ok" style={{ marginLeft: "auto" }}>{t("Added")}</span> : <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={addExample}>{t("Add example")}</button>}</div>
+            <p className="small">{t("Pick the right tags for a new GitHub issue, like bug, docs, feature.")}</p>
+            {example && <div className="stack small"><span>{t("20 sample issues, each with the tags a person chose")}</span><span>{t("16 to practise on, and 4 set aside to check at the end that it really improved")}</span><span>{t("The right answers stay encrypted on this Mac; the coach that improves the instructions never sees them")}</span></div>}
           </div>
         </>
       )}
@@ -91,9 +91,9 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
         <>
         <section className="empty card" style={{ padding: 48 }}>
           <h1 style={{ color: "var(--ink)" }}>{t("You’re all set")}</h1>
-          <p>{servers} {" "}{t("tool server")}{servers === 1 ? "" : "s"} {" "}{t("connected ·")}{" "}{example ? t("Issue triage added") : t("No example yet")}</p>
+          <p>{servers} {" "}{t("tool server")}{servers === 1 ? "" : "s"} {" "}{t("connected ·")}{" "}{example ? t("Tag issues added") : t("No example yet")}</p>
           <div className="row">
-            <button className="btn btn--primary" onClick={() => finish(() => go(example ? { page: "workflow", name: "issue-triage" } : { page: "home" }))}>{example ? t("Tune the example") : t("Open Rinne")}</button>
+            <button className="btn btn--primary" onClick={() => finish(() => go(example ? { page: "workflow", name: example } : { page: "home" }))}>{example ? t("Open the example") : t("Open Rinne")}</button>
             <button className="btn btn--secondary" onClick={() => finish(() => go({ page: "newbot" }))}>{t("Create a bot")}</button>
           </div>
         </section>
@@ -167,7 +167,7 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
       <p className="small">{t("Notifications, theme and shortcuts are in")}{" "}<a onClick={() => go({ page: "settings" })}>{t("Settings")}</a>{t(". New here?")}{" "}<a onClick={() => go({ page: "onboarding" })}>{t("Show the welcome again")}</a> · <kbd>{t("⌘K")}</kbd> {" "}{t("jumps anywhere ·")}{" "}<kbd>⌘/</kbd> {" "}{t("lists the shortcuts")}</p>
       <section className="stack"><h2>{t("Catalog")}</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
-          {[[t("Agent CLIs"), [t("Claude Code"), t("Codex · planned")]], [t("MCP servers"), [t("Sessions (bundled)")]], [t("Workflows"), wfs.map((w) => w.name)]].map(([n, items]) => (
+          {[[t("Agent CLIs"), [t("Claude Code"), t("Codex · planned")]], [t("MCP servers"), [t("Sessions (bundled)")]], [t("Harness jobs"), wfs.map((w) => w.title || w.name)]].map(([n, items]) => (
             <div key={n as string} className="card card--pad" style={{ gap: 8, padding: 16 }}><span className="eyebrow">{n} · {(items as string[]).length}</span>{(items as string[]).map((i) => <span key={i} className="small" style={{ color: "var(--ink-2)" }}>{i}</span>)}</div>
           ))}
         </div>
@@ -182,32 +182,32 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
   const pending = usePending();
   const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
   const [ask, setAsk] = useState("");
-  const [route, setRoute] = useState<"workflow" | "quick" | "session">("quick");
+  const [route, setRoute] = useState<"job" | "quick" | "session">("quick");
   const [wf, setWf] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.workflowList().then((l) => { setWfs(l); if (l[0]) { setWf(l[0].name); } }).catch(() => {}); }, []);
   const first = wfs.length === 0 && pending.length === 0 && asks.length === 0;
   async function start() {
-    if (route === "workflow") return go({ page: "workflow", name: wf, tab: "run" });
+    if (route === "job") return go({ page: "workflow", name: wf, tab: "use" });
     if (route === "session") return go({ page: "sessions" });
     setBusy(true); setAnswer(null);
     try { setAnswer(await invoke<string>("quick_task", { prompt: ask })); } catch (e) { onError(failed(t("run the quick task"), e)); } finally { setBusy(false); }
   }
-  const ctx = route === "workflow" ? t("asks before anything leaves its copy") : route === "quick" ? t("replies here, no tools") : t("works in its own copy of a repo");
+  const ctx = route === "job" ? t("runs the job's instructions on your text") : route === "quick" ? t("replies here, no tools") : t("works in its own copy of a repo");
   return (
     <div className="main--centered"><div>
       <section className="stack" style={{ gap: 16 }}>
         <h1>{t("What do you need?")}</h1>
         <form className="card card--pad" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); start(); }} onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") start(); }}>
-          <label className="field">{t("Describe what you need")}<textarea className="textarea" rows={3} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("Summarize issue #452 and suggest labels")} /></label>
+          <label className="field">{t("Describe what you need")}<textarea className="textarea" rows={3} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("Summarize issue #452 in three sentences")} /></label>
           <div role="radiogroup" aria-label={t("What to start")} className="row" style={{ flexWrap: "wrap" }}>
-            {wfs.length > 0 && <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "workflow"} onChange={() => setRoute("workflow")} />{t("Workflow:")}<select className="input" style={{ minHeight: 32 }} value={wf} onChange={(e) => { setWf(e.target.value); setRoute("workflow"); }}>{wfs.map((w) => <option key={w.name}>{w.name}</option>)}</select></label>}
+            {wfs.length > 0 && <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "job"} onChange={() => setRoute("job")} />{t("Harness job:")}<select className="input" style={{ minHeight: 32 }} value={wf} onChange={(e) => { setWf(e.target.value); setRoute("job"); }}>{wfs.map((w) => <option key={w.name} value={w.name}>{w.title || w.name}</option>)}</select></label>}
             <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "quick"} onChange={() => setRoute("quick")} />{t("Quick task")}{" "}<span className="small">{t("just an answer")}</span></label>
             <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "session"} onChange={() => setRoute("session")} />{t("Session")}{" "}<span className="small">{t("edits a repo")}</span></label>
           </div>
           <div className="row"><span className="small">{t("Uses your Claude Code sign-in · {ctx}", { ctx: ctx })}</span><kbd style={{ marginLeft: "auto" }}>⌘↵</kbd>
-            <button className="btn btn--primary" disabled={busy || (route === "quick" && !ask.trim())}>{busy ? t("Thinking…") : route === "workflow" ? t("Run workflow") : route === "quick" ? t("Start task") : t("Start session")}</button></div>
+            <button className="btn btn--primary" disabled={busy || (route === "quick" && !ask.trim())}>{busy ? t("Thinking…") : route === "job" ? t("Open the job") : route === "quick" ? t("Start task") : t("Start session")}</button></div>
         </form>
         {answer && (
           <section className="card card--pad" style={{ gap: 12 }}>
@@ -221,7 +221,7 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
         <section className="stack" style={{ gap: 16 }}>
           <h2>{t("Get started")}</h2>
           <div className="grid2">
-            <div className="card card--pad"><b>{t("Issue triage")}</b><p className="small">{t("Labels for a new issue, tuned on 60 invented examples. Nothing posts.")}</p><a onClick={() => invoke("example_add").catch((e) => { if (!String(e).includes("already exists")) throw e; }).then(() => go({ page: "workflow", name: "issue-triage" })).catch((e) => onError(String(e)))}>{t("Add the example")}</a></div>
+            <div className="card card--pad"><b>{t("Tag issues")}</b><p className="small">{t("A Harness job that learns to tag GitHub issues from 20 invented examples. Nothing posts.")}</p><a onClick={() => addSample().then((name) => go({ page: "workflow", name })).catch((e) => onError(failed(t("add the example"), e)))}>{t("Add the example")}</a></div>
             <div className="card card--pad"><b>{t("Create a bot")}</b><p className="small">{t("A teammate for a repeat job, like sorting new issues.")}</p><a onClick={() => go({ page: "newbot" })}>{t("Set one up")}</a></div>
           </div>
           <div className="card empty"><h2 style={{ color: "var(--ink)" }}>{t("Nothing needs you yet")}</h2><p>{t("Approvals and finished runs show up here. Start with a Quick task above, or Set one up for a bot.")}</p></div>
@@ -237,10 +237,10 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
               return <a key={s} className="li" onClick={() => go({ page: "inbox", approve: s })} style={{ textDecoration: "none", color: "var(--ink)" }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><span style={{ flex: 1 }}><b>{describe(p).title}</b><br /><span className="small">{who(s)}</span></span><b className="small">{t("Review ›")}</b></a>;
             })}
           </section>
-          <section className="stack"><h2>{t("Your workflows")}</h2>
+          <section className="stack"><h2>{t("Your Harness jobs")}</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 }}>
-              {wfs.map((w) => <a key={w.name} className="card card--pad" style={{ textDecoration: "none", gap: 8 }} onClick={() => go({ page: "workflow", name: w.name })}><b>{w.name}</b><span className="small">{w.summary ? t("Score {fmt} · {length} of {count} kept", { fmt: fmt(w.summary.final_score), length: w.summary.rounds.filter((r) => r.verdict === "kept").length, count: count(w.summary.rounds.length, "round") }) : w.has_cases ? t("Not tuned yet") : t("Needs labels")}</span></a>)}
-              <a className="card card--pad" style={{ textDecoration: "none", gap: 8, borderStyle: "dashed" }} onClick={() => go({ page: "sessions" })}><b className="row" style={{ gap: 6 }}>{t("{plus}New workflow", { plus: icons.plus })}</b><span className="small">{t("Do it once in a session, then save it.")}</span></a>
+              {wfs.map((w) => <a key={w.name} className="card card--pad" style={{ textDecoration: "none", gap: 8 }} onClick={() => go({ page: "workflow", name: w.name })}><b>{w.title || w.name}</b><span className="small">{w.running ? t("Practising now") : w.summary ? t("Practised") : w.has_cases ? t("Not practised yet") : t("Needs examples")}</span></a>)}
+              <a className="card card--pad" style={{ textDecoration: "none", gap: 8, borderStyle: "dashed" }} onClick={() => go({ page: "newworkflow" })}><b className="row" style={{ gap: 6 }}>{t("{plus}New Harness job", { plus: icons.plus })}</b><span className="small">{t("Teach Claude a job you repeat, with a few examples.")}</span></a>
             </div>
           </section>
         </>
@@ -250,6 +250,9 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
 }
 
 export { err };
+
+/** The example Harness job (the 20 sample issues), in this language; its folder name back. */
+const addSample = () => invoke<string>("example_add", { name: t("Tag issues"), job: t("Pick the right tags for a new GitHub issue, like bug, docs, feature.") });
 
 function GitHubCard({ onError }: { onError: (m: string) => void }) {
   const [g, setG] = useState<{ installed: boolean; signed_in: boolean; detail: string } | null>(null);
@@ -295,12 +298,12 @@ function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: 
   if (!wfs.length) return null;
   return (
     <section className="stack">
-      <div className="row"><h2>{t("Workflows")}</h2><span className="small">{t("Let agents run these as a step. Listed in every new session’s brief.")}</span></div>
+      <div className="row"><h2>{t("Harness jobs")}</h2><span className="small">{t("Sessions and bots may run the jobs switched on here. They are listed in every new session’s brief.")}</span></div>
       <div className="card card--list">
-        <div style={{ padding: "12px 16px" }}><input className="input" type="search" style={{ width: "100%" }} placeholder={t("Search {length} workflows…", { length: wfs.length })} value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        {wfs.filter((w) => w.name.includes(q.toLowerCase())).map((w) => (
-          <div key={w.name} className="li"><span style={{ flex: 1 }}><b>{w.name}</b></span>
-            <button role="switch" aria-checked={on.includes(w.name)} aria-label={t("Agents can run {name}", { name: w.name })} onClick={() => toggle(w.name)}
+        <div style={{ padding: "12px 16px" }}><input className="input" type="search" style={{ width: "100%" }} placeholder={t("Search {length} jobs…", { length: wfs.length })} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {wfs.filter((w) => `${w.title} ${w.name}`.toLowerCase().includes(q.toLowerCase())).map((w) => (
+          <div key={w.name} className="li"><span style={{ flex: 1 }}><b>{w.title || w.name}</b></span>
+            <button role="switch" aria-checked={on.includes(w.name)} aria-label={t("Sessions and bots may run {name}", { name: w.title || w.name })} onClick={() => toggle(w.name)}
               style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on.includes(w.name) ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
               <span style={{ position: "absolute", top: 2, left: on.includes(w.name) ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
             </button></div>

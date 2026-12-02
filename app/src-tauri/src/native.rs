@@ -34,7 +34,7 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let file = SubmenuBuilder::new(app, "File")
         .item(&it("new-session", "New Session", "")?)
         .item(&it("new-bot", "New Bot", "")?)
-        .item(&it("new-workflow", "New Workflow", "")?)
+        .item(&it("new-workflow", "New Harness Job", "")?)
         .build()?;
     let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
     let view = SubmenuBuilder::new(app, "View")

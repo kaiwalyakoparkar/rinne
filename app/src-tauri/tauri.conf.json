@@ -46,10 +46,7 @@
     "resources": {
       "bin/hc": "bin/hc",
       "bin/rinne-hook": "bin/rinne-hook",
-      "bin/rinne-sessions": "bin/rinne-sessions",
-      "../../defaults/issue-triage/cases.jsonl": "defaults/issue-triage/cases.jsonl",
-      "../../defaults/issue-triage/score.py": "defaults/issue-triage/score.py",
-      "../../defaults/issue-triage/instructions.md": "defaults/issue-triage/instructions.md"
+      "bin/rinne-sessions": "bin/rinne-sessions"
     }
   }
 }

@@ -687,10 +687,14 @@ pub fn estimate(d: &Draft) -> Result<Estimate> {
 // ---------- drafts (sealed in the vault) ----------
 
 fn draft_path(root: &Path, name: &str) -> Result<PathBuf> {
-    let slug = crate::bots::slugify(name);
-    if slug.is_empty() {
+    if name.trim().is_empty() {
         bail!("Give the job a name first.");
     }
+    // A name with no ASCII letters (課題にタグ付け) is filed under its bytes in hex.
+    let slug = match crate::bots::slugify(name) {
+        s if s.is_empty() => format!("u-{}", name.trim().bytes().take(60).map(|b| format!("{b:02x}")).collect::<String>()),
+        s => s,
+    };
     // Workflow names never contain a dot, so this folder can't be a job's vault.
     Ok(root.join("vault/.drafts").join(format!("{slug}.enc")))
 }
@@ -772,10 +776,15 @@ pub fn validate_practice(p: &Practice) -> Result<usize> {
 
 /// Lay out a job from the 4 questions: worker/CLAUDE.md, cases + sealed answers/set-aside, the check. Returns its name.
 pub fn create(root: &Path, key: &VaultKey, d: &Draft) -> Result<String> {
-    let name = crate::bots::slugify(&d.name);
-    if name.is_empty() {
+    if d.name.trim().is_empty() {
         bail!("Give the job a name.");
     }
+    // A name in another script (課題にタグ付け) has no ASCII letters for a folder name: job-1, job-2… (the typed name
+    // still shows everywhere, from workflow.md).
+    let name = match crate::bots::slugify(&d.name) {
+        s if s.is_empty() => (1..).map(|i| format!("job-{i}")).find(|n| !root.join("workflows").join(n).exists()).expect("a free name"),
+        s => s,
+    };
     if !ANSWER_KINDS.contains(&d.answer_kind.as_str()) {
         bail!("Unknown kind of answer {:?}.", d.answer_kind);
     }
@@ -1651,6 +1660,8 @@ mod tests {
         j.check = Check { rubric: Some("Polite.".into()), ..ck(CheckKind::Claude) };
         let wf = Workflow::open(t.path(), &create(t.path(), &key, &j).unwrap()).unwrap();
         assert_eq!(wf.holdout(&key).unwrap().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["i0"]);
+        let ja = create(t.path(), &key, &Draft { name: "課題にタグ付け".into(), ..draft(8) }).unwrap();
+        assert_eq!((ja.as_str(), title(&Workflow::open(t.path(), &ja).unwrap()).as_str()), ("job-1", "課題にタグ付け"));
         assert!(matches!(scorer(&wf, &key).unwrap(), Scorer::Claude(r) if r == "Polite."));
         assert!(!fs::read(wf.vault.join("check.json.enc")).unwrap().windows(7).any(|w| w == b"Polite."));
     }

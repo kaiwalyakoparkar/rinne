@@ -18,7 +18,7 @@ export type Prefs = {
 
 /** Changeable shortcuts; the same list as SHORTCUTS in core/src/settings.rs. Pages are in rail order. */
 export const ACTIONS: [string, string, string][] = [
-  ["palette", t("Open the command palette"), "Cmd+K"], ["keys", t("Show the shortcuts"), "Cmd+/"], ["new-session", t("New session"), "Cmd+N"], ["new-bot", t("New bot"), ""], ["new-workflow", t("New workflow"), ""], ["theme", t("Light or dark"), ""],
+  ["palette", t("Open the command palette"), "Cmd+K"], ["keys", t("Show the shortcuts"), "Cmd+/"], ["new-session", t("New session"), "Cmd+N"], ["new-bot", t("New bot"), ""], ["new-workflow", t("New Harness job"), ""], ["theme", t("Light or dark"), ""],
   ...[t("Home"), t("Inbox"), t("Bots"), t("Sessions"), t("Harness"), t("Schedules"), t("Library"), t("Usage"), t("Search")].map((p, i) => [`go-${i + 1}`, t("Go to {p}", { p: p }), `Cmd+${i + 1}`] as [string, string, string]),
 ];
 

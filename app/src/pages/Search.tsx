@@ -25,7 +25,7 @@ export function hitRoute(h: Hit): Route {
 }
 const KIND: Record<Hit["kind"], [string, string]> = {
   project: [t("Project"), t("Projects")], session: [t("Session"), t("Sessions")], bot: [t("Bot"), t("Bots")], channel: [t("Channel"), t("Channels")], message: [t("Conversation"), t("Conversations")],
-  file: [t("File"), t("Files")], plan: [t("Plan or agent file"), t("Plans and agent files")], schedule: [t("Schedule"), t("Schedules")], workflow: [t("Workflow"), t("Workflows")],
+  file: [t("File"), t("Files")], plan: [t("Plan or agent file"), t("Plans and agent files")], schedule: [t("Schedule"), t("Schedules")], workflow: [t("Harness job"), t("Harness jobs")],
 };
 const KINDS = Object.keys(KIND) as Hit["kind"][];
 
@@ -174,7 +174,7 @@ export function Search({ q: q0 = "", talk, entry, onError }: { q?: string; talk?
   const place: Route | null = !from ? null : from.bot ? { page: "bots", bot: from.bot } : from.discarded ? null : { page: "sessions", session: from.terminal };
   return (
     <div className="main in-page">
-      <header className="header"><div className="titles"><h1>{t("Search")}</h1><p className="sub">{t("Projects, sessions and everything said in them, bots, files, plans, schedules and workflows. Merged and discarded sessions too.")}</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Search")}</h1><p className="sub">{t("Projects, sessions and everything said in them, bots, files, plans, schedules and Harness jobs. Merged and discarded sessions too.")}</p></div></header>
       <div className="in-tools">
         <input className="input in-grow" type="search" autoFocus={!talk} aria-label={t("Search everything")} placeholder={t("Search everything…")} value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={titles} onChange={(e) => setTitles(e.target.checked)} /> {" "}{t("Titles only")}</label>

@@ -39,8 +39,8 @@ export function readSaid(said: string, kind: AnswerKind, fields: string[] = []):
 export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
 /** "Tag issues", else "Tag issues 2", 3…: the first whose folder name is not taken. */
 export function uniqueName(base: string, taken: string[]): string {
-  const used = new Set(taken.map(slug));
-  for (let i = 1; ; i++) { const n = i === 1 ? base : `${base} ${i}`; if (!used.has(slug(n))) return n; }
+  const slugs = new Set(taken.map(slug).filter(Boolean)), names = new Set(taken.map((x) => x.trim().toLowerCase()));
+  for (let i = 1; ; i++) { const n = i === 1 ? base : `${base} ${i}`; if (!names.has(n.toLowerCase()) && !(slug(n) && slugs.has(slug(n)))) return n; }
 }
 
 let seq = 0;

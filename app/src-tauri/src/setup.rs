@@ -2,13 +2,14 @@
 //! Rinne stores no tokens: a server that needs one reads it from an environment variable your shell already sets.
 
 use crate::loops::{home, which};
-use rinne_core::workflow::{CaseRow, Workflow};
+use rinne_core::harness::{self as hx, Draft, Practice};
+use rinne_core::workflow::Workflow;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 fn e<E: std::fmt::Display>(x: E) -> String {
     format!("{x:#}")
@@ -82,17 +83,21 @@ pub fn settings_set(key: String, value: Value, app: AppHandle) -> Result<(), Str
     Ok(())
 }
 
-const EXAMPLE_WORKFLOW: &str = "# Issue triage\n\nInputs: {{Issue}}\n\n## Task\nSuggest labels for this issue on example/lantern:\n\n{{Issue}}\n\n## Steps\n1. Read the issue\n2. Pick labels from the repo's list\n\n## Rules\n";
-
-/// Copy the bundled example (60 invented issues, 20 sealed as holdout) into ~/Rinne/workflows/issue-triage.
+/// The onboarding example: the same Harness job as "Try it with 20 sample issues" (the issues starting point and its
+/// 20 invented issues, the newest 4 set aside), not practised yet. `name` and `job` come in the user's language. A
+/// job that is already there is returned as it is.
 #[tauri::command(async)]
-pub fn example_add(app: AppHandle) -> Result<String, String> {
-    let src = app.path().resource_dir().map_err(e)?.join("defaults/issue-triage");
-    let read = |f: &str| fs::read_to_string(src.join(f)).map_err(|x| format!("Example file {f} is missing: {x}"));
-    let rows: Vec<CaseRow> = read("cases.jsonl")?.lines().filter(|l| !l.trim().is_empty()).map(serde_json::from_str).collect::<Result<_, _>>().map_err(e)?;
-    let wf = Workflow::scaffold(&home(), "issue-triage", &read("instructions.md")?, EXAMPLE_WORKFLOW).map_err(e)?;
-    wf.add_cases(&read("score.py")?, &rows, 20, &crate::loops::vault_key()?).map_err(e)?;
-    Ok("issue-triage".into())
+pub fn example_add(name: String, job: String) -> Result<String, String> {
+    let slug = rinne_core::bots::slugify(&name);
+    if !slug.is_empty() && Workflow::open(&home(), &slug).is_ok() {
+        return Ok(slug);
+    }
+    let tp = hx::templates().into_iter().find(|t| t.id == "issues").ok_or("The sample issues are missing from this build.")?;
+    let d = Draft {
+        name, job, template: tp.id, instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, examples: tp.sample.unwrap_or_default(), check: tp.check,
+        practice: Practice { preset: "normal".into(), ask_each: true, model: None, coach_model: None }, from_session: None, step: None,
+    };
+    hx::create(&home(), &crate::loops::vault_key()?, &d).map_err(e)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
