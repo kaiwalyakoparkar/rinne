@@ -56,14 +56,20 @@ pub struct WorkflowFiles {
 
 #[derive(Deserialize)]
 pub struct LoopSettings {
-    rounds: usize,
-    repeats: usize,
-    parallel: usize,
-    model: String,
-    tuner_model: String,
+    pub rounds: usize,
+    pub repeats: usize,
+    pub parallel: usize,
+    pub model: String,
+    pub tuner_model: String,
     /// Ask before testing each proposal (veto possible).
     #[serde(default)]
-    review: bool,
+    pub review: bool,
+}
+
+impl Loops {
+    pub fn is_running(&self, name: &str) -> bool {
+        self.running.lock().unwrap().get(name).is_some_and(|h| !h.inner().is_finished())
+    }
 }
 
 fn read_json(p: PathBuf) -> Option<Value> {
@@ -163,7 +169,25 @@ pub fn workflow_save(name: String, file: String, text: String, loops: State<'_, 
 }
 
 #[tauri::command(async)]
-pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEvent>, loops: State<'_, Loops>) -> Result<(), String> {
+pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEvent>, loops: State<'_, Loops>, app: tauri::AppHandle) -> Result<(), String> {
+    start(&app, &loops, name, settings, Some(on_event))
+}
+
+/// The Claude and Python a loop uses, found on the user's login PATH.
+pub fn base_config() -> Result<LoopConfig, String> {
+    Ok(LoopConfig {
+        claude: which("claude").ok_or("Claude Code (`claude`) is not on your PATH. Install it, then try again.")?,
+        python: which("python3").ok_or("Python 3.10+ (`python3`) is needed for score code.")?,
+        // A Finder-launched app has a bare PATH; an npm-installed claude needs node on it.
+        worker_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
+        tuner_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
+        ..LoopConfig::default()
+    })
+}
+
+/// Start a loop. Its events go to `sink` (the Details tabs) and, as plain story lines, to the Harness page
+/// (`harness-story` event, saved in runs/story.jsonl).
+pub fn start(app: &tauri::AppHandle, loops: &Loops, name: String, settings: LoopSettings, sink: Option<Channel<LoopEvent>>) -> Result<(), String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     if !wf.has_cases() {
         return Err(format!("{name} has no labelled cases yet. Add them in Set up before running the loop."));
@@ -173,15 +197,13 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
     if running.get(&name).is_some_and(|h| !h.inner().is_finished()) {
         return Err(format!("{name} is already running"));
     }
+    let base = base_config()?;
     let cfg = LoopConfig {
-        claude: which("claude").ok_or("Claude Code (`claude`) is not on your PATH. Install it, then try again.")?,
-        python: which("python3").ok_or("Python 3.10+ (`python3`) is needed for score code.")?,
         rounds: settings.rounds,
         repeats: settings.repeats.max(1),
         parallel: settings.parallel.max(1),
         model: settings.model,
         tuner_model: settings.tuner_model,
-        // A Finder-launched app has a bare PATH; an npm-installed claude needs node on it.
         review: settings.review.then(|| {
             let (reviews, name) = (std::sync::Arc::clone(&loops.reviews), name.clone());
             let f: rinne_core::looprun::Review = std::sync::Arc::new(move |_p| {
@@ -191,14 +213,19 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
             });
             f
         }),
-        worker_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
-        tuner_env: login_path().into_iter().map(|p| ("PATH".to_string(), p)).collect(),
-        ..LoopConfig::default()
+        ..base
     };
-    let ch = on_event.clone();
+    let story = std::sync::Mutex::new(crate::harness::story_for(&wf, &key));
+    let (sw, app, ch, n) = (Workflow::open(&home(), &name).map_err(s)?, app.clone(), sink.clone(), name.clone());
     let h = tauri::async_runtime::spawn(async move {
-        if let Err(e) = run_loop(&wf, &key, &cfg, move |ev| { let _ = ch.send(ev); }).await {
-            let _ = on_event.send(LoopEvent::Phase { round: 0, phase: format!("error: {e:#}") });
+        let tell = move |ev: LoopEvent| {
+            crate::harness::tell(&app, &sw, &n, &mut story.lock().unwrap(), &ev);
+            if let Some(c) = &ch { let _ = c.send(ev); }
+        };
+        let tell = std::sync::Arc::new(tell);
+        let t2 = std::sync::Arc::clone(&tell);
+        if let Err(e) = run_loop(&wf, &key, &cfg, move |ev| t2(ev)).await {
+            tell(LoopEvent::Phase { round: 0, phase: format!("error: {e:#}") });
         }
     });
     running.insert(name, h);
@@ -206,14 +233,20 @@ pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEv
 }
 
 #[tauri::command]
-pub async fn loop_stop(name: String, loops: State<'_, Loops>) -> Result<(), String> {
+pub async fn loop_stop(name: String, loops: State<'_, Loops>, app: tauri::AppHandle) -> Result<(), String> {
     let h = loops.running.lock().unwrap().remove(&name);
     if let Some(h) = h {
+        let was_running = !h.inner().is_finished();
         h.abort(); // child `claude` processes are killed on drop
         let _ = h.await; // wait until it really stopped, so nothing writes after the revert
         // A half-finished round must not become the next run's starting point.
         let wf = Workflow::open(&home(), &name).map_err(s)?;
         rinne_core::looprun::revert(&wf.dir).map_err(s)?;
+        // A review the loop was waiting on is gone with it.
+        loops.reviews.lock().unwrap().remove(&name);
+        if was_running {
+            crate::harness::tell_line(&app, &wf, &name, "stopped", "stopped", serde_json::json!({}));
+        }
     }
     Ok(())
 }
@@ -225,7 +258,7 @@ pub fn loop_review(name: String, test: bool, loops: State<'_, Loops>) -> Result<
     tx.send(test).map_err(|_| "The loop stopped waiting.".to_string())
 }
 
-fn not_running(name: &str, loops: &Loops) -> Result<(), String> {
+pub fn not_running(name: &str, loops: &Loops) -> Result<(), String> {
     if loops.running.lock().unwrap().get(name).is_some_and(|h| !h.inner().is_finished()) {
         return Err(format!("{name} is running. Stop the loop first."));
     }
@@ -278,7 +311,10 @@ pub fn workflow_score_code(name: String) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn workflow_set_score_code(name: String, code: String, loops: State<'_, Loops>) -> Result<(), String> {
     not_running(&name, &loops)?;
-    Workflow::open(&home(), &name).map_err(s)?.set_score_code(&vault_key()?, &code).map_err(s)
+    let wf = Workflow::open(&home(), &name).map_err(s)?;
+    let key = vault_key()?;
+    // Your own code replaces a chosen check (Harness), so the page and the loop agree on what grades.
+    rinne_core::harness::save_check(&wf, &key, &rinne_core::harness::Check { code: Some(code), ..rinne_core::harness::Check::new(rinne_core::harness::CheckKind::Python) }).map_err(s)
 }
 
 #[tauri::command(async)]
