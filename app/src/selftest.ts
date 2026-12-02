@@ -218,9 +218,13 @@ export async function selftest() {
     await showSessionsList();
   });
   await step("sessions: real Claude Code session in its own copy shows in the app's terminal", async () => {
-    await click(/New session/);
-    await fill("upload-bug", "probe-one");
-    await click(/^Start session/);
+    // New session drops from the list's +: type the name, Enter.
+    (await waitFor("the sessions list's +", () => document.querySelector<HTMLElement>(".sx-shead .ns-plus"))).click();
+    const field = await waitFor("New session's name field in the list", () => document.querySelector<HTMLInputElement>('.ns--list[aria-modal="false"] input.ns-name'));
+    setValue(field, "probe-one");
+    await sleep(150);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await waitFor("New session folds away", () => !document.querySelector(".ns"), 30000);
     const t = await waitFor("Claude Code in the terminal", () => { const s = terminalText(); return /trust|Claude Code|Welcome/i.test(s) ? s : null; }, 90000);
     let fits = "";
     if (/trust this folder/i.test(terminalText())) {

@@ -62,7 +62,7 @@ const claudeTools = [
   tool("memory", "ready", "npx"),
   tool("fetch", "ready", "uvx"),
 ];
-let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"], claude_tools_off: ["claude_ai_Canva"] };
+let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"], claude_tools_off: ["claude_ai_Canva"], ...(location.search.includes("dark") ? { theme: "dark" } : {}) };
 const handlers: Record<string, (a: any) => unknown> = {
   settings_get: () => settings,
   settings_set: ({ key, value }) => { const taken = key === "keys" && value && Object.values(value).some((k) => ["Cmd+Q", "Cmd+W", "Cmd+C", "Cmd+,"].includes(k as string)); if (taken) throw "That shortcut is already used."; settings = { ...settings, [key]: value }; if (value === null) delete settings[key]; return null; },
@@ -201,7 +201,7 @@ Object.assign(handlers, {
   session_edit: ({ slug, name, change }: any) => { const s = [...sessions, ...others.flatMap((o) => o.sessions.filter(() => o.slug === slug))].find((x) => x.name === name); if (s) Object.assign(s, change); return null; },
   session_stop: ({ name }: any) => { const s = sessions.find((x) => x.name === name); if (s) Object.assign(s, { state: null, activity: null }); return null; },
   session_fork: ({ name, newName }: any) => { const s = sessions.find((x) => x.name === name)!; sessions.unshift({ ...s, name: newName, terminal: `lantern--${newName}`, created_ms: Date.now(), last_ms: Date.now(), activity: "idle" } as any); return `lantern--${newName}`; },
-  session_new: ({ name, opts }: any) => { sessions.unshift({ ...sessions[0], name, task: opts.prompt, terminal: `lantern--${name}`, kind: opts.kind, track: opts.track, created_ms: Date.now(), last_ms: Date.now() } as any); return `lantern--${name}`; },
+  session_new: ({ name, opts }: any) => { if (sessions.some((s) => s.name === name)) throw `A session named ${name} already exists in this workspace.`; sessions.unshift({ ...sessions[0], name, task: opts.prompt, terminal: `lantern--${name}`, kind: opts.kind, track: opts.track, created_ms: Date.now(), last_ms: Date.now() } as any); return `lantern--${name}`; },
   session_resume: ({ name }: any) => { const s = sessions.find((x) => x.name === name)!; Object.assign(s, { state: "live", activity: "working" }); return s.terminal; },
   session_transcript: () => "/Users/you/.claude/projects/x/0a1b2c3d-1111-2222-3333-444455556666.jsonl",
   session_screens: () => [...sessions, ...others.flatMap((o) => o.sessions)].filter((s) => s.state === "live").map((s) => [s.terminal, ["● Read(src/upload/chunk.ts)", "  ⎿ 214 lines", "● The crash comes from the missing folder.", "", `> ${s.name}`]]),
@@ -269,3 +269,25 @@ mockIPC((cmd, args) => {
   return h(args);
 });
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : webviewLabel() === "dock" ? <Dock /> : webviewLabel() === "browser-ui" ? <BrowserBar /> : <App />}</React.StrictMode>);
+
+// ?ns=blank|typed|settings|error|starting|resume|nolist (add &dark): the New session popover in that state, for
+// screenshots. error = a name that is taken; starting = a start that never ends; nolist = the list hidden.
+const ns = new URLSearchParams(location.search).get("ns");
+if (ns) (async () => {
+  const wait = async <T,>(f: () => T | null | undefined) => { for (let i = 0; i < 200; i++) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`?ns=${ns}: timed out`); };
+  const q = (s: string) => document.querySelector<HTMLElement>(s);
+  const type = async (v: string) => { const el = await wait(() => q("input.ns-name") as HTMLInputElement); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); return el; };
+  localStorage.setItem("sessions-layout", JSON.stringify({ hideList: ns === "nolist" }));
+  if (ns === "starting") handlers.session_new = () => new Promise(() => {});
+  (await wait(() => [...document.querySelectorAll(".rail-label")].find((e) => e.textContent === "Sessions")?.closest("button")))!.click();
+  if (ns === "resume") {
+    (await wait(() => q('[title^="cache-retry"]')))!.click();
+    (await wait(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Resume with options…")))!.click();
+    return;
+  }
+  (await wait(() => q(ns === "nolist" ? "[data-ns-anchor]" : ".ns-plus")))!.click();
+  if (ns === "blank" || ns === "nolist") return;
+  const el = await type(ns === "error" ? "upload-bug" : "upload");
+  if (ns === "settings") (await wait(() => q(".ns-line")))!.click();
+  if (ns === "error" || ns === "starting") el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+})();
