@@ -2397,7 +2397,6 @@
  "Everything is connected and working.": "すべて接続され、動いています。",
  "Nothing here needs you.": "ここであなたを待つものはありません。",
  "No Harness jobs yet. Jobs you make in Harness show up here to switch on.": "まだ Harness ジョブはありません。Harness で作ったジョブがここに表示され、オンにできます。",
- "Default model": "既定のモデル",
  "{effort} effort": "推論量 {effort}",
  "Start session · Enter": "セッションを開始 · Enter",
  "Agent, model and more": "エージェント、モデルなど",

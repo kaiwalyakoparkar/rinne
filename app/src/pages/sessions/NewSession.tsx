@@ -132,7 +132,8 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
     .then(() => { setD((x) => x && { ...x, project: v }); setSaved(v ? t("Saved. New sessions in this project start with these.") : t("This project uses your general defaults again.")); })
     .catch((e) => setErr(failed(t("save the defaults"), e)));
 
-  const mid = shell ? "" : [o.model ? label(MODELS, o.model) : t("Default model"), o.effort && t("{effort} effort", { effort: o.effort }), o.mode && label(MODES, o.mode)].filter(Boolean).join(" · ");
+  /** Only what differs from the defaults: "Opus · high effort"; nothing when all are default. */
+  const mid = shell ? "" : [o.model && label(MODELS, o.model), o.effort && t("{effort} effort", { effort: o.effort }), o.mode && label(MODES, o.mode)].filter(Boolean).join(" · ");
   const dot = <span className="ns-dot" aria-hidden="true">·</span>;
   const suggested = !resume && typed === null && !!name;
   // The name fits its field: 24px, down to 17px for a long one. Also sizes the mark behind a suggested name.
@@ -163,7 +164,7 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
         {go}
       </div>
       <div className="ns-quiet">
-        {/* One line: agent · model, effort, mode (cut short with …) · gear. Open, the chips say it all: only the gear. */}
+        {/* One line: agent · what differs from the defaults (cut short with …) · gear. Open, the chips say it all: only the gear. */}
         <button type="button" className="ns-line" aria-expanded={open} aria-controls="ns-set" aria-label={open ? t("Agent, model and more") : undefined} title={t("Agent, model and more")} onClick={() => setOpen(!open)}>
           {!open && <>{shell ? <span className="mono" aria-hidden="true">&gt;_</span> : <span className="sx-agent" aria-hidden="true">✳</span>}
             <span className="ns-l1">{shell ? t("Plain terminal") : t("Claude Code")}</span>{mid && <>{dot}<span className="ns-mid">{mid}</span></>}{dot}</>}{icons.gear}
