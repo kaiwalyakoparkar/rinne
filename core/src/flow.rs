@@ -1,6 +1,9 @@
-//! Flows: named ordered steps (ask a bot, start a session, notify). Files: <home>/flows/{flows.json, run-<time>-<id>.json}.
-//! A step's text may use {{input}} and {{step N}}. What a webhook sent and what an earlier step answered are data from
-//! outside: they never land in the instructions, only in marked blocks under them (schedule::data_block).
+//! Flows: named steps (ask a bot, start a session, notify). Files: <home>/flows/{flows.json, run-<time>-<id>.json}.
+//! Each step runs after the steps it names (`after`; none named = the step before it, so a plain list stays a line).
+//! Steps whose earlier steps are done run side by side; a step that fails stops only the steps that come after it.
+//! A step can run only if an earlier answer has (or lacks) some text. A step's text may use {{input}} and {{step N}}
+//! of a step it runs after. What a webhook sent and what an earlier step answered are data from outside: they never
+//! land in the instructions, only in marked blocks under them (schedule::data_block).
 
 use crate::schedule::{data_block, Store};
 use anyhow::{bail, Context, Result};
@@ -22,7 +25,36 @@ pub struct Step {
     pub name: String,
     pub action: Action,
     pub text: String,
+    /// Steps (0-based) this one runs after. None = the step before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Vec<usize>>,
+    /// Run only if an earlier answer has (or lacks) a text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Cond>,
+    /// Where its box is on the canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pos: Option<(f64, f64)>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cond {
+    /// 1-based, like {{step N}}.
+    pub step: usize,
+    /// true: the answer contains `text`; false: it does not. Case is ignored.
+    pub has: bool,
+    pub text: String,
+}
+
+/// A note on the canvas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub x: f64,
+    pub y: f64,
+    pub text: String,
+}
+
+/// At most this many steps run at once.
+pub const PARALLEL: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Flow {
@@ -31,6 +63,8 @@ pub struct Flow {
     pub id: String,
     pub name: String,
     pub steps: Vec<Step>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
 }
 
 /// What a run starts with: the text you wrote, and what a webhook sent.
@@ -188,8 +222,8 @@ pub fn note(text: &str, at: usize, input: &Input, outputs: &[Option<String>]) ->
 }
 
 fn answer(n: usize, at: usize, outputs: &[Option<String>]) -> Result<&str> {
-    if n > at {
-        bail!("Step {} uses {{{{step {n}}}}}, which has not run by then.", at + 1);
+    if n == at + 1 {
+        bail!("Step {} uses its own answer.", at + 1);
     }
     outputs.get(n - 1).and_then(|o| o.as_deref()).with_context(|| format!("Step {n} has no answer to use yet. Run the whole flow first."))
 }
@@ -203,7 +237,84 @@ pub fn cut(s: &str) -> String {
     format!("{}\n[cut by Rinne]", &s[..end])
 }
 
+/// What to do now with a step that waits.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Run(usize),
+    Skip(usize, String),
+}
+
 impl Flow {
+    /// The steps (0-based) step `i` runs after.
+    pub fn deps(&self, i: usize) -> Vec<usize> {
+        match &self.steps[i].after {
+            Some(a) => a.clone(),
+            None if i > 0 => vec![i - 1],
+            None => vec![],
+        }
+    }
+
+    /// Every step that runs before `i`, directly or not. Assumes no cycle (validate).
+    pub fn upstream(&self, i: usize) -> std::collections::BTreeSet<usize> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut todo = self.deps(i);
+        while let Some(d) = todo.pop() {
+            if d < self.steps.len() && seen.insert(d) {
+                todo.extend(self.deps(d));
+            }
+        }
+        seen
+    }
+
+    /// What to do with the waiting steps, given every step's state (waiting | running | done | failed | skipped) and
+    /// the answers so far. `only`: one step run by hand, which runs at once. Run decisions are not capped here.
+    pub fn next(&self, states: &[String], outputs: &[Option<String>], only: bool) -> Vec<Next> {
+        let mut out = vec![];
+        for i in (0..self.steps.len()).filter(|i| states[*i] == "waiting") {
+            if only {
+                out.push(Next::Run(i));
+                continue;
+            }
+            let deps = self.deps(i);
+            if deps.iter().any(|d| ["waiting", "running"].contains(&states[*d].as_str())) {
+                continue;
+            }
+            if let Some(d) = deps.iter().find(|d| states[**d] != "done") {
+                out.push(Next::Skip(i, format!("Step {} did not finish, so this step did not run.", d + 1)));
+                continue;
+            }
+            if let Some(c) = &self.steps[i].when {
+                let answer = outputs.get(c.step - 1).cloned().flatten().unwrap_or_default().to_lowercase();
+                if answer.contains(&c.text.to_lowercase()) != c.has {
+                    out.push(Next::Skip(i, format!("Runs only if step {}'s answer {} “{}”.", c.step, if c.has { "contains" } else { "does not contain" }, c.text)));
+                    continue;
+                }
+            }
+            out.push(Next::Run(i));
+        }
+        out
+    }
+
+    /// Steps that run after themselves, through others: such a flow would never finish.
+    fn cycle(&self) -> Option<usize> {
+        let n = self.steps.len();
+        let mut left: Vec<usize> = (0..n).map(|i| self.deps(i).len()).collect();
+        let mut ready: Vec<usize> = (0..n).filter(|i| left[*i] == 0).collect();
+        let mut done = 0;
+        while let Some(d) = ready.pop() {
+            done += 1;
+            for i in 0..n {
+                if self.deps(i).contains(&d) {
+                    left[i] -= 1;
+                    if left[i] == 0 {
+                        ready.push(i);
+                    }
+                }
+            }
+        }
+        (done < n).then(|| (0..n).find(|i| left[*i] > 0).unwrap_or(0))
+    }
+
     pub fn validate(&self) -> Result<()> {
         let name_ok = |n: &str| !n.trim().is_empty() && n.chars().count() <= 60 && !n.chars().any(char::is_control);
         if !name_ok(&self.name) {
@@ -223,19 +334,46 @@ impl Flow {
             if matches!(s.action, Action::Session { keep, .. } if keep > 500) {
                 bail!("Step {n}: keep at most 500 finished runs, or 0 to keep all.");
             }
+            let after = self.deps(i);
+            if after.iter().any(|d| *d >= self.steps.len() || *d == i) || after.iter().enumerate().any(|(j, d)| after[..j].contains(d)) {
+                bail!("Step {n} runs after a step that is not there, or after itself.");
+            }
+        }
+        if let Some(i) = self.cycle() {
+            bail!("Step {} runs after itself through other steps, so it would never start. Remove one of those arrows.", i + 1);
+        }
+        for (i, s) in self.steps.iter().enumerate() {
+            let n = i + 1;
+            let up = self.upstream(i);
+            let earlier = |k: usize, what: &str| -> Result<()> {
+                if k == 0 || k > self.steps.len() || !up.contains(&(k - 1)) {
+                    bail!("Step {n} {what} step {k}, but it does not run after step {k}. Connect them first.");
+                }
+                if self.steps[k - 1].action == Action::Notify {
+                    bail!("Step {n} {what} step {k}, but that is a notification and has no answer.");
+                }
+                Ok(())
+            };
             for p in parts(&s.text).with_context(|| format!("Step {n}"))? {
-                match p {
-                    Part::Step(k) if k > i => bail!("Step {n} uses {{{{step {k}}}}}. It can only use steps before it."),
-                    Part::Step(k) if self.steps[k - 1].action == Action::Notify => bail!("Step {n} uses {{{{step {k}}}}}, but that is a notification and has no answer."),
-                    _ => {}
+                if let Part::Step(k) = p {
+                    earlier(k, "uses the answer of")?;
                 }
             }
+            if let Some(c) = &s.when {
+                earlier(c.step, "looks at the answer of")?;
+                if c.text.trim().is_empty() || c.text.chars().count() > 200 {
+                    bail!("Step {n}: write the text to look for, in up to 200 characters.");
+                }
+            }
+        }
+        if self.notes.len() > 50 || self.notes.iter().any(|x| x.text.chars().count() > 2000) {
+            bail!("A flow has at most 50 notes of up to 2,000 characters.");
         }
         Ok(())
     }
 
     pub fn export(&self) -> String {
-        serde_json::to_string_pretty(&serde_json::json!({"rinne_flow": 1, "name": self.name, "steps": self.steps})).expect("plain data")
+        serde_json::to_string_pretty(&serde_json::json!({"rinne_flow": 1, "name": self.name, "steps": self.steps, "notes": self.notes})).expect("plain data")
     }
 
     /// A shared file: checked like one made here; it gets a new id and brings no schedule or webhook.
@@ -303,10 +441,74 @@ mod tests {
     use super::*;
 
     fn step(text: &str) -> Step {
-        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new(), keep: 0 }, text: text.into() }
+        Step { name: "s".into(), action: Action::Session { slug: "lantern".into(), track: String::new(), model: String::new(), effort: String::new(), keep: 0 }, text: text.into(), after: None, when: None, pos: None }
     }
     fn flow(texts: &[&str]) -> Flow {
-        Flow { id: "f".into(), name: "Triage".into(), steps: texts.iter().map(|t| step(t)).collect() }
+        Flow { id: "f".into(), name: "Triage".into(), steps: texts.iter().map(|t| step(t)).collect(), notes: vec![] }
+    }
+    fn states(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_plain_list_runs_in_a_line_and_a_graph_runs_side_by_side() {
+        let line = flow(&["a", "b", "c"]);
+        assert_eq!(line.next(&states(&["waiting"; 3]), &[None, None, None], false), [Next::Run(0)]);
+        assert_eq!(line.next(&states(&["done", "waiting", "waiting"]), &[None, None, None], false), [Next::Run(1)]);
+        // 0 -> {1, 2} -> 3: both middle steps at once, the last after both.
+        let mut g = flow(&["a", "b", "c", "d {{step 2}} {{step 3}}"]);
+        g.steps[2].after = Some(vec![0]);
+        g.steps[3].after = Some(vec![1, 2]);
+        g.validate().unwrap();
+        assert_eq!(g.next(&states(&["done", "waiting", "waiting", "waiting"]), &vec![None; 4], false), [Next::Run(1), Next::Run(2)]);
+        assert_eq!(g.next(&states(&["done", "done", "running", "waiting"]), &vec![None; 4], false), []);
+        // A failed step stops only what depends on it.
+        g.steps[2].after = Some(vec![]);
+        g.steps[3].text = "d {{step 2}}".into();
+        g.steps[3].after = Some(vec![1]);
+        g.validate().unwrap();
+        let n = g.next(&states(&["failed", "waiting", "waiting", "waiting"]), &vec![None; 4], false);
+        assert_eq!(n, [Next::Skip(1, "Step 1 did not finish, so this step did not run.".into()), Next::Run(2)]);
+        assert!(matches!(g.next(&states(&["failed", "skipped", "done", "waiting"]), &vec![None; 4], false)[..], [Next::Skip(3, _)]));
+        assert_eq!(g.next(&states(&["skipped", "waiting", "skipped", "skipped"]), &vec![None; 4], true), [Next::Run(1)], "one step by hand");
+    }
+
+    #[test]
+    fn conditions_look_at_an_earlier_answer() {
+        let mut f = flow(&["a", "b"]);
+        f.steps[1].when = Some(Cond { step: 1, has: true, text: "Bug".into() });
+        f.validate().unwrap();
+        let st = states(&["done", "waiting"]);
+        assert_eq!(f.next(&st, &[Some("a BUG report".into()), None], false), [Next::Run(1)]);
+        assert!(matches!(&f.next(&st, &[Some("a question".into()), None], false)[..], [Next::Skip(1, why)] if why.contains("contains “Bug”")));
+        f.steps[1].when = Some(Cond { step: 1, has: false, text: "bug".into() });
+        assert_eq!(f.next(&st, &[Some("a question".into()), None], false), [Next::Run(1)]);
+        f.steps[1].when = Some(Cond { step: 2, has: true, text: "x".into() });
+        assert!(f.validate().is_err(), "its own answer");
+        f.steps[1].when = Some(Cond { step: 1, has: true, text: " ".into() });
+        assert!(f.validate().is_err());
+    }
+
+    #[test]
+    fn cycles_and_unconnected_answers_are_refused() {
+        let mut f = flow(&["a", "b", "c"]);
+        f.steps[0].after = Some(vec![2]);
+        assert!(format!("{:#}", f.validate().unwrap_err()).contains("never start"));
+        let mut f = flow(&["a", "b", "c {{step 1}}"]);
+        f.validate().unwrap();
+        f.steps[2].after = Some(vec![]);
+        assert!(format!("{:#}", f.validate().unwrap_err()).contains("does not run after step 1"));
+        f.steps[2].after = Some(vec![0, 0]);
+        assert!(f.validate().is_err(), "twice");
+        f.steps[2].after = Some(vec![7]);
+        assert!(f.validate().is_err());
+        // Later in the list but earlier in the graph is fine.
+        let mut f = flow(&["a {{step 3}}", "b", "c"]);
+        f.steps[0].after = Some(vec![2]);
+        f.steps[2].after = Some(vec![]);
+        f.validate().unwrap();
+        let old: Flow = serde_json::from_str(r#"{"name":"n","steps":[{"name":"s","action":{"kind":"notify"},"text":"t"}]}"#).unwrap();
+        assert_eq!((old.steps[0].after.clone(), old.notes.len()), (None, 0), "older files read as a line");
     }
 
     #[test]
@@ -326,8 +528,8 @@ mod tests {
     fn only_earlier_answers_can_be_used() {
         assert!(flow(&["a {{input}}", "b {{step 1}}"]).validate().is_ok());
         let err = |t: &[&str]| format!("{:#}", flow(t).validate().unwrap_err());
-        assert!(err(&["a {{step 1}}"]).contains("only use steps before it"));
-        assert!(err(&["a", "b {{step 3}}"]).contains("only use steps before it"));
+        assert!(err(&["a {{step 1}}"]).contains("does not run after step 1"));
+        assert!(err(&["a", "b {{step 3}}"]).contains("does not run after step 3"));
         assert!(err(&["a {{stpe 1}}"]).contains("not something a step can use"));
         assert!(err(&["a {{step 0}}"]).contains("not something"));
         assert!(err(&[" "]).contains("write what it should do"));
