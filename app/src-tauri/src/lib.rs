@@ -466,6 +466,8 @@ pub fn run() {
             setup::connections_save,
             setup::connections_remove,
             setup::connections_claude,
+            setup::connections_term,
+            setup::connections_term_close,
             setup::quick_task,
             setup::github_status,
             setup::github_login,

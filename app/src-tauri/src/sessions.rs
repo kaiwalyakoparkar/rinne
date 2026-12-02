@@ -30,16 +30,19 @@ pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String]
 }
 
 /// Every tool call goes through the gate hook; secret paths are denied outright; awareness via SessionStart and
-/// UserPromptSubmit (A7).
-pub fn session_settings(hook: &Path, sessions: &Path) -> Value {
+/// UserPromptSubmit (A7). `off`: Claude Code tool servers switched off in Connections (server keys), each denied
+/// whole as `mcp__<key>`, so Rinne's sessions and bots can't use them; Claude Code elsewhere is untouched.
+pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
     let s = sh_quote(&sessions.to_string_lossy());
+    let mut deny = vec!["Read(~/.ssh/**)".to_string(), "Read(~/.aws/**)".into(), "Read(~/Rinne/vault/**)".into(), "Read(./.env*)".into(), "Edit(./.env*)".into()];
+    deny.extend(off.iter().map(|k| format!("mcp__{k}")));
     json!({
         "hooks": {
             "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": sh_quote(&hook.to_string_lossy()), "timeout": 86400}]}],
             "SessionStart": [{"hooks": [{"type": "command", "command": format!("{s} brief")}]}],
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
         },
-        "permissions": {"deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/Rinne/vault/**)", "Read(./.env*)", "Edit(./.env*)"]}
+        "permissions": {"deny": deny}
     })
 }
 
@@ -75,7 +78,7 @@ async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Pat
     let settings = dir.join("settings.json");
     let mcp = dir.join("mcp.json");
     let (servers, secrets) = crate::setup::mcp_servers();
-    private_write(&settings, &serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin)).unwrap())?;
+    private_write(&settings, &serde_json::to_vec_pretty(&session_settings(&st.hook_bin, &st.sessions_bin, &crate::setup::tools_off())).unwrap())?;
     private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
     let mut env = env;
     env.extend(secrets); // token values travel only in the process environment
@@ -943,7 +946,7 @@ mod tests {
 
     #[test]
     fn settings_install_gate_and_awareness_hooks_and_secret_denies() {
-        let v = session_settings(Path::new("/A/bin/rinne-hook"), Path::new("/A/bin/rinne-sessions"));
+        let v = session_settings(Path::new("/A/bin/rinne-hook"), Path::new("/A/bin/rinne-sessions"), &["claude_ai_Google_Drive".into()]);
         assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*");
         assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "'/A/bin/rinne-hook'");
         assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' brief");
@@ -952,6 +955,7 @@ mod tests {
         for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
             assert!(deny.contains(p), "{p} missing from {deny}");
         }
+        assert!(deny.contains("\"mcp__claude_ai_Google_Drive\""), "{deny}");
     }
 }
 

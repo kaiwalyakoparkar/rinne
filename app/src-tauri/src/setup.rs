@@ -73,6 +73,9 @@ pub fn settings_set(key: String, value: Value, app: AppHandle) -> Result<(), Str
     if key == "session_defaults" && !value.is_null() {
         crate::sessions::check_defaults(&value)?;
     }
+    if key == "claude_tools_off" && !value.is_null() && !value.as_array().is_some_and(|a| a.iter().all(|k| k.as_str().is_some_and(valid_key))) {
+        return Err("Tools switched off: each is a server name of letters, digits, - or _.".into());
+    }
     {
         let _g = SETTINGS.lock().unwrap();
         rinne_core::settings::set(&home(), &key, value).map_err(e)?;
@@ -202,6 +205,25 @@ pub struct ClaudeTool {
     status: &'static str,
     #[serde(rename = "where")]
     where_: String,
+    /// The name exactly as `claude mcp list` gives it ("claude.ai Google Drive", "plugin:x:y").
+    raw: String,
+    /// How Claude Code names this server in its tool names (`mcp__<key>__<tool>`): see `server_key`.
+    key: String,
+}
+
+/// Claude Code's server key: the name with every character other than A-Z a-z 0-9 _ - made `_` ("claude.ai Google
+/// Drive" -> claude_ai_Google_Drive, "plugin:context-mode:context-mode" -> plugin_context-mode_context-mode).
+fn server_key(raw: &str) -> String {
+    raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+fn valid_key(k: &str) -> bool {
+    !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Claude Code tool servers switched off for Rinne's sessions and bots (Connections), as server keys.
+pub fn tools_off() -> Vec<String> {
+    settings_get()["claude_tools_off"].as_array().into_iter().flatten().filter_map(|k| k.as_str().filter(|k| valid_key(k)).map(str::to_owned)).collect()
 }
 
 #[derive(Clone, Serialize)]
@@ -215,14 +237,14 @@ pub struct ClaudeTools {
 /// and so is everything from its "MCP config diagnostics" part on.
 fn parse_mcp_list(text: &str) -> Vec<ClaudeTool> {
     text.lines().take_while(|l| !l.starts_with("MCP config diagnostics")).filter_map(|l| {
-        let (name, rest) = l.split_once(": ")?;
+        let (raw, rest) = l.split_once(": ")?;
         let (target, status) = rest.split_once(" - ")?;
-        let (source, name) = if let Some(n) = name.strip_prefix("claude.ai ") {
+        let (source, name) = if let Some(n) = raw.strip_prefix("claude.ai ") {
             ("claude.ai", n)
-        } else if let Some(rest) = name.strip_prefix("plugin:") {
+        } else if let Some(rest) = raw.strip_prefix("plugin:") {
             ("plugin", rest.split_once(':').map_or(rest, |(_, n)| n))
         } else {
-            ("yours", name)
+            ("yours", raw)
         };
         let target = target.trim().trim_end_matches("(HTTP)").trim_end_matches("(SSE)").trim();
         let where_ = match target.split_once("://") {
@@ -231,7 +253,7 @@ fn parse_mcp_list(text: &str) -> Vec<ClaudeTool> {
         };
         let s = status.to_lowercase();
         let status = if s.contains("connected") { "ready" } else if s.contains("auth") { "sign_in" } else if s.contains("fail") { "failed" } else { "unknown" };
-        Some(ClaudeTool { name: name.trim().to_owned(), source, status, where_ })
+        Some(ClaudeTool { name: name.trim().to_owned(), source, status, where_, raw: raw.to_owned(), key: server_key(raw) })
     }).collect()
 }
 
@@ -320,11 +342,44 @@ pub async fn github_login(st: tauri::State<'_, crate::AppState>) -> Result<Strin
     Ok(term.into())
 }
 
+const TOOLS_TERM: &str = "rinne--claude-tools";
+
+/// Claude Code in a terminal the Connections page shows, to sign in (`mcp`: straight on its /mcp screen, where a
+/// tool server is signed in to or its trouble shown). Started like every Claude Code Rinne starts: through
+/// `start_claude`, so the gate hook sees each tool call. Runs in Rinne's folder; free writes only in an empty
+/// scratch folder.
+#[tauri::command]
+pub async fn connections_term(mcp: bool, st: tauri::State<'_, crate::AppState>) -> Result<String, String> {
+    let hc = st.client().await?;
+    let _ = hc.kill(TOOLS_TERM).await;
+    let dir = home().join("connections");
+    let work = dir.join("work");
+    fs::create_dir_all(&work).map_err(e)?;
+    let env = HashMap::from([
+        ("RINNE_HOME".to_string(), home().to_string_lossy().into_owned()),
+        ("RINNE_SESSION".to_string(), "connections".to_string()),
+        ("RINNE_SESSION_DIR".to_string(), work.to_string_lossy().into_owned()),
+        ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
+    ]);
+    let labels = HashMap::from([("app".to_string(), "rinne".to_string())]);
+    crate::sessions::start_claude(&st, TOOLS_TERM, &dir, &home_dir_or_tmp(), env, labels, &[], mcp.then_some("/mcp")).await?;
+    Ok(TOOLS_TERM.into())
+}
+
+/// Done: close that terminal.
+#[tauri::command]
+pub async fn connections_term_close(st: tauri::State<'_, crate::AppState>) -> Result<(), String> {
+    let _ = st.client().await?.kill(TOOLS_TERM).await;
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct Context {
     workspace: String,
     repo: String,
     files: Vec<String>,
+    /// The repo's CLAUDE.md, whole path, when there is one (Library's Plans opens it by this).
+    doc: Option<String>,
 }
 
 /// Project context per repo: the files every session reads at start (Claude Code loads CLAUDE.md itself). `repo` has
@@ -338,13 +393,28 @@ pub fn project_context() -> Vec<Context> {
             Ok(r) if !user.as_os_str().is_empty() => Path::new("~").join(r).to_string_lossy().into_owned(),
             _ => w.repo.to_string_lossy().into_owned(),
         },
+        doc: w.repo.join("CLAUDE.md").exists().then(|| w.repo.join("CLAUDE.md").to_string_lossy().into_owned()),
         workspace: w.slug,
     }).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{gh_account, parse_mcp_list};
+    use super::{gh_account, parse_mcp_list, server_key, valid_key};
+
+    #[test]
+    fn server_keys_follow_claude_codes_tool_names() {
+        assert_eq!(server_key("claude.ai Google Drive"), "claude_ai_Google_Drive");
+        assert_eq!(server_key("claude.ai HyperFrames by HeyGen"), "claude_ai_HyperFrames_by_HeyGen");
+        assert_eq!(server_key("plugin:context-mode:context-mode"), "plugin_context-mode_context-mode");
+        assert_eq!(server_key("plugin:marketing:google calendar"), "plugin_marketing_google_calendar");
+        assert_eq!(server_key("tokensave"), "tokensave");
+        assert_eq!(server_key("my.tool/v2 (beta)!"), "my_tool_v2__beta__");
+        assert_eq!(server_key("\u{e9}"), "_");
+        assert!(valid_key("plugin_context-mode_context-mode") && !valid_key("a b") && !valid_key("") && !valid_key("x*"));
+        let t = parse_mcp_list("claude.ai Google Drive: https://drive.example.com/mcp - \u{2714} Connected\n");
+        assert_eq!((t[0].raw.as_str(), t[0].key.as_str(), t[0].name.as_str()), ("claude.ai Google Drive", "claude_ai_Google_Drive", "Google Drive"));
+    }
 
     #[test]
     fn mcp_list_lines_become_names_sources_states_and_bare_places() {

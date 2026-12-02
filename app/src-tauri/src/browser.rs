@@ -204,11 +204,12 @@ pub fn browser_open(url: String, app: AppHandle) -> Result<(), String> {
     new_tab(&app, web_url(&url)?).map(|_| ())
 }
 
-/// A link from a chat or a file: in Rinne's browser or the default one, as Settings says. Only http(s).
+/// A link from a chat or a file: in Rinne's browser or the default one, as Settings says. Only http(s). `outside`:
+/// always the default browser (a sign-in page, which needs the user's own browser and its cookies).
 #[tauri::command(async)]
-pub fn open_link(url: String, app: AppHandle) -> Result<(), String> {
+pub fn open_link(url: String, outside: Option<bool>, app: AppHandle) -> Result<(), String> {
     let u = web_url(&url)?;
-    if crate::setup::settings_get()["links_in"] == "rinne" {
+    if outside != Some(true) && crate::setup::settings_get()["links_in"] == "rinne" {
         return new_tab(&app, u).map(|_| ());
     }
     external(&u)

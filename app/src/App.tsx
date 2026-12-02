@@ -91,7 +91,7 @@ export default function App() {
   }, []);
   const justTrusted = (term: string | null) => !!term && Date.now() - (trusted[term] ?? 0) < 15000;
   // Sessions and bots whose Claude Code asks whether to trust their new copy: they need you too.
-  const asks: Ask[] = terms.filter(([n, s, a]) => s === "live" && a === "trust" && !waiting.includes(n) && !justTrusted(n)).map(([n]) => {
+  const asks: Ask[] = terms.filter(([n, s, a]) => s === "live" && a === "trust" && !n.startsWith("rinne--") /* Connections’ own sign-in terminal shows its question itself */ && !waiting.includes(n) && !justTrusted(n)).map(([n]) => {
     const b = bots.find((x) => x.terminal === n);
     return b ? { term: n, name: b.name, route: { page: "bots", bot: b.slug } } : { term: n, name: who(n), route: { page: "sessions", session: n } };
   });
