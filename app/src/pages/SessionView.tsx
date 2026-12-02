@@ -6,6 +6,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { base64, findAll, stepTo, typedPath } from "./sessions/term";
+import { t } from "../i18n";
 
 type SessionEvent = { type: "Data"; b64: string } | { type: "Closed" };
 const decode = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
@@ -15,11 +16,11 @@ export function TrustCard({ id, copy, onError }: { id: string; copy: string; onE
   const [busy, setBusy] = useState(false);
   return (
     <div role="alert" className="card card--attn card--pad trust-card" style={{ gap: 8, alignItems: "flex-start" }}>
-      <b>Claude Code asks whether to trust this folder</b>
+      <b>{t("Claude Code asks whether to trust this folder")}</b>
       <span className="mono small" style={{ wordBreak: "break-all" }}>{copy}</span>
-      <span className="small">This is Rinne's own copy of the repo you added, so Claude Code has not seen it before. Trusting it lets Claude Code read, edit and run files there.</span>
+      <span className="small">{t("This is Rinne's own copy of the repo you added, so Claude Code has not seen it before. Trusting it lets Claude Code read, edit and run files there.")}</span>
       {/* App.tsx clears the "needs you" counts on this event, without waiting for its next poll. */}
-      <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => { setBusy(true); invoke("session_trust", { id }).then(() => window.dispatchEvent(new CustomEvent("rinne-trusted", { detail: id })), (e) => { setBusy(false); onError(String(e)); }); }}>{busy ? "Continuing…" : "Trust and continue"}</button>
+      <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => { setBusy(true); invoke("session_trust", { id }).then(() => window.dispatchEvent(new CustomEvent("rinne-trusted", { detail: id })), (e) => { setBusy(false); onError(String(e)); }); }}>{busy ? t("Continuing…") : t("Trust and continue")}</button>
     </div>
   );
 }
@@ -44,7 +45,7 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
     if (!files) return;
     const add = (a: { path?: string; name?: string; data?: string }) => invoke<string>("session_add_file", { term: id, path: a.path ?? null, name: a.name ?? null, data: a.data ?? null })
       .then((p) => invoke("session_write", { id, data: `${typedPath(p)} ` })).then(() => term.current?.focus())
-      .catch((e) => onError(failed(`add ${a.name ?? a.path?.split("/").pop() ?? "the file"}`, e)));
+      .catch((e) => onError(failed(`add ${a.name ?? a.path?.split("/").pop() ?? t("the file")}`, e)));
     const paste = (e: ClipboardEvent) => {
       const pic = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (!pic || e.clipboardData?.getData("text/plain")) return; // text pastes as text
@@ -180,28 +181,28 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
   return (
     <div ref={box} style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
-      {over && <div className="tf-drop" aria-hidden="true"><span>Drop to add a copy to the project and type its path here</span></div>}
+      {over && <div className="tf-drop" aria-hidden="true"><span>{t("Drop to add a copy to the project and type its path here")}</span></div>}
       {find && (
-        <form role="search" aria-label="Find in the terminal" className="tf-find" onSubmit={(e) => e.preventDefault()}
+        <form role="search" aria-label={t("Find in the terminal")} className="tf-find" onSubmit={(e) => e.preventDefault()}
           onKeyDown={(e) => {
             const k = e.key.toLowerCase();
             if (e.key === "Escape") { e.preventDefault(); closeFind(); }
             else if (e.key === "Enter" || (e.metaKey && k === "g")) { e.preventDefault(); search(find.q, e.shiftKey ? -1 : 1); }
             else if (e.metaKey && k === "f") { e.preventDefault(); findBox.current?.select(); }
           }}>
-          <input ref={findBox} className="input" aria-label="Text to find" placeholder="Find" value={find.q} onChange={(e) => search(e.target.value, 0)} />
-          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : find.n ? `${find.at} of ${find.n}` : "No match"}</span>
-          <button type="button" className="btn--icon" aria-label="Previous match" title="Previous · ⇧↵" disabled={!find.n} onClick={() => search(find.q, -1)}>↑</button>
-          <button type="button" className="btn--icon" aria-label="Next match" title="Next · ↵" disabled={!find.n} onClick={() => search(find.q, 1)}>↓</button>
-          <button type="button" className="btn--icon" aria-label="Close find" title="Close · esc" onClick={closeFind}>✕</button>
+          <input ref={findBox} className="input" aria-label={t("Text to find")} placeholder={t("Find")} value={find.q} onChange={(e) => search(e.target.value, 0)} />
+          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : find.n ? `${find.at} of ${find.n}` : t("No match")}</span>
+          <button type="button" className="btn--icon" aria-label={t("Previous match")} title={t("Previous · ⇧↵")} disabled={!find.n} onClick={() => search(find.q, -1)}>↑</button>
+          <button type="button" className="btn--icon" aria-label={t("Next match")} title={t("Next · ↵")} disabled={!find.n} onClick={() => search(find.q, 1)}>↓</button>
+          <button type="button" className="btn--icon" aria-label={t("Close find")} title={t("Close · esc")} onClick={closeFind}>✕</button>
         </form>
       )}
       {lost && (
         <div style={{ position: "absolute", inset: 0, background: "var(--ink-a18)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div role="alert" className="card card--pad" style={{ maxWidth: 320, gap: 12, alignItems: "flex-start" }}>
-            <b>Lost the terminal</b>
-            <span className="small">The session ended, or Rinne lost its connection. Your session keeps running if it was still working.</span>
-            <button className="btn btn--primary btn--sm" onClick={attach}>Reconnect</button>
+            <b>{t("Lost the terminal")}</b>
+            <span className="small">{t("The session ended, or Rinne lost its connection. Your session keeps running if it was still working.")}</span>
+            <button className="btn btn--primary btn--sm" onClick={attach}>{t("Reconnect")}</button>
           </div>
         </div>
       )}

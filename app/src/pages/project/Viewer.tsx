@@ -5,12 +5,13 @@ import { Markdown } from "../Markdown";
 import { icons } from "../../shell/Shell";
 import { base, beside, fileSize, lineChar, Opened, proj } from "./client";
 import { CodeEdit, CodeView, DiffView, extOf, HtmlPreview, jsonError, JsonTree } from "./Code";
+import { t } from "../../i18n";
 
 /** Unsaved edits, kept while you look at other files or tabs (not after a restart). */
 const drafts = new Map<string, { base: string; text: string }>();
 export const hasDraft = (slug: string, at: string, rel: string) => drafts.has(`${slug}\n${at}\n${rel}`);
 
-const CHANGED = "The file changed on disk";
+const CHANGED = t("The file changed on disk");
 type Tab = "text" | "preview" | "diff";
 
 function loadWrap() { try { return localStorage.getItem("file-wrap") !== "0"; } catch { return true; } }
@@ -54,7 +55,7 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
     return () => clearInterval(t);
   }, [key]);
   useEffect(() => { setGoto(line); if (line) setTab("text"); }, [line, key]);
-  useEffect(() => { if (tab === "diff") { setDiff(null); proj.diff(slug, at, rel).then(setDiff).catch((e) => { setTab("text"); onError(failed("compare the file", e)); }); } }, [tab, key, file?.at_ms]);
+  useEffect(() => { if (tab === "diff") { setDiff(null); proj.diff(slug, at, rel).then(setDiff).catch((e) => { setTab("text"); onError(failed(t("compare the file"), e)); }); } }, [tab, key, file?.at_ms]);
 
   const text = draft?.text ?? (file?.kind === "text" ? file.data : "");
   const isText = file?.kind === "text";
@@ -75,7 +76,7 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
     try {
       if (asking === "rename") { const to = beside(rel, value.trim()); await proj.rename(slug, at, rel, to); drafts.delete(key); setAsking(null); onMoved?.(to); }
       else if (asking === "trash") { await proj.trash(slug, at, rel); drafts.delete(key); setAsking(null); onMoved?.(null); }
-    } catch (e) { onError(failed(asking === "rename" ? `rename ${name}` : `move ${name} to the Trash`, e)); }
+    } catch (e) { onError(failed(asking === "rename" ? `rename ${name}` : t("move {name} to the Trash", { name: name }), e)); }
   }
   const ask = (a: "line" | "rename" | "trash") => { setValue(a === "rename" ? name : ""); setAsking(asking === a ? null : a); };
   const json = tab === "preview" && ext === "json" ? jsonError(text) : null;
@@ -115,71 +116,71 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
   const step = (d: 1 | -1) => setFind((f) => (f && hits.length ? { ...f, at: stepTo(f.at, hits.length, d) } : f));
 
   return (
-    <section className="pj-viewer" aria-label={`File ${rel}`} onKeyDown={(e) => { if (e.metaKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "f" && isText) { e.preventDefault(); e.stopPropagation(); openFind(); } }}>
+    <section className="pj-viewer" aria-label={t("File {rel}", { rel: rel })} onKeyDown={(e) => { if (e.metaKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "f" && isText) { e.preventDefault(); e.stopPropagation(); openFind(); } }}>
       <div className="pj-vhead">
-        <span className="in-grow"><b className="in-trunc" style={{ display: "block" }} title={rel}>{name}{draft && <span title="Not saved"> •</span>}</b><span className="small in-trunc" style={{ display: "block", fontSize: 12 }} title={rel}>{rel}{file && ` · ${fileSize(file.size)}`}</span></span>
+        <span className="in-grow"><b className="in-trunc" style={{ display: "block" }} title={rel}>{name}{draft && <span title={t("Not saved")}> •</span>}</b><span className="small in-trunc" style={{ display: "block", fontSize: 12 }} title={rel}>{rel}{file && ` · ${fileSize(file.size)}`}</span></span>
         {draft ? <>
-          <button className="btn btn--ghost btn--sm" onClick={() => { setDraft(null); setConflict(false); setStale(false); load(); }}>Discard</button>
-          <button className="btn btn--primary btn--sm" disabled={busy || (draft.text === draft.base && !stale)} onClick={() => save()}>Save <kbd style={{ border: 0, color: "inherit" }}>⌘S</kbd></button>
-        </> : file?.editable && <button className="btn btn--secondary btn--sm" onClick={() => { setTab("text"); setDraft({ base: file.data, text: file.data }); }}>Edit</button>}
-        {onClose && <button className="btn--icon" aria-label="Close file" onClick={onClose}>{icons.close}</button>}
+          <button className="btn btn--ghost btn--sm" onClick={() => { setDraft(null); setConflict(false); setStale(false); load(); }}>{t("Discard")}</button>
+          <button className="btn btn--primary btn--sm" disabled={busy || (draft.text === draft.base && !stale)} onClick={() => save()}>{t("Save")}{" "}<kbd style={{ border: 0, color: "inherit" }}>{t("⌘S")}</kbd></button>
+        </> : file?.editable && <button className="btn btn--secondary btn--sm" onClick={() => { setTab("text"); setDraft({ base: file.data, text: file.data }); }}>{t("Edit")}</button>}
+        {onClose && <button className="btn--icon" aria-label={t("Close file")} onClick={onClose}>{icons.close}</button>}
       </div>
       <div className="pj-vbar">
-        {(canPreview || canDiff) && isText && <div className="seg sx-seg" role="tablist" aria-label="View">
-          {([["text", "Text"], ...(canPreview ? [["preview", ext === "json" ? "Tree" : "Preview"]] : []), ...(canDiff ? [["diff", "Changes"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {(canPreview || canDiff) && isText && <div className="seg sx-seg" role="tablist" aria-label={t("View")}>
+          {([["text", t("Text")], ...(canPreview ? [["preview", ext === "json" ? t("Tree") : t("Preview")]] : []), ...(canDiff ? [["diff", t("Changes")]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         </div>}
-        {tab === "diff" && <div className="seg sx-seg" role="tablist" aria-label="Show changes">{([false, true] as const).map((s) => <button key={String(s)} role="tab" aria-selected={side === s} onClick={() => setSide(s)}>{s ? "Side by side" : "Inline"}</button>)}</div>}
+        {tab === "diff" && <div className="seg sx-seg" role="tablist" aria-label={t("Show changes")}>{([false, true] as const).map((s) => <button key={String(s)} role="tab" aria-selected={side === s} onClick={() => setSide(s)}>{s ? t("Side by side") : t("Inline")}</button>)}</div>}
         <span style={{ flex: 1 }} />
         {isText && tab === "text" && <>
-          <button className="btn btn--ghost btn--sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap on" : "Wrap off"}</button>
-          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "line"} onClick={() => ask("line")}>Go to line</button>
+          <button className="btn btn--ghost btn--sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? t("Wrap on") : t("Wrap off")}</button>
+          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "line"} onClick={() => ask("line")}>{t("Go to line")}</button>
         </>}
-        {isText && <button className="btn btn--ghost btn--sm" aria-expanded={!!find} title="Find in this file · ⌘F" onClick={() => (find ? closeFind() : openFind())}>Find</button>}
-        {isText && <button className="btn btn--ghost btn--sm" onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => onError("Could not copy the file."))}>{copied ? "Copied" : "Copy"}</button>}
+        {isText && <button className="btn btn--ghost btn--sm" aria-expanded={!!find} title={t("Find in this file · ⌘F")} onClick={() => (find ? closeFind() : openFind())}>{t("Find")}</button>}
+        {isText && <button className="btn btn--ghost btn--sm" onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => onError(t("Could not copy the file.")))}>{copied ? t("Copied") : t("Copy")}</button>}
         {onMoved && !note && <>
-          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "rename"} onClick={() => ask("rename")}>Rename</button>
-          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "trash"} onClick={() => ask("trash")}>Trash</button>
+          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "rename"} onClick={() => ask("rename")}>{t("Rename")}</button>
+          <button className="btn btn--ghost btn--sm" aria-expanded={asking === "trash"} onClick={() => ask("trash")}>{t("Trash")}</button>
         </>}
-        <button className="btn btn--ghost btn--sm" onClick={() => proj.finder(slug, at, rel).catch((e) => onError(String(e)))}>Finder</button>
+        <button className="btn btn--ghost btn--sm" onClick={() => proj.finder(slug, at, rel).catch((e) => onError(String(e)))}>{t("Finder")}</button>
       </div>
       {asking && (
         <form className="pj-ask" onSubmit={(e) => { e.preventDefault(); answer(); }} onKeyDown={(e) => { if (e.key === "Escape") setAsking(null); }}>
-          {asking === "trash" ? <span className="small in-grow">Move {name} to the Trash? You can put it back from there.</span>
-            : <input className="input in-grow" autoFocus style={{ minHeight: 32 }} aria-label={asking === "line" ? "Line number" : "New name"} placeholder={asking === "line" ? "Line number" : "New name"} inputMode={asking === "line" ? "numeric" : undefined} value={value} onChange={(e) => setValue(e.target.value)} />}
-          <button className="btn btn--secondary btn--sm" autoFocus={asking === "trash"} disabled={asking === "line" ? !(Number(value) > 0) : asking === "rename" && (!value.trim() || value.trim() === name)}>{asking === "line" ? "Go" : asking === "rename" ? "Rename" : "Move to Trash"}</button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsking(null)}>Cancel</button>
+          {asking === "trash" ? <span className="small in-grow">{t("Move {name} to the Trash? You can put it back from there.", { name: name })}</span>
+            : <input className="input in-grow" autoFocus style={{ minHeight: 32 }} aria-label={asking === "line" ? t("Line number") : t("New name")} placeholder={asking === "line" ? t("Line number") : t("New name")} inputMode={asking === "line" ? "numeric" : undefined} value={value} onChange={(e) => setValue(e.target.value)} />}
+          <button className="btn btn--secondary btn--sm" autoFocus={asking === "trash"} disabled={asking === "line" ? !(Number(value) > 0) : asking === "rename" && (!value.trim() || value.trim() === name)}>{asking === "line" ? t("Go") : asking === "rename" ? t("Rename") : t("Move to Trash")}</button>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsking(null)}>{t("Cancel")}</button>
         </form>
       )}
       {find && (
-        <form role="search" aria-label={`Find in ${name}`} className="pj-find" onSubmit={(e) => e.preventDefault()}
+        <form role="search" aria-label={t("Find in {name}", { name: name })} className="pj-find" onSubmit={(e) => e.preventDefault()}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFind(); }
             else if (e.key === "Enter" || (e.metaKey && e.key.toLowerCase() === "g")) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
           }}>
-          <input ref={findBox} className="input" aria-label="Text to find" placeholder="Find in this file" value={find.q} onChange={(e) => setFind({ q: e.target.value, at: 1 })} />
-          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : hits.length ? `${Math.min(find.at, hits.length)} of ${hits.length}${hits.length >= 5000 ? "+" : ""}` : "No match"}</span>
-          <button type="button" className="btn--icon" aria-label="Previous match" title="Previous · ⇧↵" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
-          <button type="button" className="btn--icon" aria-label="Next match" title="Next · ↵" disabled={!hits.length} onClick={() => step(1)}>↓</button>
-          <button type="button" className="btn--icon" aria-label="Close find" title={draft ? "Close and select the match · esc" : "Close · esc"} onClick={closeFind}>✕</button>
+          <input ref={findBox} className="input" aria-label={t("Text to find")} placeholder={t("Find in this file")} value={find.q} onChange={(e) => setFind({ q: e.target.value, at: 1 })} />
+          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : hits.length ? `${Math.min(find.at, hits.length)} of ${hits.length}${hits.length >= 5000 ? "+" : ""}` : t("No match")}</span>
+          <button type="button" className="btn--icon" aria-label={t("Previous match")} title={t("Previous · ⇧↵")} disabled={!hits.length} onClick={() => step(-1)}>↑</button>
+          <button type="button" className="btn--icon" aria-label={t("Next match")} title={t("Next · ↵")} disabled={!hits.length} onClick={() => step(1)}>↓</button>
+          <button type="button" className="btn--icon" aria-label={t("Close find")} title={draft ? t("Close and select the match · esc") : t("Close · esc")} onClick={closeFind}>✕</button>
         </form>
       )}
       {(stale || conflict) && draft && (
         <div className="banner banner--warn row" role="alert" style={{ flexWrap: "wrap", gap: 8 }}>
-          <span className="in-grow">{name} changed on disk since you started editing. Your edit is not saved yet.</span>
-          <button className="btn btn--ghost btn--sm" onClick={() => { setDraft(null); load(); }}>Reload, drop my edit</button>
-          <button className="btn btn--ghost btn--sm" onClick={() => save(true)}>Replace it with mine</button>
+          <span className="in-grow">{t("{name} changed on disk since you started editing. Your edit is not saved yet.", { name: name })}</span>
+          <button className="btn btn--ghost btn--sm" onClick={() => { setDraft(null); load(); }}>{t("Reload, drop my edit")}</button>
+          <button className="btn btn--ghost btn--sm" onClick={() => save(true)}>{t("Replace it with mine")}</button>
         </div>
       )}
-      {missing ? <div className="empty"><p>{missing}</p><button className="btn btn--secondary btn--sm" onClick={load}>Try again</button></div>
-        : !file ? <p className="small" style={{ padding: 16 }}>Loading…</p>
+      {missing ? <div className="empty"><p>{missing}</p><button className="btn btn--secondary btn--sm" onClick={load}>{t("Try again")}</button></div>
+        : !file ? <p className="small" style={{ padding: 16 }}>{t("Loading…")}</p>
         : <div className="pj-vbody" onMouseUp={selected} onKeyUp={selected}>
           {file.note && <p className="small" style={{ padding: "8px 16px" }}>{file.note}</p>}
           {file.kind === "image" ? <div className="pj-pad"><img src={`data:${file.mime};base64,${file.data}`} alt={name} style={{ maxWidth: "100%" }} /></div>
             : file.kind === "pdf" ? <Pdf data={file.data} name={name} />
             : !isText ? null
-            : tab === "diff" ? (diff ? <><p className="small" style={{ padding: "8px 16px" }}>Compared with {diff.against}.{draft && " Your unsaved edit is not in this."}</p><DiffView patch={diff.patch} side={side} /></> : <p className="small" style={{ padding: 16 }}>Comparing…</p>)
+            : tab === "diff" ? (diff ? <><p className="small" style={{ padding: "8px 16px" }}>{t("Compared with")}{" "}{diff.against}.{draft && t(" Your unsaved edit is not in this.")}</p><DiffView patch={diff.patch} side={side} /></> : <p className="small" style={{ padding: 16 }}>{t("Comparing…")}</p>)
             : tab === "preview" && canPreview ? (
-              ext === "json" ? (json ? <div className="pj-pad"><p role="alert" style={{ color: "var(--danger)" }}>Line {json.line}, column {json.col}: {json.message}</p><button className="btn btn--secondary btn--sm" style={{ marginTop: 8 }} onClick={() => { setTab("text"); setGoto(json.line); }}>Show line {json.line}</button></div> : <div className="pj-pad mono" style={{ fontSize: 13 }}><JsonTree value={JSON.parse(text)} /></div>)
+              ext === "json" ? (json ? <div className="pj-pad"><p role="alert" style={{ color: "var(--danger)" }}>{t("Line {line}, column {col}: {message}", { line: json.line, col: json.col, message: json.message })}</p><button className="btn btn--secondary btn--sm" style={{ marginTop: 8 }} onClick={() => { setTab("text"); setGoto(json.line); }}>{t("Show line {line}", { line: json.line })}</button></div> : <div className="pj-pad mono" style={{ fontSize: 13 }}><JsonTree value={JSON.parse(text)} /></div>)
               : ext.startsWith("htm") ? <HtmlPreview text={text} name={name} /> : <div className="pj-pad"><Markdown text={text} /></div>)
             : draft ? <CodeEdit text={draft.text} name={name} wrap={wrap} line={goto} mark={find ? markLine : undefined} sel={sel} onChange={(t) => setDraft({ ...draft, text: t })} onSave={() => save()} />
             : <CodeView text={text} name={name} wrap={wrap} line={goto} />}

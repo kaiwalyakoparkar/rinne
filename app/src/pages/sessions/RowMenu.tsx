@@ -1,6 +1,7 @@
 import { KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Over } from "../Search";
 import { icons } from "../../shell/Shell";
+import { t } from "../../i18n";
 
 export type Item = { label: string; run: () => void; off?: string; danger?: boolean } | null;
 
@@ -25,7 +26,7 @@ export function RowMenu({ label, items }: { label: string; items: () => Item[] }
     all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
   };
   return <>
-    <button ref={btn} className="btn--icon" aria-label={label} title="More" aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : btn.current!.getBoundingClientRect())}>{icons.more}</button>
+    <button ref={btn} className="btn--icon" aria-label={label} title={t("More")} aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : btn.current!.getBoundingClientRect())}>{icons.more}</button>
     {at && <>
       <div style={{ position: "fixed", inset: 0, zIndex: 8 }} onMouseDown={() => setAt(null)} />
       <div ref={box} role="menu" aria-label={label} className="card sx-rowmenu" style={{ top, left: Math.max(8, Math.min(at.left, innerWidth - 228)) }} onKeyDown={keys}>
@@ -44,7 +45,7 @@ export function AskLine({ title, label, value, hint, options, onSave, onClose }:
         <label className="field">{label}<input className="input" autoFocus value={v} maxLength={120} list={options && "sx-ask"} onChange={(e) => setV(e.target.value)} /></label>
         {options && <datalist id="sx-ask">{options.map((o) => <option key={o} value={o} />)}</datalist>}
         <span className="small">{hint}</span>
-        <div className="row" style={{ justifyContent: "flex-end" }}><button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>Cancel</button><button className="btn btn--primary btn--sm">Save</button></div>
+        <div className="row" style={{ justifyContent: "flex-end" }}><button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>{t("Cancel")}</button><button className="btn btn--primary btn--sm">{t("Save")}</button></div>
       </form>
     </Over>
   );

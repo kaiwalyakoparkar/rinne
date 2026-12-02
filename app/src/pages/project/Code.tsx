@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../../i18n";
 
 // ------------------------------------------------------------------------------------------- syntax colours
 
 type Tok = [cls: string, text: string];
-const WORDS = new Set("abstract and any as assert async await bool boolean break case catch char class const constructor continue crate def default defer del do double elif else end enum except export extends extern false final finally float fn for from func function global go goto if impl implements import in include instanceof int interface is lambda let long loop match mod module move mut namespace new nil none None not null number object of operator or package pass private protected pub public raise readonly ref return select self Self short static str string struct super switch then this throw throws trait true True False try type typedef typeof undefined union unsafe unsigned until use using var virtual void where while with yield".split(" "));
+const WORDS = new Set(t("abstract and any as assert async await bool boolean break case catch char class const constructor continue crate def default defer del do double elif else end enum except export extends extern false final finally float fn for from func function global go goto if impl implements import in include instanceof int interface is lambda let long loop match mod module move mut namespace new nil none None not null number object of operator or package pass private protected pub public raise readonly ref return select self Self short static str string struct super switch then this throw throws trait true True False try type typedef typeof undefined union unsafe unsigned until use using var virtual void where while with yield").split(" "));
 const STR = String.raw`"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?`;
 const RULES: Record<string, RegExp> = {
   c: new RegExp(String.raw`(?<c>\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|(?<s>${STR}|${"`"}(?:\\[\s\S]|[^${"`"}\\])*${"`"}?)|(?<n>\b\d[\w.]*)|(?<w>[A-Za-z_$][\w$]*)`, "g"),
@@ -53,7 +54,7 @@ export const CodeView = memo(function CodeView({ text, name, wrap, line }: { tex
   useEffect(() => { if (line) box.current?.querySelector(`[data-n="${Math.min(line, lines.length)}"]`)?.scrollIntoView({ block: "center" }); }, [line, lines]);
   const blocks = Array.from({ length: Math.ceil(lines.length / BLOCK) }, (_, b) => b);
   return (
-    <div ref={box} className={`pj-code ${wrap ? "pj-wrap" : ""}`} tabIndex={0} aria-label={`Text of ${name}`}>
+    <div ref={box} className={`pj-code ${wrap ? "pj-wrap" : ""}`} tabIndex={0} aria-label={t("Text of {name}", { name: name })}>
       {blocks.map((b) => (
         <div key={b} className="pj-block" style={{ containIntrinsicSize: `auto ${BLOCK * 20}px` }}>
           {lines.slice(b * BLOCK, (b + 1) * BLOCK).map((l, i) => { const n = b * BLOCK + i + 1; return <div key={n} data-n={n} className={`pj-line ${n === line ? "pj-line--on" : ""}`}><span className="pj-no" aria-hidden="true">{n}</span><span className="pj-text">{spans(l)}</span></div>; })}
@@ -90,7 +91,7 @@ export function CodeEdit({ text, name, wrap, line, mark, sel, onChange, onSave }
     <div className={`pj-edit ${wrap ? "pj-wrap" : ""}`}>
       <div className="pj-stack">
         <pre aria-hidden="true" style={colour ? undefined : { color: "transparent" }}>{rows.map((l, i) => <div key={i} className={`pj-eline ${mark === i + 1 ? "pj-line--on" : ""}`} data-n={i + 1}>{spans(l)}</div>)}</pre>
-        <textarea ref={ta} aria-label={`Edit ${name}`} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap={wrap ? "soft" : "off"} style={{ color: colour ? "transparent" : "var(--ink)" }}
+        <textarea ref={ta} aria-label={t("Edit {name}", { name: name })} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap={wrap ? "soft" : "off"} style={{ color: colour ? "transparent" : "var(--ink)" }}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.metaKey && e.key.toLowerCase() === "s") { e.preventDefault(); onSave(); } }} />
       </div>
@@ -117,7 +118,7 @@ export function parsePatch(patch: string): Row[] {
 
 export function DiffView({ patch, side }: { patch: string; side: boolean }) {
   const rows = useMemo(() => parsePatch(patch), [patch]);
-  if (!rows.length) return <p className="small" style={{ padding: 16 }}>{patch ? "Git shows no lines for this file; it may not be text." : "No changes."}</p>;
+  if (!rows.length) return <p className="small" style={{ padding: 16 }}>{patch ? t("Git shows no lines for this file; it may not be text.") : t("No changes.")}</p>;
   const cell = (r: Row | undefined, n?: number) => <><td className="pj-no">{r ? n : ""}</td><td className={r ? `pj-d${r.kind === "+" ? "a" : r.kind === "-" ? "d" : ""}` : "pj-dx"}>{r && r.kind !== " " ? <span aria-hidden="true">{r.kind} </span> : "  "}{r?.text}</td></>;
   const pairs: [Row | undefined, Row | undefined][] = [];
   if (side) {
@@ -130,7 +131,7 @@ export function DiffView({ patch, side }: { patch: string; side: boolean }) {
     }
   }
   return (
-    <div className="pj-code" tabIndex={0} aria-label="Changes">
+    <div className="pj-code" tabIndex={0} aria-label={t("Changes")}>
       <table className="pj-diff" style={side ? { tableLayout: "fixed" } : undefined}>{side && <colgroup><col style={{ width: 44 }} /><col /><col style={{ width: 44 }} /><col /></colgroup>}<tbody>
         {side
           ? pairs.map(([l, r], i) => (l?.kind === "@" ? <tr key={i}><td colSpan={4} className="pj-hunk">{l.text}</td></tr> : <tr key={i}>{cell(l, l?.a)}{cell(r, r?.b)}</tr>))
@@ -148,11 +149,11 @@ export function jsonError(s: string): { message: string; line: number; col: numb
   const bad = (message: string): never => { throw { message }; };
   const ws = () => { while (i < s.length && " \t\r\n".includes(s[i])) i++; };
   const str = () => {
-    if (s[i] !== '"') bad("A name in double quotes should be here.");
+    if (s[i] !== '"') bad(t("A name in double quotes should be here."));
     for (i++; s[i] !== '"'; i++) {
-      if (i >= s.length || s[i] === "\n") bad("This text is not closed with a double quote.");
+      if (i >= s.length || s[i] === "\n") bad(t("This text is not closed with a double quote."));
       if (s[i] === "\\") { i++; if (s[i] === "u") { if (!/^[0-9a-fA-F]{4}$/.test(s.slice(i + 1, i + 5))) bad("\\u needs four hex digits."); i += 4; } else if (!'"\\/bfnrt'.includes(s[i] ?? " ")) bad("This \\ escape is not known."); }
-      else if (s[i] < " ") bad("A control character cannot be inside text.");
+      else if (s[i] < " ") bad(t("A control character cannot be inside text."));
     }
     i++;
   };
@@ -164,22 +165,22 @@ export function jsonError(s: string): { message: string; line: number; col: numb
       i++; ws();
       if (s[i] === end) { i++; return; }
       for (;;) {
-        if (end === "}") { ws(); str(); ws(); if (s[i] !== ":") bad("A : should be here."); i++; }
+        if (end === "}") { ws(); str(); ws(); if (s[i] !== ":") bad(t("A : should be here.")); i++; }
         value(); ws();
-        if (s[i] === ",") { i++; ws(); if (s[i] === end) bad("There is a comma too many before this."); continue; }
+        if (s[i] === ",") { i++; ws(); if (s[i] === end) bad(t("There is a comma too many before this.")); continue; }
         if (s[i] === end) { i++; return; }
-        bad(`A , or ${end} should be here.`);
+        bad(t("A , or {end} should be here.", { end: end }));
       }
     }
     if (c === '"') return str();
     const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(s.slice(i, i + 400));
-    if (!m) bad(i >= s.length ? "The file ends too early." : "A value should be here.");
+    if (!m) bad(i >= s.length ? t("The file ends too early.") : t("A value should be here."));
     i += m![0].length;
   };
-  try { value(); ws(); if (i < s.length) bad("There is something after the end."); return null; }
+  try { value(); ws(); if (i < s.length) bad(t("There is something after the end.")); return null; }
   catch (e) {
     const before = s.slice(0, i).split("\n");
-    return { message: e instanceof RangeError ? "It is nested too deep to show." : (e as { message: string }).message, line: before.length, col: before[before.length - 1].length + 1 };
+    return { message: e instanceof RangeError ? t("It is nested too deep to show.") : (e as { message: string }).message, line: before.length, col: before[before.length - 1].length + 1 };
   }
 }
 
@@ -192,7 +193,7 @@ export function JsonTree({ value, name, depth = 0 }: { value: unknown; name?: st
   return (
     <details open={open} onToggle={(e) => { e.stopPropagation(); setOpen(e.currentTarget.open); }} className="pj-leaf">
       <summary>{label}<span className="small">{Array.isArray(value) ? `${kids.length} item${kids.length === 1 ? "" : "s"}` : `${kids.length} field${kids.length === 1 ? "" : "s"}`}</span></summary>
-      {open && <div style={{ paddingLeft: 18 }}>{kids.slice(0, KIDS).map(([k, v]) => <JsonTree key={k} name={k} value={v} depth={depth + 1} />)}{kids.length > KIDS && <p className="small">{kids.length - KIDS} more are not shown. Switch to Text to see them.</p>}</div>}
+      {open && <div style={{ paddingLeft: 18 }}>{kids.slice(0, KIDS).map(([k, v]) => <JsonTree key={k} name={k} value={v} depth={depth + 1} />)}{kids.length > KIDS && <p className="small">{kids.length - KIDS} {" "}{t("more are not shown. Switch to Text to see them.")}</p>}</div>}
     </details>
   );
 }
@@ -200,5 +201,5 @@ export function JsonTree({ value, name, depth = 0 }: { value: unknown; name?: st
 /** A page from a file, with nothing live in it: no scripts, no origin, no forms, no pop-ups, and no network (the CSP). */
 export function HtmlPreview({ text, name }: { text: string; name: string }) {
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
-  return <iframe title={`Preview of ${name}`} sandbox="" referrerPolicy="no-referrer" srcDoc={csp + text} className="pj-frame" style={{ background: "#fff" }} />;
+  return <iframe title={t("Preview of {name}", { name: name })} sandbox="" referrerPolicy="no-referrer" srcDoc={csp + text} className="pj-frame" style={{ background: "#fff" }} />;
 }

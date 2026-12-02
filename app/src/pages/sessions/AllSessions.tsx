@@ -6,6 +6,7 @@ import { usePending } from "../Inbox";
 import { Over } from "../Search";
 import { listWorkspaces, sessStatus, sessTitle, WsInfo } from "../Sessions";
 import { StatusChip } from "../../status";
+import { t } from "../../i18n";
 
 /** ⌘⇧G anywhere: every live session of every project, with the end of its screen. */
 export function AllSessions({ off, onError }: { off?: boolean; onError: (m: string) => void }) {
@@ -53,16 +54,16 @@ function Grid({ onClose, onError }: { onClose: () => void; onError: (m: string) 
   };
   return (
     <div className="sx-all" onKeyDown={arrows}>
-      <Over title="All live sessions" onClose={onClose}>
+      <Over title={t("All live sessions")} onClose={onClose}>
         <div className="in-dbody">
-          {!list ? <p className="small">Reading the screens…</p> : live.length === 0 ? <p className="small">No session is running. Start one on the Sessions page.</p> : <>
-            <p className="small" style={{ marginBottom: 12 }}>Click to open, ⌘-click to open beside, Esc to leave.</p>
+          {!list ? <p className="small">{t("Reading the screens…")}</p> : live.length === 0 ? <p className="small">{t("No session is running. Start one on the Sessions page.")}</p> : <>
+            <p className="small" style={{ marginBottom: 12 }}>{t("Click to open, ⌘-click to open beside, Esc to leave.")}</p>
             <div className="sx-grid">
               {live.map(({ w, s }) => (
                 <button key={s.terminal} className="card sx-cell" onClick={(e) => pickOne(s.terminal, e.metaKey)} title={`${w.slug} · ${s.name}`}>
                   <span className="row" style={{ gap: 8, minWidth: 0 }}><b className="sx-trunc" style={{ flex: 1, minWidth: 0 }}>{sessTitle(s)}</b><StatusChip s={sessStatus(s, pending.some((p) => p.session === s.terminal))} live /></span>
                   <span className="small sx-trunc">{w.slug} · {s.name}</span>
-                  <pre className="sx-screen">{screens[s.terminal]?.join("\n") || "Nothing on its screen yet."}</pre>
+                  <pre className="sx-screen">{screens[s.terminal]?.join("\n") || t("Nothing on its screen yet.")}</pre>
                 </button>
               ))}
             </div>
