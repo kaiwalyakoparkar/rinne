@@ -781,3 +781,26 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .cn-footer { padding-top: 8px; border-top: 1px solid var(--line); }
 .cn-field { display: flex; flex-direction: column; gap: 6px; }
 .cn-card > .li.cn-note > .btn--ghost:first-child { margin-left: -12px; }
+/* Connections, rows that act: a Claude Code tool opens in place; a name that edits or opens a file. */
+.cn-card > button.li.cn-act { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cn-card > button.li.cn-act:first-child { border-top: 0; }
+.cn-card > button.li.cn-act:hover, .cn-card > button.li.cn-act[aria-expanded=true] { background: var(--surface-2); filter: none; }
+.cn-chev { flex: none; display: flex; color: var(--ink-3); transition: transform .15s ease; transform: rotate(-90deg); }
+.cn-act[aria-expanded=true] .cn-chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .cn-chev { transition: none; } }
+.cn-hit { padding: 4px 6px; margin: -4px -6px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cn-hit:hover { background: var(--surface-3); filter: none; }
+.cn-offtag { font-size: 12px; font-weight: 600; color: var(--ink-3); padding: 0 6px; border-radius: 6px; background: var(--surface-3); }
+.cn-card > .li.cn-more { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 4px 16px 16px 60px; border-top: 0; background: var(--surface-2); }
+.cn-facts { margin: 0; line-height: 1.5; color: var(--ink-2); }
+.cn-acts { flex-wrap: wrap; gap: 8px; }
+.cn-use { display: flex; align-items: flex-start; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cn-use .cn-main b { font-size: 13px; }
+.cn-card > .li.cn-filter { flex-wrap: wrap; gap: 8px; min-height: 0; padding: 4px 16px 12px; border-top: 0; }
+.cn-filter .seg { flex-wrap: wrap; }
+.cn-count { font-weight: 500; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.cn-search { flex: 1; min-width: 160px; min-height: 34px; }
+.cn-term { display: flex; flex-direction: column; gap: 8px; }
+.cn-term-box { height: 320px; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; }
+.cn-term-box > * { flex: 1; align-self: stretch; }
+.cn-term-box > .cn-term-wait { flex: none; align-self: center; color: var(--ink-4); }

@@ -42,16 +42,21 @@ const others = [
   ] },
 ];
 let servers = [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }, { name: "linear", target: "https://mcp.linear.app/mcp?team=abc", enabled: false, token_env: "" }, { name: "long-one", target: "npx -y @example/a-tool-server-with-a-long-name@latest --workspace /Users/you/code/lantern --verbose", enabled: true, token_env: "" }];
+// raw: the name as `claude mcp list` gives it; key: Claude Code's server key (setup.rs server_key).
+const tool = (raw: string, status: string, where: string) => {
+  const [source, name] = raw.startsWith("claude.ai ") ? ["claude.ai", raw.slice(10)] : raw.startsWith("plugin:") ? ["plugin", raw.split(":").slice(2).join(":")] : ["yours", raw];
+  return { name, source, status, where, raw, key: raw.replace(/[^A-Za-z0-9_-]/g, "_") };
+};
 const claudeTools = [
-  ...["Slack", "Google Drive", "Notion", "Figma", "Atlassian", "Canva", "HubSpot", "Miro", "Asana"].map((name) => ({ name, source: "claude.ai", status: "ready", where: `mcp.${name.toLowerCase().replace(" ", "")}.com` })),
-  { name: "Gmail", source: "claude.ai", status: "sign_in", where: "gmail.mcp.claude.com" },
-  { name: "Google Calendar", source: "claude.ai", status: "sign_in", where: "gcal.mcp.claude.com" },
-  { name: "context7", source: "plugin", status: "ready", where: "npx" },
-  { name: "gmail", source: "plugin", status: "unknown", where: "" },
-  { name: "tokensave", source: "yours", status: "failed", where: "tokensave" },
-  { name: "agentmemory", source: "yours", status: "failed", where: "npx" },
+  ...["Slack", "Google Drive", "Notion", "Figma", "Atlassian", "Canva", "HubSpot", "Miro", "Asana"].map((n) => tool(`claude.ai ${n}`, "ready", `mcp.${n.toLowerCase().replace(" ", "")}.com`)),
+  tool("claude.ai Gmail", "sign_in", "gmail.mcp.claude.com"),
+  tool("claude.ai Google Calendar", "sign_in", "gcal.mcp.claude.com"),
+  tool("plugin:context7:context7", "sign_in", "npx"),
+  tool("plugin:marketing:gmail", "unknown", ""),
+  tool("tokensave", "failed", "tokensave"),
+  tool("agentmemory", "failed", "npx"),
 ];
-let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"] };
+let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"], claude_tools_off: ["claude_ai_Canva"] };
 const handlers: Record<string, (a: any) => unknown> = {
   settings_get: () => settings,
   settings_set: ({ key, value }) => { const taken = key === "keys" && value && Object.values(value).some((k) => ["Cmd+Q", "Cmd+W", "Cmd+C", "Cmd+,"].includes(k as string)); if (taken) throw "That shortcut is already used."; settings = { ...settings, [key]: value }; if (value === null) delete settings[key]; return null; },
@@ -75,8 +80,9 @@ const handlers: Record<string, (a: any) => unknown> = {
   // ~3 s like a (cached) real answer; ?noclaude: Claude Code missing; ?claudefail: it did not answer.
   connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Press Check again in a minute.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
   github_login: () => "rinne--github-login",
+  connections_term: () => "rinne--claude-tools", connections_term_close: () => null,
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
-  project_context: () => [{ workspace: "lantern", repo: "~/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }, { workspace: "harbor", repo: "~/code/harbor", files: [] }],
+  project_context: () => [{ workspace: "lantern", repo: "~/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"], doc: "/Users/you/code/lantern/CLAUDE.md" }, { workspace: "harbor", repo: "~/code/harbor", files: [], doc: null }],
 };
 const at = (d: number, h: number, m = 0) => { const x = new Date(); return +new Date(x.getFullYear(), x.getMonth(), x.getDate() + d, h, m); };
 const schedRun = (id: string, name: string, at_ms: number, result = "started", reason = "", o = {}) => ({ id, name, at_ms, result, reason, trigger: "timer", terminal: result === "started" ? "lantern--triage-1" : null, bot: null, ...o });

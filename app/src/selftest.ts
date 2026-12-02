@@ -433,11 +433,23 @@ export async function selftest() {
     // Claude Code's own tools: any finished state (a list, none, not found, or could not ask) counts.
     await waitFor("From Claude Code finished", () => text().includes("From Claude Code") && !text().includes("Asking Claude Code which tools it has"), 60000);
     await shot("12-connections");
-    const group = [...document.querySelectorAll(".cn-group")].find((g) => g.textContent?.includes("From Claude Code"));
-    let n = 0;
-    for (let r = group?.nextElementSibling; r && !r.classList.contains("cn-group"); r = r.nextElementSibling) if (r.querySelector(".cn-st")) n++;
     if (!document.querySelector(".cn-sum .cn-part")) throw new Error("no status line under the title");
-    return `${n} of Claude Code's own tools shown · ${[...document.querySelectorAll(".cn-sum .cn-part")].map((x) => x.textContent).join(" · ")}`;
+    const sum = [...document.querySelectorAll(".cn-sum .cn-part")].map((x) => x.textContent).join(" · ");
+    const rows = [...document.querySelectorAll<HTMLButtonElement>("button.cn-act")];
+    // One Claude Code tool opens in place with its actions and its switch, and Escape closes it. Nothing is pressed
+    // inside: no sign-in, no switch.
+    const row = rows.find((r) => r.textContent?.includes("Needs sign-in") || r.textContent?.includes("Not working")) ?? rows[0];
+    if (!row) return `no tools of Claude Code's own to open · ${sum}`;
+    row.click();
+    const more = await waitFor("the row opens", () => row.getAttribute("aria-expanded") === "true" && document.getElementById(`${row.id}-more`));
+    if (!more.querySelector("[role=switch]")) throw new Error("no Use in Rinne sessions and bots switch in the open row");
+    const acts = [...more.querySelectorAll("button:not([role=switch])")].map((b) => b.textContent?.trim()).filter(Boolean);
+    const state = row.querySelector(".cn-st")?.textContent ?? "";
+    if (/Needs sign-in|Not working/.test(state) && !acts.length) throw new Error(`a row that is ${state} offers nothing to do`);
+    await shot("12-connections-open");
+    more.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await waitFor("Escape closes it", () => row.getAttribute("aria-expanded") === "false" && !document.getElementById(`${row.id}-more`));
+    return `${rows.length} of Claude Code's own tools shown; opened “${row.querySelector("b")?.textContent}” (${state}): ${acts.join(", ") || "switch only"}; Escape closed it · ${sum}`;
   });
   await step("home", async () => { await click("Home"); await waitFor("home", () => text().includes("What do you need?")); await shot("13-home"); });
 
