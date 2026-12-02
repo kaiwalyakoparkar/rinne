@@ -868,3 +868,77 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .cn-term-box > .cn-term-wait { flex: none; align-self: center; color: var(--gray-6); }
 [data-theme="dark"] .cn-term-box > .cn-term-wait { color: var(--gray-8); }
 
+
+/* New session (pages/sessions/NewSession.tsx): one popover that drops from the + in the sessions list (in flow, the
+   list moves down) or floats under the top bar's New session button. Not a modal: no backdrop, the page stays usable. */
+.ns-plus { transition: transform .12s ease, background-color .12s ease, border-color .12s ease; }
+.ns-plus:active { transform: scale(.95); }
+.ns-plus[aria-expanded=true] { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); box-shadow: inset 0 1px 2px var(--ink-a08); }
+.ns { position: relative; z-index: 8; display: flex; flex-direction: column; max-height: calc(100vh - 156px); padding: 8px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px var(--ink-a14), 0 1px 2px var(--ink-a06); }
+[data-theme="dark"] .ns { background: var(--surface-2); border-color: var(--line-strong); }
+.ns--list { flex: none; width: calc(100% - 16px); margin: 6px 8px 8px; transition: width .2s cubic-bezier(.16, 1, .3, 1); }
+.ns--list[data-set] { width: max(calc(100% - 16px), 460px); }
+.ns--float { position: fixed; width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 112px); }
+.ns-notch { position: absolute; top: -7px; width: 12px; height: 12px; margin-left: -6px; background: inherit; border-style: solid; border-width: 1px 0 0 1px; border-color: inherit; border-top-left-radius: 3px; transform: rotate(45deg); }
+.ns ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--ink); }
+.ns-field { flex: none; display: flex; align-items: center; gap: 8px; height: 56px; padding: 8px 10px 8px 16px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); transition: box-shadow .12s ease; }
+.ns-field:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.ns-field--still { box-shadow: 0 0 0 1px var(--line); }
+.ns-name { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 600 24px/1.3 Manrope, system-ui, sans-serif; letter-spacing: -0.015em; caret-color: var(--ink); }
+span.ns-name { height: auto; }
+.ns-name::placeholder { color: var(--ink-5); opacity: 1; } /* 24px semibold: large text, ≥ 3:1 in both themes */
+.ns-go { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 30px; padding: 8px 12px; border: 0; border-radius: 999px; background: var(--btn-bg); color: var(--btn-fg); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ns-go svg { width: 14px; height: 14px; }
+.ns-go:disabled { opacity: .4; }
+.ns-go[aria-busy] { cursor: progress; }
+.ns-spin { animation: ns-spin .7s linear infinite; }
+@keyframes ns-spin { to { transform: rotate(1turn); } }
+.ns-quiet { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 2px; }
+.ns-line { align-self: flex-start; display: block; max-width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); font-size: 12.5px; font-weight: 500; line-height: 1.4; text-align: left; cursor: pointer; }
+.ns-line:hover, .ns-line[aria-expanded=true] { color: var(--ink); background: var(--ink-a04); }
+.ns-line svg { width: 14px; height: 14px; vertical-align: -3px; }
+.ns-line > span:first-child { margin-right: 6px; }
+.ns-nw { white-space: nowrap; }
+.ns-line .mono { font-size: 12px; color: inherit; }
+.ns-sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 2px 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
+.ns-sub svg { width: 14px; height: 14px; }
+.ns-sub .mono { font-size: 12px; }
+.ns-sub.ns-bad, .ns-quote { display: block; }
+.ns-bad { color: var(--danger); }
+/* Settings unfold in place: height and opacity, ~200 ms. */
+.ns-set { flex: 0 1 auto; min-height: 0; display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .2s cubic-bezier(.16, 1, .3, 1), opacity .2s ease; }
+.ns[data-set] .ns-set { grid-template-rows: 1fr; opacity: 1; }
+.ns-setin { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: 0 8px; }
+.ns[data-set] .ns-setin { overflow: auto; }
+.ns-setin > :first-child { margin-top: 12px; }
+.ns-setin > :last-child { margin-bottom: 8px; }
+.ns-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ns-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-3); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ns-chip > span { margin-right: 6px; }
+.ns-chip select { appearance: none; -webkit-appearance: none; max-width: 180px; padding: 0 20px 0 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; text-overflow: ellipsis; }
+.ns-chip svg { width: 14px; height: 14px; margin-left: -18px; pointer-events: none; }
+.ns-chip:has(select:focus-visible) { box-shadow: 0 0 0 2px var(--accent); }
+.ns-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ns-ico { display: inline-flex; color: var(--ink-3); }
+.ns-ico svg { width: 16px; height: 16px; }
+.ns-in { flex: 1; min-width: 0; min-height: 34px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.4; }
+.ns-in.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; color: var(--ink); }
+.ns-in::placeholder { color: var(--ink-4); opacity: 1; }
+.ns-in:focus-visible { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ns-in[aria-invalid] { border-color: var(--danger); }
+.ns-msg { display: block; width: 100%; max-height: 160px; resize: none; overflow: auto; }
+.ns-help { margin: -2px 0 0; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+.ns-lab { flex: none; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.ns-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ns-more svg { width: 14px; height: 14px; transform: rotate(-90deg); transition: transform .2s ease; }
+.ns-more[aria-expanded=true] svg { transform: none; }
+.ns-moreset { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.ns-x { width: 28px; height: 28px; }
+/* The row of the session just started glows once where it lands. */
+.sx-row--new { animation: ns-glow 1.2s ease-out; }
+@keyframes ns-glow { 20% { background: color-mix(in srgb, var(--accent) 24%, transparent); } }
+@media (prefers-reduced-motion: reduce) {
+  .ns--list, .ns-set, .ns-more svg { transition: none; }
+  .ns-plus:active { transform: none; }
+  .ns-spin { animation: rinne-pulse 1.6s ease-in-out infinite; }
+}

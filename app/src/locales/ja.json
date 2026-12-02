@@ -309,7 +309,6 @@
  "Close {x}": "{x} を閉じる",
  "Close · esc": "閉じる · esc",
  "Code": "コード",
- "Codex · planned": "Codex · 予定",
  "Colour": "色",
  "Column {x} kind": "列 {x} の種類",
  "Column {x} name": "列 {x} の名前",
@@ -1024,7 +1023,6 @@
  "Pinned messages": "ピン留めしたメッセージ",
  "Pinned {length}": "ピン留め {length}",
  "Plain terminal": "通常のターミナル",
- "Plain terminal, no agent": "通常のターミナル、エージェントなし",
  "Plain words only: letters, digits and @ % + = : , . / _ -": "単純な語のみ: 英字、数字、@ % + = : , . / _ -",
  "Plan": "プラン",
  "Plan first": "まずプラン",
@@ -2399,5 +2397,10 @@
  "The services Rinne's sessions and bots can use, and what each one needs from you.": "Rinne のセッションとボットが使えるサービスと、それぞれに必要なこと。",
  "Everything is connected and working.": "すべて接続され、動いています。",
  "Nothing here needs you.": "ここであなたを待つものはありません。",
- "No Harness jobs yet. Jobs you make in Harness show up here to switch on.": "まだ Harness ジョブはありません。Harness で作ったジョブがここに表示され、オンにできます。"
+ "No Harness jobs yet. Jobs you make in Harness show up here to switch on.": "まだ Harness ジョブはありません。Harness で作ったジョブがここに表示され、オンにできます。",
+ "Default model": "既定のモデル",
+ "{effort} effort": "推論量 {effort}",
+ "Start session · Enter": "セッションを開始 · Enter",
+ "Agent, model and more": "エージェント、モデルなど",
+ "What should it do? (optional)": "何をしますか？（省略可）"
 }

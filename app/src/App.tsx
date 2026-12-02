@@ -139,7 +139,7 @@ export default function App() {
     if (id.startsWith("go-") && n >= 1 && n <= PAGES.length) { setSheet(null); go(PAGES[n - 1]); }
     else if (id === "palette") setSheet((s) => (s === "palette" ? null : "palette"));
     else if (id === "keys") setSheet((s) => (s === "keys" ? null : "keys"));
-    else if (id === "new-session") { setSheet(null); go({ page: "sessions", create: true }); }
+    else if (id === "new-session") { setSheet(null); const f = document.querySelector<HTMLElement>("input.ns-name"); if (f) f.focus(); else if (route.page === "sessions") window.dispatchEvent(new Event("rinne-new-session")); else go({ page: "sessions", create: true }); }
     else if (id === "new-bot") { setSheet(null); go({ page: "newbot" }); }
     else if (id === "new-workflow") { setSheet(null); go({ page: "newworkflow" }); }
     else if (id === "settings") { setSheet(null); go({ page: "settings" }); }
@@ -164,7 +164,7 @@ export default function App() {
       if ((e.target as Element | null)?.closest?.(".xterm")) return; // a focused terminal keeps its keys
       const k = pressed(e);
       const id = k === "Cmd+," ? "settings" : Object.keys(keys).find((x) => !!k && keys[x] === k);
-      if (id && !(id === "new-session" && document.querySelector("[role=dialog]"))) { e.preventDefault(); onMenu.current(id); }
+      if (id && !(id === "new-session" && document.querySelector("[role=dialog]:not(.ns)"))) { e.preventDefault(); onMenu.current(id); }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);

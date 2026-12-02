@@ -122,7 +122,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [panes, setPanes] = useState<string[]>(openBeside ? lastPanes : open?.includes("--") ? [open] : []);
   const [adding, setAdding] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [dialog, setDialog] = useState(!!create);
+  /** The New session popover: "list" = dropped from the list's +, "float" = under the top bar's New session. */
+  const [dialog, setDialog] = useState<false | "list" | "float">(create ? "float" : false);
   const [note, setNote] = useState("");
   /** Asked for from a row: the Git tab opens with this question. */
   const [discarding, setDiscarding] = useState<string | null>(null);
@@ -135,10 +136,16 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [peek, setPeek] = useState<number | null>(null);
   const [newTrack, setNewTrack] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
-  const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); started.current?.(null); return new Promise<string | null>((r) => { started.current = r; }); };
+  const newSession = (o?: { track?: string; prompt?: string }, at: "list" | "float" = "float") => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(at); started.current?.(null); return new Promise<string | null>((r) => { started.current = r; }); };
   /** Who asked for the New session form: told its terminal, or null when it is closed. */
   const started = useRef<((term: string | null) => void) | null>(null);
   const closeNew = (term: string | null) => { setDialog(false); started.current?.(term); started.current = null; };
+  const plus = useRef<HTMLButtonElement>(null);
+  /** The row of a session just started: a short glow where it lands in the list. */
+  const [glow, setGlow] = useState("");
+  const startedNew = (term: string) => { setGlow(term); setTimeout(() => setGlow((g) => (g === term ? "" : g)), 3000); refresh(); show(term); };
+  // ⌘N from the menu bar while this page is open (App.tsx): open here, in the project shown.
+  useEffect(() => { const f = () => newSession(); window.addEventListener("rinne-new-session", f); return () => window.removeEventListener("rinne-new-session", f); }, []);
   const [filter, setFilter] = useState<Filter>("");
   const [sort, setSortState] = useState<Sort>(loadSort);
   const setSort = (v: Sort) => { setSortState(v); try { localStorage.setItem("sessions-sort", v); } catch {} };
@@ -394,7 +401,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
       ...(s.status === "active" ? [null, { label: t("Discard…"), danger: true, run: () => { setDiscarding(s.name); setView("git"); } }] : []),
     ];
     return (
-      <div key={s.name} className="sx-row" aria-current={on ? "true" : undefined}>
+      <div key={s.name} className={s.terminal === glow ? "sx-row sx-row--new" : "sx-row"} aria-current={on ? "true" : undefined}>
         <button data-row className="sx-rowbtn" title={s.task ? `${s.name} · ${s.task}` : s.name} onClick={(e) => (e.metaKey && s.status === "active" && shown.length > 0 ? beside(s.terminal) : show(s.terminal))}>
           <span className="sx-trunc sx-title" style={marked ? { fontWeight: 700 } : undefined}>{s.star && <span title={t("Pinned")} aria-label={t("Pinned")} style={{ color: "var(--accent)", marginRight: 6, verticalAlign: -2 }}>{starIcon(true)}</span>}{title(s)}</span>
           <span className="sx-meta2">
@@ -501,7 +508,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
               <div className="sx-tabs" role="tablist" aria-label={t("Project")}>
                 {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => { setDiscarding(null); setFile(undefined); setView(view === v ? "sessions" : v); }}>{l}</button>)}
               </div>
-              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => newSession()}>{icons.plus}{t("New session")}{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
+              <button data-ns-anchor data-ns-toggle className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} aria-expanded={dialog === "float"} onClick={() => (dialog === "float" ? closeNew(null) : newSession())}>{icons.plus}{t("New session")}{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
               <span style={{ position: "relative" }}>
                 <button className="btn--icon" aria-label={t("More")} title={t("More")} aria-expanded={menu} onClick={() => setMenu(!menu)}>{icons.more}</button>
                 {menu && <>
@@ -543,8 +550,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                   <div className="seg sx-seg" role="tablist" aria-label={t("Group sessions by")}>
                     {([["time", t("Time")], ["track", t("Track")], ["state", t("State")]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>)}
                   </div>
-                  <button className="btn--icon" aria-label={t("New session")} title={t("New session · ⌘N")} onClick={() => newSession()}>{icons.plus}</button>
+                  <button ref={plus} data-ns-toggle className="btn--icon ns-plus" aria-label={t("New session")} title={t("New session · ⌘N")} aria-expanded={dialog === "list"} onClick={() => (dialog === "list" ? closeNew(null) : newSession(undefined, "list"))}>{icons.plus}</button>
                 </div>
+                {dialog === "list" && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="list" anchor={plus.current} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} onError={onError} />}
                 <div style={{ padding: "0 12px 8px" }}><input className="input sx-search" style={{ width: "100%" }} aria-label={t("Search sessions")} placeholder={t("Search active & archived…")} value={qSess} onChange={(e) => setQSess(e.target.value)} /></div>
                 <div className="sx-filters">
                   <div role="group" aria-label={t("Show only")} style={{ display: "contents" }}>{FILTERS.map(([f, l]) => <button key={f} className="sx-chip" aria-pressed={filter === f} onClick={() => setFilter(filter === f ? "" : f)}>{l}</button>)}</div>
@@ -597,8 +605,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         </div>
       )}
 
-      {dialog && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); refresh(); show(t); }} onError={onError} />}
-      {resuming && ws && <NewSession ws={ws} track="" resume={resuming} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); refresh(); show(t); }} onError={onError} />}
+      {dialog === "float" && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="float" onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} onError={onError} />}
+      {resuming && ws && <NewSession key={resuming.name} ws={ws} track="" resume={resuming} place="float" onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); startedNew(t); }} onError={onError} />}
       {tasks && ws && <Over title={t("Tasks of {label}", { label: label(ws.slug) })} onClose={() => setTasks(false)}><div className="in-dbody stack"><p className="small">{t("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.")}</p><ProjectTasks slug={ws.slug} onError={onError} /></div></Over>}
       {naming && ws && <AskLine title={t("Rename {label}", { label: label(ws.slug) })} label={t("Name")} value={label(ws.slug)} hint={t("Only what Rinne shows. The folder and its branches keep theirs. Empty = the folder’s name.")}
         onSave={(v) => { setNaming(false); proj.label(ws.slug, v === ws.slug ? "" : v).then(refresh).catch((e) => onError(failed(t("rename the project"), e))); }} onClose={() => setNaming(false)} />}

@@ -309,7 +309,6 @@
  "Close {x}": "Fermer {x}",
  "Close · esc": "Fermer · esc",
  "Code": "Code",
- "Codex · planned": "Codex · prévu",
  "Colour": "Couleur",
  "Column {x} kind": "Type de la colonne {x}",
  "Column {x} name": "Nom de la colonne {x}",
@@ -1024,7 +1023,6 @@
  "Pinned messages": "Messages épinglés",
  "Pinned {length}": "Épinglés {length}",
  "Plain terminal": "Terminal simple",
- "Plain terminal, no agent": "Terminal simple, sans agent",
  "Plain words only: letters, digits and @ % + = : , . / _ -": "Mots simples uniquement : lettres, chiffres et @ % + = : , . / _ -",
  "Plan": "Plan",
  "Plan first": "Planifier d’abord",
@@ -2399,5 +2397,10 @@
  "The services Rinne's sessions and bots can use, and what each one needs from you.": "Les services que les sessions et bots de Rinne peuvent utiliser, et ce que chacun attend de vous.",
  "Everything is connected and working.": "Tout est connecté et fonctionne.",
  "Nothing here needs you.": "Rien ici n’a besoin de vous.",
- "No Harness jobs yet. Jobs you make in Harness show up here to switch on.": "Aucun job Harness pour l’instant. Ceux que vous créez dans Harness apparaissent ici pour être activés."
+ "No Harness jobs yet. Jobs you make in Harness show up here to switch on.": "Aucun job Harness pour l’instant. Ceux que vous créez dans Harness apparaissent ici pour être activés.",
+ "Default model": "Modèle par défaut",
+ "{effort} effort": "effort {effort}",
+ "Start session · Enter": "Lancer la session · Entrée",
+ "Agent, model and more": "Agent, modèle et plus",
+ "What should it do? (optional)": "Que doit-il faire ? (facultatif)"
 }
