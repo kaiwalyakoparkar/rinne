@@ -318,7 +318,7 @@ export async function selftest() {
     }
     throw new Error("hook never got an answer");
   });
-  await step("bots: create and start a bot; it asks to trust its copy, a message is refused, Trust and continue, it replies; Stop it", async () => {
+  await step("bots: create and start a bot; it asks to trust its copy, a message is refused, Trust and continue, it replies; a picture and Enter three times make one message with a chip; Stop it", async () => {
     await click("New bot");
     await fill("e.g. Triage bot", "Probe bot");
     await fill("/path/to/repo", repo);
@@ -349,11 +349,44 @@ export async function selftest() {
     await waitFor("composer enabled after trust", () => composer() && !composer()!.disabled, 15000);
     await waitFor("reply in the chat", () => text().includes(reply.trim().split("\n")[0].slice(0, 40)), 15000);
     await shot("11-bot");
+    // Paste a picture, then press Enter three times at once: one message, the box empties at once, and the bubble
+    // shows the picture as a chip, not its path.
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGO4WR5OEmIY1TCqYfhqAABjCKcQmrQkCAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], "dot.png", { type: "image/png" }));
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: dt });
+    composer()!.dispatchEvent(paste);
+    await waitFor("pasted picture in the message box", () => document.querySelector(".bt-composer .bt-att"), 10000);
+    const ask = "Reply with only the word pong.";
+    setValue(composer()!, ask);
+    await sleep(150);
+    for (let i = 0; i < 3; i++) composer()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await sleep(100);
+    if (composer()!.value || document.querySelector(".bt-composer .bt-att")) throw new Error("the message box did not empty at once on Enter");
+    if (![...document.querySelectorAll(".bt-you, .bt-queue")].some((b) => b.textContent?.includes(ask) && (b.classList.contains("bt-queue") || b.textContent.includes("sending")))) throw new Error("the message did not show as sending (or waiting) at once");
+    type View = { items: { kind: string; text: string; files?: string[] }[]; queue: unknown[] };
+    const mine = (v: View) => v.items.filter((i) => i.kind === "user" && i.text.includes(ask));
+    let v: View | null = null;
+    const end2 = Date.now() + 180000;
+    while (Date.now() < end2) {
+      v = await within("bot_chat", invoke<View>("bot_chat", { slug, chat: null, stamp: null }), 10000);
+      const at = v.items.findIndex((i) => i.kind === "user" && i.text.includes(ask));
+      if (at >= 0 && v.items.slice(at + 1).some((i) => i.kind === "bot") && !v.queue.length) break;
+      await sleep(1000);
+    }
+    if (!v || !mine(v).length) throw new Error("the message never reached the bot");
+    if (mine(v).length !== 1 || v.queue.length) throw new Error(`three presses of Enter made ${mine(v).length} messages and ${v.queue.length} waiting`);
+    const sent = mine(v)[0];
+    const bub = await waitFor("bubble with the picture chip", () => [...document.querySelectorAll<HTMLElement>(".bt-you")].find((b) => b.textContent?.includes(ask) && !b.textContent.includes("sending") && b.querySelector(".bt-sent .bt-att")), 15000);
+    if (bub.innerText.includes("Attached files:") || bub.innerText.includes("[Image #")) throw new Error(`the bubble shows the raw attachment text: ${bub.innerText.slice(0, 120)}`);
+    await shot("11b-bot-attachment");
+    const shown = `one message; Claude Code got ${JSON.stringify(sent.text.slice(0, 90))}${sent.files?.length ? ` and named ${sent.files.length} picture(s)` : ""}; bubble: ${JSON.stringify(bub.innerText.replace(/\s+/g, " ").slice(0, 60))}`;
     if (button("Pause")) await click("Pause");
     await click("Stop");
     await waitFor("bot stopped", () => button(/^(Restart|Start)$/), 30000);
     if (document.querySelector(".banner")) throw new Error(`error shown: ${document.querySelector(".banner")!.textContent}`);
-    return `refused while asking: ${refused.slice(0, 60)}…; trusted; replied “${reply.trim().slice(0, 60)}”; stopped`;
+    return `refused while asking: ${refused.slice(0, 60)}…; trusted; replied “${reply.trim().slice(0, 60)}”; ${shown}; stopped`;
   });
   await step("layout: no sideways scroll or clipped buttons at 960, 1100 and 1440 wide", async () => {
     const stops: [string, () => Promise<void>, string?][] = [
