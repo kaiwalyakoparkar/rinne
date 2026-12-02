@@ -7,7 +7,7 @@ import type { AnswerKind, CheckKind, Preset, StoryKind } from "./hx";
 export const TEMPLATE_WORDS: Record<string, { title: string; blurb: string }> = {
   issues: { title: t("Tag issues"), blurb: t("Pick the right tags for a new GitHub issue, like bug, docs, feature.") },
   support: { title: t("Sort support messages"), blurb: t("Put each customer message into one category.") },
-  extract: { title: t("Pull fields out of text"), blurb: t("Read an invoice or an email and fill in fields like amount and date.") },
+  fields: { title: t("Pull fields out of text"), blurb: t("Read an invoice or an email and fill in fields like amount and date.") },
   summary: { title: t("Summarise"), blurb: t("Write a short summary in a set number of sentences.") },
   yesno: { title: t("Yes/no decision"), blurb: t("Answer yes or no to the same question each time.") },
   reply: { title: t("Write a reply"), blurb: t("Draft a reply in your voice.") },
@@ -40,26 +40,47 @@ export const PRESET_WORDS: Record<Preset, { title: string; blurb: string }> = {
   thorough: { title: t("Thorough"), blurb: t("Practises 5 times. Slower, and finds more.") },
 };
 
-/** The story lines' words. The backend sends text_key (one of these, in English) and vars; the screen shows
- * t(text_key, vars), so a key not listed still shows, in English. */
-export const STORY_KEYS = [
-  t("Started practising."),
-  t("Trying the current instructions on your {n} examples, {times} times each… {done} of {total} done"),
-  t("{right} of {of} right on average."),
-  t("{pct} % on average."),
-  t("The coach looked at the {misses} misses and suggests: {idea} It expects {expect}"),
-  t("Do you want to try this idea? Keep trying it, or skip it."),
-  t("Testing the idea… {right} of {of} right. Better, and not by luck (at least +{gain} in a fair test). Kept."),
-  t("Testing the idea… {pct} %. Better, and not by luck (at least +{gain} points in a fair test). Kept."),
-  t("You kept trying the idea."),
-  t("You skipped this idea. Undone."),
-  t("Not clearly better. Undone."),
-  t("The coach broke a safety rule ({why}). Undone."),
-  t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before)."),
-  t("Checked on the set-aside examples: {pct} % (it was {before} % before)."),
-  t("Stopped. The instructions stay as the last kept change left them."),
-  t("Something went wrong: {why}"),
-];
+/** The story lines' words, by the backend's text_key ("harness.story.<k>"); vars fill the {names}. Where a check gives
+ * partial credit (not right/wrong), the percent words are used. A key not listed shows as it came. */
+const STORY: Record<string, string> = {
+  trying: t("Trying the current instructions on your {examples} examples, {repeats} times each…"),
+  progress: t("{done} of {total} tries done…"),
+  result: t("{right} of {of} right on average."),
+  thinking: t("The coach is looking at the misses for an idea…"),
+  idea: t("The coach suggests: {reason} It expects: {predicted}"),
+  ask: t("Do you want to try this idea?"),
+  testing: t("Testing the idea on your examples…"),
+  kept: t("{right} of {of} right (it was {before_right} of {of}). Better, and not by luck. Kept."),
+  not_better: t("{right} of {of} right. Not clearly better. Undone."),
+  skipped: t("You skipped this idea. Nothing changed."),
+  no_idea: t("The coach had no new idea this time."),
+  "blocked.lesson": t("The coach broke a safety rule: it tried to remove a lesson from your corrections. Undone."),
+  "blocked.permissions": t("The coach broke a safety rule: it tried to give Claude more permissions. Undone."),
+  "blocked.secret": t("The coach broke a safety rule: it tried to reach the right answers or the check. Undone."),
+  "blocked.outside": t("The coach broke a safety rule: it tried to change more than the instructions. Undone."),
+  final_check: t("Checking on the {aside} set-aside examples…"),
+  done: t("Finished practising: {right} of {of} right (it was {before_right} of {of} at the start)."),
+  final: t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before)."),
+  final_skipped: t("No set-aside examples to check at the end."),
+  undo: t("You undid the change from practice {round}. Checking again…"),
+  stopped: t("Stopped. The instructions stay as the last kept change left them."),
+  error: t("Something went wrong: {error}"),
+};
+const STORY_PCT: Record<string, string> = {
+  result: t("{pct} % on average."),
+  kept: t("{pct} % (it was {before_pct} %). Better, and not by luck. Kept."),
+  not_better: t("{pct} %. Not clearly better. Undone."),
+  done: t("Finished practising: {pct} % (it was {before_pct} % at the start)."),
+};
+const IDEA_SHORT = t("The coach suggests: {reason}");
+
+/** A story line in words. Percents are rounded; a missing {name} stays empty. */
+export function storyText(key: string, vars: Record<string, string | number>, binary: boolean): string {
+  const k = key.replace(/^harness\.story\./, "");
+  const text = (k === "idea" && !String(vars.predicted ?? "").trim()) ? IDEA_SHORT : (!binary && STORY_PCT[k]) || STORY[k];
+  if (!text) return key;
+  return text.replace(/\{(\w+)\}/g, (_, n) => { const v = vars[n]; return v == null ? "" : /pct$/.test(n) ? String(Math.round(Number(v))) : String(v); });
+}
 export const STORY_TONE: Record<StoryKind, "ok" | "warn" | "bad" | "plain"> = {
   trying: "plain", result: "plain", idea: "warn", ask: "warn", kept: "ok", undone: "plain", blocked: "bad", final: "ok", stopped: "plain", error: "bad",
 };

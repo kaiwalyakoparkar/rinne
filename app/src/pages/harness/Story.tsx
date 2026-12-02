@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { t } from "../../i18n";
 import { api, failed } from "../../api";
 import { hx, StoryLine } from "./hx";
-import { STORY_TONE } from "./words";
+import { STORY_TONE, storyText } from "./words";
 import { Diff } from "./parts";
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -14,7 +14,7 @@ export const squash = (lines: StoryLine[]) => lines.filter((l, i) => !(l.kind ==
 /** An idea waits for you when the last line that is not progress asks. */
 export const waiting = (lines: StoryLine[]) => [...lines].reverse().find((l) => l.kind !== "trying")?.kind === "ask";
 
-export function Story({ name, running, onChanged, onError }: { name: string; running: boolean; onChanged: () => void; onError: (m: string) => void }) {
+export function Story({ name, binary, running, onChanged, onError }: { name: string; binary: boolean; running: boolean; onChanged: () => void; onError: (m: string) => void }) {
   const [lines, setLines] = useState<StoryLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
@@ -62,7 +62,7 @@ export function Story({ name, running, onChanged, onError }: { name: string; run
         {[...shown].reverse().slice(0, running || all ? undefined : 3).map((l, i) => (
           <li key={`${l.at_ms}-${i}`} data-tone={STORY_TONE[l.kind]}>
             <span className="hx-mark" aria-hidden />
-            <span className="hx-text">{t(l.text_key, l.vars)}{l.diff && l.kind !== "ask" && <Diff diff={l.diff} />}</span>
+            <span className="hx-text">{storyText(l.text_key, l.vars, binary)}{l.diff && l.kind !== "ask" && <Diff diff={l.diff} />}</span>
             <time className="small" dateTime={new Date(l.at_ms).toISOString()}>{time(l.at_ms)}</time>
           </li>
         ))}

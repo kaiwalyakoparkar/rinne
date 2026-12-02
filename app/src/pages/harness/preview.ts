@@ -31,7 +31,7 @@ const CHECKS: Record<string, Check> = { labels: { kind: "labels", allowed: ["bug
 const templates: Template[] = [
   { id: "issues", title: "Label issues", blurb: "", instructions: "Pick labels for this issue. Use only: bug, docs, feature, needs-repro. Answer with the labels, comma separated.", answer_kind: "labels", choices: ["bug", "docs", "feature", "needs-repro"], check: CHECKS.labels, sample },
   { id: "support", title: "", blurb: "", instructions: "Put this customer message into one category: billing, bug, account, other. Answer with the category only.", answer_kind: "choice", choices: ["billing", "bug", "account", "other"], check: CHECKS.exact },
-  { id: "extract", title: "", blurb: "", instructions: "Read the invoice and give amount, date and vendor.", answer_kind: "fields", check: CHECKS.fields },
+  { id: "fields", title: "", blurb: "", instructions: "Read the invoice and give amount, date and vendor.", answer_kind: "fields", check: CHECKS.fields },
   { id: "summary", title: "", blurb: "", instructions: "Summarise the text in 2 sentences.", answer_kind: "text", check: CHECKS.claude },
   { id: "yesno", title: "", blurb: "", instructions: "Does this message ask for a refund? Answer yes or no.", answer_kind: "yesno", check: CHECKS.exact },
   { id: "reply", title: "", blurb: "", instructions: "Write a short, friendly reply to this message.", answer_kind: "text", check: CHECKS.claude },
@@ -41,35 +41,41 @@ const templates: Template[] = [
 
 const diff1 = "--- a/worker/CLAUDE.md\n+++ b/worker/CLAUDE.md\n@@ -2,0 +3 @@\n+Add needs-repro only when there are no steps or logs.";
 const line = (ago: number, kind: StoryLine["kind"], text_key: string, vars: StoryLine["vars"] = {}, diff?: string): StoryLine => ({ at_ms: now - ago * 60e3, kind, text_key, vars, ...(diff ? { diff } : {}) });
+const K = (k: string) => `harness.story.${k}`;
 const doneStory: StoryLine[] = [
-  line(1500, "trying", "Started practising."),
-  line(1490, "trying", "Trying the current instructions on your {n} examples, {times} times each… {done} of {total} done", { n: 16, times: 3, done: 48, total: 48 }),
-  line(1488, "result", "{right} of {of} right on average.", { right: 12, of: 16 }),
-  line(1487, "idea", "The coach looked at the {misses} misses and suggests: {idea} It expects {expect}", { misses: 4, idea: "Add needs-repro only when there are no steps or logs.", expect: "fewer wrong needs-repro." }, diff1),
-  line(1475, "kept", "Testing the idea… {right} of {of} right. Better, and not by luck (at least +{gain} in a fair test). Kept.", { right: 14, of: 16, gain: 1 }),
-  line(1474, "idea", "The coach looked at the {misses} misses and suggests: {idea} It expects {expect}", { misses: 2, idea: "Prefer one tag per issue.", expect: "fewer extra tags." }, "+Prefer one tag per issue."),
-  line(1462, "undone", "Not clearly better. Undone."),
-  line(1461, "blocked", "The coach broke a safety rule ({why}). Undone.", { why: "it tried to remove a lesson from your corrections" }),
-  line(1450, "final", "Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).", { of: 4, right: 3, before: 2 }),
+  line(1500, "trying", K("trying"), { examples: 16, repeats: 3 }),
+  line(1488, "result", K("result"), { right: 12, of: 16, pct: 75 }),
+  line(1488, "trying", K("thinking"), { round: 1 }),
+  line(1487, "idea", K("idea"), { round: 1, reason: "Add needs-repro only when there are no steps or logs.", predicted: "fewer wrong needs-repro." }, diff1),
+  line(1487, "trying", K("testing"), { round: 1 }),
+  line(1475, "kept", K("kept"), { round: 1, right: 14, of: 16, pct: 87.5, before_right: 12, before_pct: 75 }),
+  line(1474, "trying", K("thinking"), { round: 2 }),
+  line(1474, "idea", K("idea"), { round: 2, reason: "Prefer one tag per issue.", predicted: "fewer extra tags." }, "+Prefer one tag per issue."),
+  line(1462, "undone", K("not_better"), { round: 2, right: 14, of: 16, pct: 87.5 }),
+  line(1461, "idea", K("idea"), { round: 3, reason: "Simplify the rules.", predicted: "" }),
+  line(1461, "blocked", K("blocked.lesson"), { round: 3, why: "deleted tagged rule (F1)" }),
+  line(1455, "result", K("done"), { right: 14, of: 16, pct: 87.5, before_right: 12, before_pct: 75 }),
+  line(1452, "trying", K("final_check"), { aside: 4 }),
+  line(1450, "final", K("final"), { right: 3, of: 4, before_right: 2 }),
 ];
 const jobs: Record<string, Overview & { story: StoryLine[]; started?: number; answered?: boolean }> = {
   "tag-issues": {
-    job: "Picks tags for each new GitHub issue.", answer_kind: "labels", binary: true, now: { right: 14, of: 16, pct: 0.875 }, before: { right: 12, of: 16, pct: 0.75 },
-    history: [{ round: 0, pct: 0.75, verdict: "start" }, { round: 1, pct: 0.875, verdict: "kept" }, { round: 2, pct: 0.875, verdict: "undone" }, { round: 3, pct: 0.875, verdict: "blocked" }],
+    job: "Picks tags for each new GitHub issue.", answer_kind: "labels", binary: false, now: { right: 14, of: 16, pct: 87.5 }, before: { right: 12, of: 16, pct: 75 },
+    history: [{ round: 0, pct: 75, verdict: "start" }, { round: 1, pct: 87.5, verdict: "kept" }, { round: 2, pct: 87.5, verdict: "undone" }, { round: 3, pct: 87.5, verdict: "blocked" }],
     learned: [
       { round: 1, verdict: "kept", reason: "Add needs-repro only when there are no steps or logs.", predicted: "Fewer wrong needs-repro.", diff: diff1 },
       { round: 2, verdict: "undone", reason: "Prefer one tag per issue.", predicted: "Fewer extra tags.", diff: "+Prefer one tag per issue." },
       { round: 3, verdict: "blocked", reason: "Simplify the rules.", predicted: "", diff: "-Use needs-repro only when the issue gives no steps, version or log. (F1)" },
     ],
     misses: [
-      { id: "s8", input: ISSUES[7][0], said: "bug", expected: ["bug", "needs-repro"] },
-      { id: "s20", input: ISSUES[19][0], said: "bug, feature", expected: ["bug", "needs-repro"] },
+      { id: "s8", input: ISSUES[7][0], said: "LABELS: bug", expected: ["bug", "needs-repro"] },
+      { id: "s20", input: ISSUES[19][0], said: "LABELS: bug, feature", expected: ["bug", "needs-repro"] },
     ],
     examples: sample.map((e, i) => (i >= 16 ? { ...e, answer: null, aside: true } : e)), aside_count: 4, check: CHECKS.labels, final: { right: 3, of: 4, before_right: 2 }, running: false, last_ms: now - 26 * 3600e3, story: doneStory,
   },
   "support-sort": {
-    job: "Puts each customer message into one category.", answer_kind: "choice", binary: true, now: { right: 9, of: 12, pct: 0.75 }, before: null,
-    history: [{ round: 0, pct: 0.75, verdict: "start" }], learned: [], misses: [{ id: "m3", input: "I was charged twice this month and cannot log in to check.", said: "account", expected: "billing" }],
+    job: "Puts each customer message into one category.", answer_kind: "choice", binary: true, now: { right: 9, of: 12, pct: 75 }, before: null,
+    history: [{ round: 0, pct: 75, verdict: "start" }], learned: [], misses: [{ id: "m3", input: "I was charged twice this month and cannot log in to check.", said: "ANSWER: account", expected: "billing" }],
     examples: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, input: ["Refund please, charged twice", "The app crashes on start", "How do I change my email?", "Love the product!"][i % 4], answer: i >= 12 ? null : ["billing", "bug", "account", "other"][i % 4], aside: i >= 12 })),
     aside_count: 3, check: CHECKS.exact, final: null, running: true, story: [], started: Date.now(),
   },
@@ -78,13 +84,15 @@ const jobs: Record<string, Overview & { story: StoryLine[]; started?: number; an
 /** The running job's story moves with the clock: tries, scores, and stops at the coach's idea until you answer. */
 function liveStory(j: (typeof jobs)[string]): StoryLine[] {
   const s = (Date.now() - (j.started ?? now)) / 1000, at = (sec: number) => (j.started ?? now) + sec * 1000;
-  const out: StoryLine[] = [{ at_ms: at(0), kind: "trying", text_key: "Started practising.", vars: {} }];
+  const out: StoryLine[] = [{ at_ms: at(0), kind: "trying", text_key: K("trying"), vars: { examples: 12, repeats: 3 } }];
   const done = Math.min(36, Math.floor(s * 6));
-  out.push({ at_ms: at(Math.min(s, 6)), kind: "trying", text_key: "Trying the current instructions on your {n} examples, {times} times each… {done} of {total} done", vars: { n: 12, times: 3, done, total: 36 } });
+  out.push({ at_ms: at(Math.min(s, 6)), kind: "trying", text_key: K("progress"), vars: { done, total: 36 } });
   if (done < 36) return out;
-  out.push({ at_ms: at(6), kind: "result", text_key: "{right} of {of} right on average.", vars: { right: 9, of: 12 } });
-  out.push({ at_ms: at(7), kind: "idea", text_key: "The coach looked at the {misses} misses and suggests: {idea} It expects {expect}", vars: { misses: 3, idea: "When a message mentions a charge or refund, choose billing even if it also mentions logging in.", expect: "fewer billing messages sorted as account." }, diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." });
-  out.push({ at_ms: at(7), kind: "ask", text_key: "Do you want to try this idea? Keep trying it, or skip it.", vars: {}, diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." });
+  const idea = "+When a message mentions a charge or refund, choose billing even if it also mentions logging in.";
+  out.push({ at_ms: at(6), kind: "result", text_key: K("result"), vars: { right: 9, of: 12, pct: 75 } });
+  out.push({ at_ms: at(6), kind: "trying", text_key: K("thinking"), vars: { round: 1 } });
+  out.push({ at_ms: at(7), kind: "idea", text_key: K("idea"), vars: { round: 1, reason: "When a message mentions a charge or refund, choose billing.", predicted: "fewer billing messages sorted as account." }, diff: idea });
+  out.push({ at_ms: at(7), kind: "ask", text_key: K("ask"), vars: { round: 1 }, diff: idea });
   return [...out, ...j.story];
 }
 
@@ -136,17 +144,18 @@ export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any
     harness_story: ({ name }: any) => { const j = jobs[name]; return !j ? [] : j.running ? liveStory(j) : j.story; },
     harness_answer_idea: ({ name, keep }: any) => {
       const j = jobs[name];
-      j.story.push(keep ? line(0, "kept", "Testing the idea… {right} of {of} right. Better, and not by luck (at least +{gain} in a fair test). Kept.", { right: 11, of: 12, gain: 1 }) : line(0, "undone", "You skipped this idea. Undone."));
-      if (keep) { j.now = { right: 11, of: 12, pct: 11 / 12 }; j.before = { right: 9, of: 12, pct: 0.75 }; j.history.push({ round: 1, pct: 11 / 12, verdict: "kept" }); j.learned.push({ round: 1, verdict: "kept", reason: "Choose billing when a message mentions a charge or refund.", predicted: "Fewer billing messages sorted as account.", diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." }); }
-      j.story.push(line(0, "final", "Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).", { of: 3, right: 3, before: 2 }));
+      j.story.push(keep ? line(0, "kept", K("kept"), { round: 1, right: 11, of: 12, pct: 91.7, before_right: 9, before_pct: 75 }) : line(0, "undone", K("skipped"), { round: 1 }));
+      if (keep) { j.now = { right: 11, of: 12, pct: 91.7 }; j.before = { right: 9, of: 12, pct: 75 }; j.history.push({ round: 1, pct: 91.7, verdict: "kept" }); j.learned.push({ round: 1, verdict: "kept", reason: "Choose billing when a message mentions a charge or refund.", predicted: "Fewer billing messages sorted as account.", diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." }); }
+      j.story.push(line(0, "final", K("final"), { of: 3, right: 3, before_right: 2 }));
       j.final = { right: 3, of: 3, before_right: 2 }; j.running = false; j.story = liveStory({ ...j, running: true });
       return null;
     },
-    loop_stop: ({ name }: any) => { const j = jobs[name]; if (j) { j.story = [...liveStory(j), line(0, "stopped", "Stopped. The instructions stay as the last kept change left them.")]; j.running = false; } return null; },
+    loop_stop: ({ name }: any) => { const j = jobs[name]; if (j) { j.story = [...liveStory(j), line(0, "stopped", K("stopped"))]; j.running = false; } return null; },
+    harness_practise: ({ name }: any) => { const j = jobs[name]; if (j) { j.running = true; j.started = Date.now(); j.story = []; } return null; },
     harness_undo: ({ name, round }: any) => { const j = jobs[name]; j.learned = j.learned.map((l) => (l.round === round ? { ...l, verdict: "undone" } : l)); j.now = j.before ?? j.now; return null; },
     harness_fix_answer: ({ name, id }: any) => { const j = jobs[name]; j.misses = j.misses.filter((m) => m.id !== id); return null; },
     harness_lesson: () => null,
-    harness_use: ({ input }: any) => ({ answer: /crash|error|fails/i.test(input) ? "bug" : /docs?|readme|guide/i.test(input) ? "docs" : "feature", run_id: `use-${Date.now()}` }),
+    harness_use: ({ input }: any) => ({ answer: /crash|error|fails/i.test(input) ? "LABELS: bug" : /docs?|readme|guide/i.test(input) ? "LABELS: docs" : "LABELS: feature", run_id: `use-${Date.now()}` }),
     harness_feedback: () => null,
   };
 }

@@ -105,10 +105,6 @@ pub fn workflow_feedback(name: String, good: bool, note: String, run: String) ->
     if good || note.trim().is_empty() {
         return Ok(if good { "Saved as “Looks good”.".into() } else { "Saved.".into() });
     }
-    let path = wf.dir.join("failures.md");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let next = text.match_indices("(F").filter_map(|(i, _)| text[i + 2..].split(')').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
-    std::fs::write(&path, format!("{}\n- (F{next}) {} — from run {run}\n", text.trim_end(), note.trim().replace('\n', " "))).map_err(e)?;
-    rinne_core::workflow::commit(&wf.dir, &format!("failure F{next} from review")).map_err(e)?;
+    let next = rinne_core::harness::add_lesson(&wf, &format!("{} — from run {run}", note.trim())).map_err(e)?;
     Ok(format!("Logged as F{next} in failures.md. The tuner reads it next round."))
 }

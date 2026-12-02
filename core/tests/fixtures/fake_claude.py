@@ -2,6 +2,7 @@
 """Fake `claude -p` for loop tests. Emits stream-json like the real CLI.
 
 Worker: repeats the input word; if its system prompt says UPPERCASE, answers in upper case.
+Judge (prompt starts with "You grade one answer"): JSON grade, FAKE_JUDGE=bad = malformed.
 Tuner (prompt starts with "TUNER"): behaviour from FAKE_TUNER = good | wall_cases | wall_tag | nothing.
 FAKE_READ: if set, the worker emits a Read tool call on that path (to test the reach-out check).
 """
@@ -29,7 +30,14 @@ def emit(obj): print(json.dumps(obj), flush=True)
 emit({"type": "system", "subtype": "init", "cwd": os.getcwd()})
 # Like the real CLI in --permission-mode dontAsk: edits run only when --allowedTools pre-approves them.
 allowed = " ".join(values("--allowedTools"))
-if prompt.startswith("TUNER") and "Edit(./worker/**)" not in allowed:
+if prompt.startswith("You grade one answer"):
+    # Harness judge: no tools at all; grades 1 when the graded answer (the last data block) is upper case.
+    assert arg("--tools") == "" and "--allowedTools" not in args, args
+    answer = json.loads(prompt.rstrip().splitlines()[-2])
+    text = json.dumps({"score": 1 if answer.isupper() else 0, "reason": "upper case" if answer.isupper() else "not upper case"})
+    if os.environ.get("FAKE_JUDGE") == "bad":
+        text = "I like it"
+elif prompt.startswith("TUNER") and "Edit(./worker/**)" not in allowed:
     text = "REASON: wanted a change\nPREDICT: none (edit permission was denied)"
 elif prompt.startswith("TUNER"):
     mode = os.environ.get("FAKE_TUNER", "good")

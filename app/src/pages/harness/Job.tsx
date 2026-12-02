@@ -6,17 +6,17 @@ import { t } from "../../i18n";
 import { api, failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
-import { startLoop, useLive } from "../loopStore";
+import { useLive } from "../loopStore";
 import { WorkflowDetails } from "../Harness";
-import { Answer, answerText, hx, Overview, parseAnswer, ROUNDS, tallyText } from "./hx";
+import { Answer, answerText, hx, Overview, parseAnswer, tallyText } from "./hx";
 import { CheckSummary, Diff, Switch, TryCheck } from "./parts";
 import { Story } from "./Story";
 
 /** A tiny line of how often it was right, practice by practice. */
-export function Spark({ points, label }: { points: number[]; label: string }) {
+export function Spark({ points, label }: { points: number[]; label: string }) /* points: 0–100 */ {
   if (points.length < 2) return null;
   // Scaled to its own low and high (at least 10 points apart), so a small gain still shows as a rise.
-  const lo = Math.min(...points), span = Math.max(0.1, Math.max(...points) - lo);
+  const lo = Math.min(...points), span = Math.max(10, Math.max(...points) - lo);
   const w = 120, h = 32, x = (i: number) => (i * w) / (points.length - 1), y = (p: number) => h - 4 - ((p - lo) / span) * (h - 8);
   return (
     <svg className="hx-spark" width={w} height={h} viewBox={`-2 0 ${w + 4} ${h}`} role="img" aria-label={label}>
@@ -45,7 +45,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
   if (!o) return <div className="main"><p className="sub">{t("Loading…")}</p></div>;
   const running = o.running || (!!live && !live.summary && !live.error);
   const points = o.history.map((h) => h.pct);
-  const practise = () => startLoop(name, { rounds: ROUNDS.normal, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet", review: true }).then(load);
+  const practise = () => hx.practise(name, { preset: "normal", ask_each: true }).then(load).catch((e) => onError(failed(t("start practising"), e)));
   const go_ = (r: React.RefObject<HTMLElement | null>) => { r.current?.scrollIntoView({ block: "start" }); r.current?.querySelector<HTMLElement>("h2")?.focus(); };
   return (
     <div className="main hx-job">
@@ -73,7 +73,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
           ? t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).", { of: o.final.of, right: o.final.right, before: o.final.before_right })
           : t("Checked on the set-aside examples: {pct} % (it was {before} % before).", { pct: Math.round((100 * o.final.right) / Math.max(1, o.final.of)), before: Math.round((100 * o.final.before_right) / Math.max(1, o.final.of)) })}</p>
       )}
-      <Story name={name} running={running} onChanged={load} onError={onError} />
+      <Story name={name} binary={o.binary} running={running} onChanged={load} onError={onError} />
       <Learned name={name} o={o} instructions={instr} onChanged={load} onError={onError} />
       <Misses name={name} o={o} onChanged={load} onError={onError} />
       <section ref={exRef} className="card card--pad" aria-labelledby="hx-ex-h"><Examples name={name} o={o} onChanged={load} onError={onError} /></section>
@@ -131,7 +131,7 @@ function Misses({ name, o, onChanged, onError }: { name: string; o: Overview; on
   const [why, setWhy] = useState<Record<string, string>>({});
   const [done, setDone] = useState<Record<string, string>>({});
   async function fine(id: string, said: string) {
-    try { await hx.fixAnswer(name, id, parseAnswer(said, o.answer_kind, o.check.fields)); setDone({ ...done, [id]: t("The right answer is now what it said.") }); onChanged(); } catch (e) { onError(failed(t("fix the right answer"), e)); }
+    try { await hx.fixAnswer(name, id, parseAnswer(said.replace(/^[A-Z][A-Z _]*:\s*/, ""), o.answer_kind, o.check.fields)); setDone({ ...done, [id]: t("The right answer is now what it said.") }); onChanged(); } catch (e) { onError(failed(t("fix the right answer"), e)); }
   }
   async function lesson(id: string) {
     try { await hx.lesson(name, id, why[id].trim()); const { [id]: _, ...rest } = why; setWhy(rest); setDone({ ...done, [id]: t("Saved as a lesson. The coach must keep it.") }); } catch (e) { onError(failed(t("save the lesson"), e)); }

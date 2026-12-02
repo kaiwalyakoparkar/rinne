@@ -1,3 +1,4 @@
+pub mod harness;
 pub mod looprun;
 pub mod runner;
 pub mod stats;

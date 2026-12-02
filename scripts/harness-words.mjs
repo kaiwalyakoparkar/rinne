@@ -12,7 +12,7 @@ for (const f of readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/preview\.t
   const src = readFileSync(join(dir, f), "utf8");
   for (const m of src.matchAll(/\bt\(\s*(["'])((?:\\.|(?!\1).)*)\1/g)) {
     seen++;
-    const w = m[2].match(banned);
+    const w = m[2].replace(/\{\w+\}/g, "").match(banned); // {round} is a value's name, not a word on screen
     if (w) { bad++; console.log(`${f}: "${w[0]}" in ${JSON.stringify(m[2])}`); }
   }
 }

@@ -11,6 +11,7 @@ export type Preset = "quick" | "normal" | "thorough";
 export type Practice = { preset: Preset; ask_each: boolean; model?: string; coach_model?: string };
 export type Draft = { name: string; job: string; template: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; examples: Example[]; check: Check; practice: Practice; from_session?: { slug: string; name: string } };
 export type Template = { id: string; title: string; blurb: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; check: Check; sample?: Example[] };
+/** pct is 0–100. */
 export type Tally = { right: number; of: number; pct: number };
 export type Verdict = "kept" | "undone" | "blocked";
 export type Overview = {
@@ -39,6 +40,7 @@ export const hx = {
   overview: (name: string) => invoke<Overview>("harness_overview", { name }),
   story: (name: string) => invoke<StoryLine[]>("harness_story", { name }),
   answerIdea: (name: string, keep: boolean) => invoke<void>("harness_answer_idea", { name, keep }),
+  practise: (name: string, practice: Practice) => invoke<void>("harness_practise", { name, practice }),
   undo: (name: string, round: number) => invoke<void>("harness_undo", { name, round }),
   fixAnswer: (name: string, id: string, answer: Answer) => invoke<void>("harness_fix_answer", { name, id, answer }),
   lesson: (name: string, id: string, why: string) => invoke<void>("harness_lesson", { name, id, why }),
@@ -46,8 +48,6 @@ export const hx = {
   feedback: (name: string, runId: string, good: boolean, rightAnswer?: Answer) => invoke<void>("harness_feedback", { name, runId, good, rightAnswer }),
 };
 
-/** Rounds per preset, for "Practise more" (the existing loop_start). */
-export const ROUNDS: Record<Preset, number> = { quick: 1, normal: 3, thorough: 5 };
 export const MIN_EXAMPLES = 8;
 
 /** How many examples are set aside: the ones marked by hand, else the newest ~20 % (rounded up). */
@@ -95,4 +95,4 @@ export function parseRows(text: string, kind: AnswerKind, fields: string[] = [])
 
 /** "14 of 16 right" when the check is right/wrong, else "88 %" (never 0.88). */
 export const tallyText = (x: Tally, binary: boolean) =>
-  binary ? t("{right} of {of} right", { right: x.right, of: x.of }) : t("{pct} %", { pct: Math.round(x.pct * 100) });
+  binary ? t("{right} of {of} right", { right: x.right, of: x.of }) : t("{pct} %", { pct: Math.round(x.pct) });

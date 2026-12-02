@@ -6,7 +6,8 @@ use crate::stats::{self, Paired};
 use crate::vault::VaultKey;
 use crate::workflow::{commit, git, Workflow};
 use anyhow::{Context, Result};
-use serde::Serialize;
+use crate::harness::Scorer;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -72,7 +73,7 @@ impl Default for LoopConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoundResult {
     pub round: usize,
     /// "kept", "reverted", "no proposal", or "wall: <why>"
@@ -86,7 +87,7 @@ pub struct RoundResult {
     pub paired: Option<Paired>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoopSummary {
     pub baseline: f64,
     pub threshold: f64,
@@ -109,7 +110,7 @@ pub enum LoopEvent {
     Done(LoopSummary),
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunScore {
     pub n: usize,
     pub score: f64,
@@ -144,7 +145,8 @@ pub async fn run_loop(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: impl 
 
 async fn run_inner(wf: &Workflow, key: &VaultKey, cfg: &LoopConfig, on: Arc<dyn Fn(LoopEvent) + Send + Sync>) -> Result<LoopSummary> {
     let labels = wf.labels(key)?;
-    let code = wf.score_code(key)?;
+    // Python score code, or a rubric Claude grades with (Harness "Claude judges"); both sealed in the vault.
+    let code = crate::harness::scorer(wf, key)?;
     let train: Vec<Job> = wf
         .cases()?
         .into_iter()
@@ -292,7 +294,7 @@ trace to a logged failure: you may reword them, never delete them. You never see
 in this exact format:\nREASON: <one sentence>\nPREDICT: <one sentence>";
 
 /// Run every job `repeats` times on its own copy of `worker`, in parallel, and score each run.
-async fn run_batch(cfg: &LoopConfig, code: &str, jobs: &[Job], worker: &Path, dir: &Path, repeats: usize, on: &Arc<dyn Fn(LoopEvent) + Send + Sync>) -> Result<(Batch, usize)> {
+async fn run_batch(cfg: &LoopConfig, code: &Scorer, jobs: &[Job], worker: &Path, dir: &Path, repeats: usize, on: &Arc<dyn Fn(LoopEvent) + Send + Sync>) -> Result<(Batch, usize)> {
     fs::create_dir_all(dir)?;
     let sem = Arc::new(Semaphore::new(cfg.parallel.max(1)));
     let total = jobs.len() * repeats;
@@ -301,7 +303,7 @@ async fn run_batch(cfg: &LoopConfig, code: &str, jobs: &[Job], worker: &Path, di
     for j in jobs {
         for n in 0..repeats {
             let (sem, done, on, cfg) = (Arc::clone(&sem), Arc::clone(&done), Arc::clone(on), cfg.clone());
-            let (id, input, label, code) = (j.id.clone(), j.input.clone(), j.label.clone(), code.to_owned());
+            let (id, input, label, code) = (j.id.clone(), j.input.clone(), j.label.clone(), code.clone());
             let (worker, dir) = (worker.to_path_buf(), dir.to_path_buf());
             set.spawn(async move {
                 let _permit = sem.acquire().await.expect("semaphore open");
@@ -325,7 +327,16 @@ async fn run_batch(cfg: &LoopConfig, code: &str, jobs: &[Job], worker: &Path, di
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn one_run(cfg: &LoopConfig, code: &str, id: &str, n: usize, input: &str, label: &Value, worker: &Path, dir: &Path) -> Result<Option<RunScore>> {
+async fn one_run(cfg: &LoopConfig, code: &Scorer, id: &str, n: usize, input: &str, label: &Value, worker: &Path, dir: &Path) -> Result<Option<RunScore>> {
+    let Some(text) = worker_answer(cfg, id, n, input, worker, dir).await? else { return Ok(None) };
+    match crate::harness::score(code, cfg, input, &text, label, dir).await {
+        Ok((score, failed)) => Ok(Some(RunScore { n, score, failed, output: text })),
+        Err(_) => Ok(None),
+    }
+}
+
+/// One worker run on its own copy of `worker`; the trace is saved in `dir`. None = no usable answer (unscored).
+async fn worker_answer(cfg: &LoopConfig, id: &str, n: usize, input: &str, worker: &Path, dir: &Path) -> Result<Option<String>> {
     // ponytail: a fresh copy of the worker folder per run, so runs never see each other's scratch/; costs disk
     // proportional to worker/cache. Share a read-only cache if that gets big.
     let cwd = copy_worker(worker, &dir.join(format!("{id}.{n}.work")))?;
@@ -357,11 +368,17 @@ async fn one_run(cfg: &LoopConfig, code: &str, id: &str, n: usize, input: &str, 
     if outside {
         return Ok(None);
     }
-    let Some(text) = out.text else { return Ok(None) };
-    match runner::score(&cfg.python, code, &text, label).await {
-        Ok((score, failed)) => Ok(Some(RunScore { n, score, failed, output: text })),
-        Err(_) => Ok(None),
-    }
+    Ok(out.text)
+}
+
+/// Harness "Use it": one run of the current worker on a new input, in the same sandbox as practice runs. The trace
+/// goes to runs/use/<run_id>.0.jsonl. Returns None when the run gave no usable answer.
+pub async fn run_once(wf: &Workflow, cfg: &LoopConfig, run_id: &str, input: &str) -> Result<Option<String>> {
+    let dir = wf.dir.join("runs/use");
+    let worker = snapshot(wf, "HEAD", &dir.join(format!("{run_id}.worker")))?;
+    let r = worker_answer(cfg, run_id, 0, input, &worker, &dir).await;
+    let _ = fs::remove_dir_all(dir.join(format!("{run_id}.worker")));
+    r
 }
 
 fn case_means(b: &Batch) -> BTreeMap<String, f64> {
