@@ -396,6 +396,7 @@ async fn start(st: &AppState, slug: &str, how: How) -> Result<String, String> {
         ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
         ("RINNE_WRITE_ALSO".to_string(), bdir.to_string_lossy().into_owned()),
+        ("RINNE_BOT".to_string(), slug.to_owned()), // its tables (sessions MCP server, gate hook)
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), ws.slug.clone()), ("session".to_string(), name.clone()), ("bot".to_string(), slug.to_owned())]);
     start_claude(st, &term, &s.dir, &s.copy, env, labels, &extra, prompt.as_deref()).await?;

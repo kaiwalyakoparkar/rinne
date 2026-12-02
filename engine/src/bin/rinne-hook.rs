@@ -1,9 +1,9 @@
 //! Claude Code PreToolUse hook for Rinne sessions. Reads the hook input on stdin, prints the decision.
 //! Env (set by Rinne when it starts the session): RINNE_WORKSPACE, RINNE_SESSION, RINNE_SESSION_DIR (own copy),
 //! RINNE_GATE_SOCK, RINNE_HOME, RINNE_WRITE_ALSO (bots: their own folder; sessions: the project's notes, only when the
-//! project lets them).
+//! project lets them), RINNE_BOT (a bot's slug, for its tables).
 
-use rinne_engine::gate::{classify, hook_output, Reply, Request, Verdict};
+use rinne_engine::gate::{classify, hook_output, Reply, Request, Verdict, TABLE_WRITE};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -35,6 +35,10 @@ fn decide(input: &Value) -> Reply {
         // Project settings: "Let sessions update plan, tracker, todos and memory without asking". Off by default.
         Verdict::Wait if is_free_note(&tool, &tool_input, &env("RINNE_WRITE_ALSO"), &rinne_home, &env("RINNE_WORKSPACE")) => {
             Reply { decision: "allow".into(), reason: "Project notes: you let this project's sessions update them without asking.".into() }
+        }
+        // A table whose settings let this very bot change it without asking. Off by default.
+        Verdict::Wait if tool == TABLE_WRITE && free_table(&tool_input, &rinne_home, &env("RINNE_BOT")) => {
+            Reply { decision: "allow".into(), reason: "You let this bot change that table without asking.".into() }
         }
         Verdict::Wait => {
             // Unique across repos: two workspaces may both have a session named fix-bug.
@@ -90,6 +94,39 @@ fn is_free_note(tool: &str, input: &Value, extra: &str, rinne_home: &Path, slug:
     };
     let on = std::fs::read(ws.join("project.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["free_notes"] == true);
     file_ok && on
+}
+
+/// The table the sessions server would pick (the bot's own first, then a shared one, as tables::find), and its `free`
+/// list names this bot. Ids are checked the same way, so no path leaves the tables folders.
+fn free_table(input: &Value, rinne_home: &Path, bot: &str) -> bool {
+    let id = input["table"].as_str().unwrap_or("");
+    let ok = !id.is_empty() && id.len() <= 60 && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !ok || bot.is_empty() || bot.starts_with('.') || bot.contains(['/', '\\', '\0']) {
+        return false;
+    }
+    let own = rinne_home.join("bots").join(bot).join("tables").join(format!("{id}.json"));
+    let p = if own.exists() { own } else { rinne_home.join("tables").join(format!("{id}.json")) };
+    std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .is_some_and(|v| v["free"].as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(bot))))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_table_is_free_only_for_the_bots_it_names() {
+        let d = std::env::temp_dir().join(format!("rinne-hook-free-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("tables")).unwrap();
+        std::fs::create_dir_all(d.join("bots/b/tables")).unwrap();
+        std::fs::write(d.join("tables/shared.json"), r#"{"free":["b"]}"#).unwrap();
+        std::fs::write(d.join("tables/closed.json"), r#"{"free":[]}"#).unwrap();
+        std::fs::write(d.join("bots/b/tables/closed.json"), r#"{"free":[]}"#).unwrap();
+        let f = |t: &str, bot: &str| super::free_table(&serde_json::json!({"table": t}), &d, bot);
+        assert!(f("shared", "b"));
+        assert!(!f("shared", "c") && !f("shared", ""));
+        assert!(!f("closed", "b"), "its own table shadows a shared one with the same id");
+        for bad in ["../tables/shared", "Shared", "", "-x"] { assert!(!f(bad, "b"), "{bad}"); }
+        assert!(!f("shared", "../b"));
+    }
 }
 
 /// Blocks until the user decides in Rinne. No timeout: the hook's own timeout in settings.json bounds it.

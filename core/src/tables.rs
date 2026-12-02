@@ -493,7 +493,8 @@ mod tests {
         let out = to_csv(&t);
         assert!(out.contains("\"Lovelace, Ada\"") && out.contains("'=cmd") && out.contains(",-5\n"), "{out}");
         let back = from_csv("Again", &out).unwrap();
-        assert_eq!(back.rows[0].cells.values().collect::<Vec<_>>(), t.rows[0].cells.values().collect::<Vec<_>>());
+        let strip = |t: &Table| t.named_rows("", 9).into_iter().map(|mut r| { r.remove("_row"); r }).collect::<Vec<_>>();
+        assert_eq!(strip(&back)[0], strip(&t)[0], "the formula row comes back as text, on purpose");
         assert!(from_csv("x", "").is_err());
         assert_eq!(from_csv("x", "A,A,\n1,2,3\n").unwrap().columns.len(), 3, "duplicate and empty headers get names");
     }
