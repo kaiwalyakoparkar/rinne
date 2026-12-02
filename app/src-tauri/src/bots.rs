@@ -1252,22 +1252,12 @@ pub fn bot_attach(slug: String, app: tauri::AppHandle) -> Result<Vec<String>, St
     Ok(out)
 }
 
-/// Files dropped on Rinne's window, as macOS gave them (lib.rs, window event), and when.
-static DROPPED: Mutex<Option<(std::time::Instant, Vec<PathBuf>)>> = Mutex::new(None);
-
-pub(crate) fn dropped(paths: &[PathBuf]) {
-    *DROPPED.lock().unwrap_or_else(|p| p.into_inner()) = Some((std::time::Instant::now(), paths.to_vec()));
-}
-
-/// H4: the files just dropped on the window, copied to the bot's attachments. The paths come from macOS's drop event,
-/// never from the page; a drop counts once and for 30 s. Folders are skipped and named.
+/// H4: the files of drop `id` (drop.rs: from macOS's drop event, never from the page), copied to the bot's
+/// attachments. A drop counts once and for 30 s. Folders are skipped and named.
 #[tauri::command(async)]
-pub fn bot_attach_dropped(slug: String) -> Result<Vec<String>, String> {
+pub fn bot_attach_dropped(slug: String, id: u64) -> Result<Vec<String>, String> {
     bots::read(&home(), &slug).map_err(e)?;
-    let Some((at, paths)) = DROPPED.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(vec![]) };
-    if at.elapsed() > Duration::from_secs(30) {
-        return Ok(vec![]);
-    }
+    let paths = crate::drop::take(id, &format!("bot {slug}"));
     let (mut out, mut bad) = (vec![], vec![]);
     for p in paths.iter().take(20) {
         match bots::attach(&home(), &slug, p) {
@@ -1275,6 +1265,7 @@ pub fn bot_attach_dropped(slug: String) -> Result<Vec<String>, String> {
             Err(x) => bad.push(format!("{x:#}")),
         }
     }
+    crate::drop::log(&format!("attached {} to bot {slug}, {} refused", out.len(), bad.len()));
     if out.is_empty() && !bad.is_empty() {
         return Err(bad.join(" "));
     }

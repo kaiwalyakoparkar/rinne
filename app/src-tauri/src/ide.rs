@@ -294,18 +294,19 @@ fn note(dir: &str, m: Option<&Value>, size: usize) {
         (None, Some(id)) => format!("reply to {id}{}", if m.get("error").is_some() { " (error)" } else { "" }),
         _ => "?".into(),
     });
-    log_line(&p, &format!("{} {dir} {what} {size} bytes", now_s()));
+    log_line(&p, &format!("{} {dir} {what} {size} bytes", now_s()), 1024 * 1024);
 }
 
 fn now_s() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-pub(crate) fn log_line(p: &Path, line: &str) {
+/// One line to an owner-only log, which moves to .log.1 past `max` bytes.
+pub(crate) fn log_line(p: &Path, line: &str, max: u64) {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if let Some(d) = p.parent() { let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d); }
-    if std::fs::metadata(p).is_ok_and(|m| m.len() > 1024 * 1024) {
+    if std::fs::metadata(p).is_ok_and(|m| m.len() > max) {
         let _ = std::fs::rename(p, p.with_extension("log.1"));
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(p) {
@@ -444,11 +445,11 @@ mod tests {
     fn the_debug_log_is_owner_only_and_rotates_at_1_mb() {
         let d = std::env::temp_dir().join(format!("rinne-ide-log-{}", std::process::id()));
         let p = d.join("logs/ide.log");
-        log_line(&p, "one");
+        log_line(&p, "one", 1024 * 1024);
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::write(&p, vec![b'x'; 1024 * 1024 + 1]).unwrap();
-        log_line(&p, "two");
+        log_line(&p, "two", 1024 * 1024);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "two\n");
         assert!(d.join("logs/ide.log.1").exists());
         assert_eq!(url_part("a b%"), "a%20b%25");

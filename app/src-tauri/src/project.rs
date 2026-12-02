@@ -300,24 +300,45 @@ pub fn change_diff(term: String, tool: String, input: serde_json::Value) -> Resu
     Ok(Change { patch: crate::ide::patch(old.as_deref().unwrap_or(""), &new, &rel)?, new_file: old.is_none(), at, rel })
 }
 
-/// A file dropped (`path`) or a picture pasted (`name` + base64 `data`) on a session: copied into the project's
-/// added-files. Returns the copy's full path, which the page types into the prompt (and never sends by itself).
-#[tauri::command(async)]
-pub fn session_add_file(term: String, path: Option<String>, name: Option<String>, data: Option<String>) -> Result<String, String> {
-    let (w, session) = session_of(&term)?;
+fn project_session(term: &str) -> Result<Workspace, String> {
+    let (w, session) = session_of(term)?;
     if rinne_core::insight::is_bot(&home(), &w.slug, &session) {
         return Err("This is a bot's session. Attach files on the Bots page.".into());
     }
-    let added = match (path, data) {
-        (Some(p), None) => project::add_file(&w, &home(), &user_home()?, &rinne_core::workspace::clean_path(&p)).map_err(e)?,
-        (None, Some(d)) => {
-            let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d.as_bytes()).map_err(|_| "The pasted picture could not be read.".to_string())?;
-            project::add_bytes(&w, name.as_deref().unwrap_or("pasted.png"), &bytes).map_err(e)?
+    Ok(w)
+}
+
+fn added_path(w: &Workspace, added: &str) -> Result<String, String> {
+    Ok(project::notes_dir(w).canonicalize().map_err(e)?.join("added-files").join(added).to_string_lossy().into_owned())
+}
+
+/// A picture pasted (`name` + base64 `data`) on a session: copied into the project's added-files. Returns the copy's
+/// full path, which the page types into the prompt (and never sends by itself).
+#[tauri::command(async)]
+pub fn session_add_file(term: String, name: Option<String>, data: String) -> Result<String, String> {
+    let w = project_session(&term)?;
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data.as_bytes()).map_err(|_| "The pasted picture could not be read.".to_string())?;
+    added_path(&w, &project::add_bytes(&w, name.as_deref().unwrap_or("pasted.png"), &bytes).map_err(e)?)
+}
+
+/// The files of drop `id` (drop.rs: from macOS's drop event, never from the page) on a session: copied into the
+/// project's added-files, at most 20. Returns the copies' full paths; a file that could not be added fails the call
+/// only when none could.
+#[tauri::command(async)]
+pub fn session_add_dropped(term: String, id: u64) -> Result<Vec<String>, String> {
+    let w = project_session(&term)?;
+    let (mut out, mut bad) = (vec![], vec![]);
+    for p in crate::drop::take(id, &format!("session {term}")).iter().take(20) {
+        match project::add_file(&w, &home(), &user_home()?, p).map_err(e).and_then(|a| added_path(&w, &a)) {
+            Ok(x) => out.push(x),
+            Err(x) => bad.push(x),
         }
-        _ => return Err("Give a file or a picture.".into()),
-    };
-    let dir = project::notes_dir(&w).canonicalize().map_err(e)?;
-    Ok(dir.join("added-files").join(added).to_string_lossy().into_owned())
+    }
+    crate::drop::log(&format!("attached {} to session {term}, {} refused", out.len(), bad.len()));
+    if out.is_empty() && !bad.is_empty() {
+        return Err(bad.join(" "));
+    }
+    Ok(out)
 }
 
 #[tauri::command(async)]

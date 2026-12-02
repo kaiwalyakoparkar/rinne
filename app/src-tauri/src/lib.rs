@@ -12,6 +12,7 @@ mod bots;
 mod botscreen;
 mod browser;
 mod channels;
+mod drop;
 mod flow;
 mod gate;
 mod github;
@@ -268,10 +269,10 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            // Files dropped on the window: kept for bot_attach_dropped, so their paths never come from the page.
+            // Files dropped on the window: kept in drop.rs, so their paths never come from the page.
             // Only the main window's: a drop on the browser or dock window attaches nothing.
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = ev {
-                if w.label() == "main" { bots::dropped(paths); }
+            if let tauri::WindowEvent::DragDrop(d) = ev {
+                if w.label() == "main" { drop::on_event(w, d); }
             }
             // A closed window stops its streams; the sessions keep running.
             if let tauri::WindowEvent::Destroyed = ev {
@@ -521,6 +522,7 @@ pub fn run() {
             project::project_free_notes,
             project::project_remove,
             project::session_add_file,
+            project::session_add_dropped,
             project::template_list,
             project::template_save,
             project::template_apply,
