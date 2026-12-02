@@ -8,6 +8,8 @@ import { Identity, ModelEffort, NotGit, notGitPath, Tools } from "./Form";
 import { BotRoutines } from "./BotRoutines";
 import { Confirm } from "./Roster";
 import { bytes } from "./rows";
+import { TableList } from "./Tables";
+import { TableRef } from "./table";
 
 const MODES: [string, string, string][] = [
   ["", "Claude Code’s default", "Whatever your own Claude Code uses."],
@@ -94,7 +96,7 @@ function Skills({ b, f, set, onError }: { b: BotInfo; f: Bot; set: (b: Bot) => v
 }
 
 /** Bot settings, beside the chat. Switches are saved with Save; memories and files at once. */
-export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClose: () => void; onRefresh: () => void; onError: (m: string) => void }) {
+export function Settings({ b, onTable, onClose, onRefresh, onError }: { b: BotInfo; onTable: (t: TableRef) => void; onClose: () => void; onRefresh: () => void; onError: (m: string) => void }) {
   const [f, setF] = useState<Bot>(() => botOf(b));
   const [notGit, setNotGit] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -118,6 +120,7 @@ export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClo
         <Sec title="Instructions"><label className="field">What it helps with<textarea className="textarea" rows={8} value={f.job} onChange={(e) => set({ ...f, job: e.target.value })} /></label><span className="small">Kept in bot.md. A chat keeps the instructions it began with: new ones apply from the next new chat.</span><button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke("bot_reveal", { slug: b.slug, what: "bot" }).catch((e) => onError(failed("open Finder", e)))}>Show bot.md in Finder</button></Sec>
         <Sec title="Memories"><Memories b={b} onError={onError} /></Sec>
         <Sec title="Skills"><Skills b={b} f={f} set={set} onError={onError} /></Sec>
+        <Sec title="Tables"><TableList bot={b.slug} onOpen={onTable} onError={onError} /></Sec>
         <Sec title="Files"><FilesSec b={b} onError={onError} /></Sec>
         <Sec title="Routines"><BotRoutines bot={b.slug} onError={onError} /></Sec>
         <Sec title="Permissions">

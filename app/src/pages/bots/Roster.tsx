@@ -6,6 +6,8 @@ import { failed } from "../../api";
 import { byStatus, since, Status, STATUS } from "../../status";
 import { describe, Pending } from "../Inbox";
 import { Avatar } from "./face";
+import { TableList } from "./Tables";
+import { TableRef } from "./table";
 import { BotInfo, botStatus, Channel, pref } from "./types";
 
 type Filter = "all" | "unread" | "working";
@@ -51,9 +53,9 @@ export function Menu({ label, icon, children }: { label: string; icon: React.Rea
   );
 }
 
-export function Roster({ bots, folders, channels, sel, channel, waitingFor, onChannel, onRefresh, onDeleted, onError }: {
+export function Roster({ bots, folders, channels, sel, channel, waitingFor, onChannel, onTable, onRefresh, onDeleted, onError }: {
   bots: BotInfo[] | null; folders: string[]; channels: Channel[]; sel?: string; channel: string | null; waitingFor: (b: BotInfo) => Pending[];
-  onChannel: (slug: string | null) => void; onRefresh: () => void; onDeleted: (slug: string) => void; onError: (m: string) => void;
+  onChannel: (slug: string | null) => void; onTable: (t: TableRef) => void; onRefresh: () => void; onDeleted: (slug: string) => void; onError: (m: string) => void;
 }) {
   const go = useNav();
   const [q, setQ] = useState("");
@@ -156,6 +158,10 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
             <button className="btn btn--ghost btn--sm" onClick={() => onChannel("")}>{icons.plus} New channel</button>
           </>}
         </section>}
+        <section>
+          <div className="bt-gh"><button className="eyebrow sx-fold" aria-expanded={!closed.includes("\u0003")} onClick={() => fold("\u0003")}>{closed.includes("\u0003") ? "▸" : "▾"} Shared tables</button></div>
+          {!closed.includes("\u0003") && <div style={{ padding: "0 4px" }}><TableList bot="" onOpen={onTable} onError={onError} /></div>}
+        </section>
       </div>
       {del && <Confirm title={`Delete ${del.name}?`} action={`Delete ${del.name}`} onNo={() => setDel(null)} onYes={() => { const b = del; setDel(null); invoke("bot_delete", { slug: b.slug }).then(() => onDeleted(b.slug), (e) => onError(failed("delete the bot", e))); }} body={<>
         <span>Goes to the Trash: its settings, memories and attachments.</span>

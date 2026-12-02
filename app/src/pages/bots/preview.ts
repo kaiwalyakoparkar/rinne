@@ -66,7 +66,34 @@ const chatRows = (slug: string) => {
 };
 if (q.includes("folder")) of("triage-bot").folder_ask = "/Users/you/data/specs";
 
+// Tables: keyed by "<bot>/<id>" ("" = shared).
+const col = (id: string, name: string, kind = "text", choices: string[] = []) => ({ id, name, kind, choices });
+const STATUS = ["New", "Talking", "Waiting", "Customer", "Past"];
+const tables: Record<string, Any> = {
+  "/people-1a2b": { id: "people-1a2b", name: "People", rev: 3, free: [], columns: [col("n", "Name"), col("c", "Company"), col("e", "Email", "link"), col("s", "Status", "choice", STATUS), col("d", "Next step date", "date"), col("x", "Notes")],
+    views: [{ name: "Status board", layout: "board", sort: "", desc: false, filter: "", group: "s", hidden: [] }],
+    rows: [{ id: "r1", cells: { n: "Ada Lovelace", c: "Analytical", e: "mailto:ada@example.com", s: "Talking", d: "2026-12-04" } }, { id: "r2", cells: { n: "Grace Hopper", c: "Navy", s: "Customer" } }, { id: "r3", cells: { n: "Alan Turing", s: "New", x: "Met at the meetup" } }] },
+  "triage-bot/labels-9f8e": { id: "labels-9f8e", name: "Labels", rev: 1, free: [], columns: [col("l", "Label"), col("u", "Uses", "number"), col("k", "Kept", "checkbox")], views: [], rows: [{ id: "a", cells: { l: "bug", u: "41", k: "true" } }, { id: "b", cells: { l: "docs", u: "12", k: "true" } }, { id: "c", cells: { l: "later", u: "2" } }] },
+};
+const tkey = (bot: string, id: string) => `${bot}/${id}`;
+const tget = (bot: string, id: string) => { const t = tables[tkey(bot, id)]; if (!t) throw "No such table."; return t; };
+const tbump = (t: Any) => { t.rev++; return JSON.parse(JSON.stringify(t)); };
+const tnew = (bot: string, name: string, columns: Any[], rows: Any[] = [], views: Any[] = []) => { const id = `${slugOf(name)}-${Math.random().toString(16).slice(2, 6)}`; tables[tkey(bot, id)] = { id, name, rev: 1, free: [], columns: columns.length ? columns : [col("n", "Name")], rows, views }; return id; };
+const tableHandlers: Record<string, (a: Any) => unknown> = {
+  table_list: ({ bot }) => Object.entries(tables).filter(([k]) => k.startsWith(`${bot}/`)).map(([, t]) => ({ id: t.id, name: t.name, rows: t.rows.length, columns: t.columns.length, free: t.free })),
+  table_get: ({ bot, id }) => JSON.parse(JSON.stringify(tget(bot, id))),
+  table_create: ({ bot, name, columns }) => tnew(bot, name, columns),
+  table_contacts: ({ bot }) => [tnew(bot, "People", [col("n", "Name"), col("s", "Status", "choice", STATUS), col("d", "Next step date", "date")], [], [{ name: "Status board", layout: "board", sort: "", desc: false, filter: "", group: "s", hidden: [] }]), tnew(bot, "Companies", [col("n", "Name"), col("w", "Website", "link")]), tnew(bot, "Activity log", [col("d", "Date", "date"), col("w", "What happened")])],
+  table_save: ({ bot, table }) => { const t = tget(bot, table.id); if (table.rev !== t.rev) throw "This table changed meanwhile (a bot or another window wrote to it). Look again, then retry."; Object.assign(t, { ...table, rows: t.rows, columns: table.columns.map((c: Any, i: number) => ({ ...c, id: c.id || `c${Date.now()}${i}` })) }); return tbump(t); },
+  table_row: ({ bot, id, row, cells }) => { const t = tget(bot, id); const r = t.rows.find((x: Any) => x.id === row); const set = Object.fromEntries(Object.entries(cells).map(([k, v]) => [t.columns.find((c: Any) => c.id === k || c.name === k)?.id ?? k, v])); if (r) Object.assign(r.cells, set); else t.rows.push({ id: row || `r${Date.now()}`, cells: set }); return tbump(t); },
+  table_row_delete: ({ bot, id, row }) => { const t = tget(bot, id); t.rows = t.rows.filter((r: Any) => r.id !== row); return tbump(t); },
+  table_delete: ({ bot, id }) => { delete tables[tkey(bot, id)]; return null; },
+  table_import_csv: ({ bot }) => tnew(bot, "Imported", [col("a", "Title"), col("b", "Owner")], [{ id: "i1", cells: { a: "From a CSV", b: "you" } }]),
+  table_export_csv: () => true,
+};
+
 export const botHandlers: Record<string, (a: Any) => unknown> = {
+  ...tableHandlers,
   bot_list: () => bots.map((b) => ({ ...b, queued: m(b.slug).queue.length, memory: (memories[b.slug] ?? []).join("\n") })),
   bot_folders: () => folders,
   bot_folder: ({ old, new: n }) => { folders = !old ? [...folders, n] : n ? folders.map((f) => (f === old ? n : f)) : folders.filter((f) => f !== old); bots.forEach((b) => { if (b.folder === old && old) b.folder = n; }); return folders; },
