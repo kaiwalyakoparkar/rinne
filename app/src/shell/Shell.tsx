@@ -41,6 +41,8 @@ export const icons = {
   settings: I(["M4 7h9M17 7h3M4 17h3M11 17h9"], <><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>),
   usage: I(["M4 20h16M7 16v-5M12 16V6M17 16v-8"]),
   star: I(["M12 4l2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8z"]),
+  globe: I(["M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"], <circle cx="12" cy="12" r="9" />),
+  code: I(["M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"]),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */

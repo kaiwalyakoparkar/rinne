@@ -76,7 +76,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Check again later.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
   github_login: () => "rinne--github-login",
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
-  project_context: () => [{ workspace: "lantern", repo: "/Users/you/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }],
+  project_context: () => [{ workspace: "lantern", repo: "~/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }, { workspace: "harbor", repo: "~/code/harbor", files: [] }],
 };
 const at = (d: number, h: number, m = 0) => { const x = new Date(); return +new Date(x.getFullYear(), x.getMonth(), x.getDate() + d, h, m); };
 const schedRun = (id: string, name: string, at_ms: number, result = "started", reason = "", o = {}) => ({ id, name, at_ms, result, reason, trigger: "timer", terminal: result === "started" ? "lantern--triage-1" : null, bot: null, ...o });
