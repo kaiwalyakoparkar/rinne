@@ -26,6 +26,18 @@ pub struct Item {
     pub text: String,
     pub at: String,
     pub step: Option<Step>,
+    /// Your message: pictures Claude Code took out of its text (it leaves "[Image #n]"), from its note of where each
+    /// came from.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// Claude Code's note after a message with a pasted picture: "[Image source: /p.png]" or
+/// "[Image: source: /p.png, original 3024x1964, displayed at …]". Checked against Claude Code 2.1.334.
+fn picture_source(note: &str) -> Option<&str> {
+    let rest = note.strip_prefix("[Image source: ").or_else(|| note.strip_prefix("[Image: source: "))?;
+    let end = rest.find(", original ").or_else(|| rest.rfind(']'))?;
+    Some(&rest[..end]).filter(|p| p.starts_with('/'))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -119,10 +131,14 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
         let queued = (v["type"] == "attachment" && v["attachment"]["type"] == "queued_command").then(|| block_text(&v["attachment"]["prompt"])).filter(|s| !s.trim().is_empty());
         if let Some(text) = queued.or_else(|| human_text(&v)) {
             c.limit = None;
-            c.items.push(Item { id: uuid.into(), kind: "user".into(), text, at, step: None });
+            c.items.push(Item { id: uuid.into(), kind: "user".into(), text, at, step: None, files: vec![] });
             continue;
         }
         if v["type"] == "user" {
+            let sources = v["message"]["content"].as_array().into_iter().flatten().filter_map(|b| picture_source(b["text"].as_str()?));
+            if let Some(you) = c.items.last_mut().filter(|i| i.kind == "user") {
+                you.files.extend(sources.map(str::to_owned));
+            }
             for b in v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_result") {
                 let id = b["tool_use_id"].as_str().unwrap_or("");
                 asks.retain(|a| a.id != id);
@@ -153,7 +169,7 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
                     let text = b["text"].as_str().unwrap_or("").trim().to_owned();
                     if text.is_empty() { continue; }
                     c.limit = (v["isApiErrorMessage"] == true && is_limit(&text)).then(|| text.clone());
-                    c.items.push(Item { id: format!("{uuid}:{i}"), kind: "bot".into(), text, at: at.clone(), step: None });
+                    c.items.push(Item { id: format!("{uuid}:{i}"), kind: "bot".into(), text, at: at.clone(), step: None, files: vec![] });
                 }
                 Some("tool_use") => {
                     let tool = b["name"].as_str().unwrap_or("").to_owned();
@@ -174,7 +190,7 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
                     };
                     open.insert(id, (c.items.len(), iso_ms(&at).unwrap_or(0)));
                     let full = input.as_object().map(|o| o.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-                    c.items.push(Item { id: format!("{uuid}:{i}"), kind: "step".into(), text, at: at.clone(), step: Some(Step { tool, input: clip(&full, 2000), ..Step::default() }) });
+                    c.items.push(Item { id: format!("{uuid}:{i}"), kind: "step".into(), text, at: at.clone(), step: Some(Step { tool, input: clip(&full, 2000), ..Step::default() }), files: vec![] });
                 }
                 _ => {}
             }
@@ -372,6 +388,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_picture_keeps_its_file() {
+        // Claude Code 2.1.334: the path became "[Image #3]"; a meta line after the message says where it came from.
+        let t = r#"{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z","origin":{"kind":"human"},"message":{"content":[{"type":"text","text":"[Image #3]what is this?\n\nAttached files:\n"},{"type":"image","source":{"type":"base64","data":"x"}}]}}
+{"type":"user","uuid":"m1","isMeta":true,"timestamp":"2026-12-01T10:00:00.001Z","message":{"content":[{"type":"text","text":"[Image: source: /r/attachments/Shot 1.png, original 3024x1964, displayed at 1512x982. Multiply coordinates by 2.00 to map to original image.]"},{"type":"text","text":"[Image source: /r/attachments/b.jpg]"}]}}
+{"type":"assistant","uuid":"a1","timestamp":"2026-12-01T10:00:01.000Z","message":{"content":[{"type":"text","text":"A chart"}]}}
+{"type":"user","uuid":"m2","isMeta":true,"timestamp":"2026-12-01T10:00:02.000Z","message":{"content":[{"type":"text","text":"[Image source: /r/late.png]"}]}}
+"#;
+        let c = parse(t, Path::new("/c"));
+        assert_eq!(c.items[0].text, "[Image #3]what is this?\n\nAttached files:");
+        assert_eq!(c.items[0].files, ["/r/attachments/Shot 1.png", "/r/attachments/b.jpg"]);
+        assert!(c.items[1].files.is_empty(), "a note after the reply is not the message's");
+        assert_eq!(picture_source("[Image: source: relative.png]"), None);
+    }
+
+    #[test]
     fn a_limit_message_counts_only_while_it_is_last() {
         let l = r#"{"type":"assistant","uuid":"x","isApiErrorMessage":true,"timestamp":"2026-12-01T10:00:04.000Z","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 3pm"}]}}"#;
         assert!(parse(l, Path::new("/c")).limit.is_some());
@@ -405,7 +436,7 @@ mod tests {
 
     #[test]
     fn a_quiet_scheduled_turn_is_no_news() {
-        let i = |id: &str, kind: &str, text: &str| Item { id: id.into(), kind: kind.into(), text: text.into(), at: id.into(), step: None };
+        let i = |id: &str, kind: &str, text: &str| Item { id: id.into(), kind: kind.into(), text: text.into(), at: id.into(), step: None, files: vec![] };
         let sched = crate::schedule::compose("check", None);
         let mut c = Chat { items: vec![i("1", "user", "hi"), i("2", "bot", "hello"), i("3", "user", &sched), i("4", "bot", "Looking."), i("5", "bot", "[[no-update]]")], ..Chat::default() };
         assert_eq!(last_news(&c, false).unwrap().id, "2", "also not the words on the way to it");
