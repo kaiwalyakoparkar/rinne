@@ -800,7 +800,8 @@ pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Re
     let m = g.get_or_insert_default();
     match r {
         Ok(_) => { m.insert(slug, (text, Some(std::time::Instant::now()))); }
-        Err(_) => { m.remove(&slug); } // not sent: trying again is fine
+        Err(_) if m.get(&slug).is_some_and(|x| x.0 == text) => { m.remove(&slug); } // not sent: trying again is fine
+        Err(_) => {}
     }
     r
 }
