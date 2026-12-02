@@ -13,6 +13,7 @@ mod botscreen;
 mod channels;
 mod flow;
 mod gate;
+mod ide;
 mod insight;
 mod keep;
 mod loops;
@@ -309,6 +310,7 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            ide::init(app.handle().clone());
             bots::run_queues(app.handle().clone());
             app.manage(schedule::Schedules::default());
             app.manage(flow::Flows::default());
@@ -510,7 +512,11 @@ pub fn run() {
             project::template_list,
             project::template_save,
             project::template_apply,
-            project::template_trash
+            project::template_trash,
+            project::project_ide,
+            ide::ide_diffs,
+            ide::ide_answer,
+            ide::ide_selection
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -524,6 +530,7 @@ pub fn run() {
                 }
             }
             if let tauri::RunEvent::Exit = ev {
+                ide::quit(); // the editor-link file goes first: it must not outlive Rinne
                 // Off the main thread and bounded by a plain clock: a stuck hc must never keep Rinne from quitting
                 // (tokio timers stop firing once Tauri is exiting, so a tokio timeout here did not bound it).
                 let (app, (tx, rx)) = (app.clone(), std::sync::mpsc::channel());

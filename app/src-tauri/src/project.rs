@@ -70,6 +70,12 @@ pub fn project_free_notes(slug: String, on: bool) -> Result<(), String> {
     project::change(&ws(&slug)?, |s| { s.free_notes = on; Ok(()) }).map_err(e)
 }
 
+/// Editor link for this project's sessions (ide.rs). Only ever your click; sessions started after it get it.
+#[tauri::command(async)]
+pub fn project_ide(slug: String, on: bool) -> Result<(), String> {
+    project::change(&ws(&slug)?, |s| { s.ide = on; Ok(()) }).map_err(e)
+}
+
 #[tauri::command(async)]
 pub fn project_track(slug: String, from: String, to: String, folder: String) -> Result<(), String> {
     project::set_track(&ws(&slug)?, &from, &to, &folder).map_err(e)

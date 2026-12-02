@@ -488,6 +488,9 @@ pub struct State {
     /// Sessions may change plan.md, tracker.md, todos.md and memory.md without asking. Off unless you turn it on.
     /// rinne-hook reads it too (engine/src/bin/rinne-hook.rs), so turning it off works at once.
     pub free_notes: bool,
+    /// Editor link: this project's sessions may show proposed changes in Rinne's file panel and see the file open
+    /// there (app/src-tauri/src/ide.rs). Off unless you turn it on; sessions started after that get it.
+    pub ide: bool,
 }
 
 fn state_path(ws: &Workspace) -> PathBuf {

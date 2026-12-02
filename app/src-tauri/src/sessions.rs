@@ -477,6 +477,10 @@ async fn launch(st: &AppState, ws: &Workspace, s: &Session, o: &StartOpts, more:
             Err(e) => Err(st.fail(e).await),
         };
     }
+    // Editor link (off by default): Claude Code finds Rinne's lock file by this port and connects by itself.
+    if crate::ide::wanted(ws, &s.name) {
+        env.insert("CLAUDE_CODE_SSE_PORT".into(), crate::ide::launching(&s.copy)?.to_string());
+    }
     start_claude_after(st, &pre, &term, &s.dir, &s.copy, env, labels, &extra, prompt).await?;
     Ok(term)
 }
