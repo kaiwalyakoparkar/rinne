@@ -159,6 +159,9 @@ pub fn harness_estimate(draft: Draft) -> Result<Estimate, String> {
 #[tauri::command(async)]
 pub fn harness_create(draft: Draft, start: bool, loops: State<'_, Loops>, app: AppHandle) -> Result<String, String> {
     let rounds = hx::validate_practice(&draft.practice).map_err(e)?;
+    if start {
+        base_config()?; // say "Claude Code is not installed" before the job exists, not after
+    }
     let name = hx::create(&home(), &vault_key()?, &draft).map_err(e)?;
     if start {
         self::start(&app, &loops, name.clone(), settings(&draft.practice, rounds), None)?;
