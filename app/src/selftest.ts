@@ -147,7 +147,7 @@ export async function selftest() {
     quick.click();
     const ask = await waitFor("Ask me box", () => [...document.querySelectorAll("label")].find((l) => l.innerText.includes("Ask me before each change"))?.querySelector<HTMLInputElement>("input"));
     if (!ask.checked) ask.click();
-    await shot("06-setup");
+    await shot("06-hx-setup");
     await click("Start practising");
     await waitFor("the new job's page", () => document.querySelector(".hx-hero h1")?.textContent === JOB);
     job = (await invoke<{ name: string; title: string }[]>("workflow_list")).find((w) => w.title === JOB)?.name ?? "";
@@ -157,29 +157,30 @@ export async function selftest() {
   await step("harness: Ask me: the idea shows on the page, counts as needs you, Details sees the run", async () => {
     await waitFor("Keep trying it / Skip this idea", () => button("Skip this idea") && button("Keep trying it"), 900000);
     if (!text().includes("It waits for you")) throw new Error("the story does not say it waits");
-    await shot("07-idea");
+    await shot("07-hx-idea");
     const badge = () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0);
     await waitFor("Inbox badge counts the idea", () => badge() >= 1, 5000);
     await waitFor("rail marks the job", () => railItem()?.querySelector(".chip")?.textContent === "1", 5000);
     await waitFor("Needs you footer lists the idea", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes(`${JOB} has an idea waiting for your answer`)), 5000);
     await openDetails();
-    await waitFor("Details shows the run", () => text().includes("Running ·") && text().includes("Round 1 · Needs you"), 10000);
+    // innerText follows CSS: the card's eyebrow is upper case on screen.
+    await waitFor("Details shows the run", () => text().includes("Running ·") && /round 1 · needs you/i.test(text()), 10000);
     if (text().includes("Not run yet")) throw new Error("Details does not see the practice");
     const again = await invoke("loop_start", { name: job, settings: { rounds: 1, repeats: 1, parallel: 1, model: "haiku", tuner_model: "sonnet", review: false } }).then(() => "started", (e) => String(e));
     if (!/already running/.test(again)) throw new Error(`a second run was not refused: ${again}`);
-    await shot("08-details-running");
+    await shot("08-hx-details-running");
     return `badge ${badge()}; second start refused: ${again}`;
   }, 960000);
   await step("harness: Skip this idea from the Inbox; the story ends", async () => {
     await click(/^Inbox/);
     await waitFor("idea card in the Inbox", () => text().includes(`${JOB}: the coach suggests a change`));
-    await shot("09-inbox-idea");
+    await shot("08b-hx-inbox-idea");
     await click("Skip this idea");
     await waitFor("idea gone from the Inbox", () => !text().includes(`${JOB}: the coach suggests a change`), 10000);
     railItem()!.click();
     await waitFor("story ended", () => text().includes("What happened last time") && text().includes("You skipped this idea."), 300000);
     await waitFor("a result now", () => /of 16 right|\d+ %/.test(document.querySelector(".hx-big")?.textContent ?? ""), 10000);
-    await shot("10-story-done");
+    await shot("08c-hx-story-done");
     return `result ${document.querySelector(".hx-big")?.textContent}`;
   });
   await step("harness: Details after the run: right answers decrypt, versions roll back to v1", async () => {
@@ -191,7 +192,7 @@ export async function selftest() {
     await click(/Final check$/);
     await click("Use v1");
     await waitFor("now using", () => text().includes("Now using v1."));
-    await shot("11-final");
+    await shot("08d-hx-final");
     return `${rows} rows; v1`;
   });
 

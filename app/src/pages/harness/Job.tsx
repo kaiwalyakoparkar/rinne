@@ -63,13 +63,13 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
           <div className="hx-big">{tried ? tallyText(o.now, o.binary) : running ? t("Practising now…") : t("Not practised yet")}</div>
           {!tried && !running && <span className="small">{t("It has not tried your examples yet. Start practising to see how often it gets them right.")}</span>}
           <div className="row" style={{ gap: 12 }}>
-            {o.before && <span className="small">{t("was {x}", { x: tallyText(o.before, o.binary) })}</span>}
+            {o.before && o.before.pct !== o.now.pct && <span className="small">{t("was {x}", { x: tallyText(o.before, o.binary) })}</span>}
             <Spark points={points} label={t("How often it was right, from first to now")} />
           </div>
         </div>
         <div className="actions">
           {tried && <button type="button" className="btn btn--primary" onClick={() => go_(useRef_)}>{t("Use it")}</button>}
-          <button type="button" className={`btn ${tried ? "btn--secondary" : "btn--primary"}`} disabled={running} title={running ? t("It is practising now") : undefined} onClick={practise}>{tried ? t("Practise more") : t("Start practising")}</button>
+          {(tried || !running) && <button type="button" className={`btn ${tried ? "btn--secondary" : "btn--primary"}`} disabled={running} title={running ? t("It is practising now") : undefined} onClick={practise}>{tried ? t("Practise more") : t("Start practising")}</button>}
           {!tried && <button type="button" className="btn btn--secondary" onClick={() => go_(useRef_)}>{t("Use it")}</button>}
           <button type="button" className="btn btn--secondary" onClick={() => go_(exRef)}>{t("Add examples")}</button>
         </div>

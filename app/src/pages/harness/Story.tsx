@@ -19,7 +19,7 @@ export function Story({ name, binary, running, onChanged, onError }: { name: str
     const un = listen<{ name: string; line: StoryLine }>("harness-story", (e) => {
       if (e.payload.name !== name) return;
       setLines((l) => [...l, e.payload.line]);
-      if (["kept", "undone", "blocked", "final", "stopped", "error"].includes(e.payload.line.kind)) onChanged();
+      if (["result", "kept", "undone", "blocked", "final", "stopped", "error"].includes(e.payload.line.kind)) onChanged(); // a new result: the page's numbers
     });
     // ponytail: also re-reads every 5 s while it runs, in case an event was missed (and so the preview moves).
     const h = running ? setInterval(load, 5000) : undefined;
