@@ -9,6 +9,9 @@ import SessionView from "./SessionView";
 import claudeLogo from "../assets/claude-code.svg";
 import { t } from "../i18n";
 import { oneAtATime } from "./bots/send";
+import { Switch } from "./harness/parts";
+import type { WsInfo } from "./Sessions";
+import { NO_OPTS, nameRoom, type StartOpts } from "./sessions/NewSession";
 
 type EnvCheck = { claude_found: boolean; claude_version: string | null; claude_signed_in: boolean; python_found: boolean; python_version: string | null; python_ok: boolean };
 type Server = { name: string; target: string; enabled: boolean; token_env: string };
@@ -30,17 +33,61 @@ function useEnv() {
   return [env, check] as const;
 }
 
-function AgentRows({ env, onRecheck }: { env: EnvCheck | null; onRecheck: () => void }) {
-  return (
-    <div className="card card--list">
-      <div className="li"><Tile ch="C" logo="claude" /><span style={{ flex: 1 }}><b>{t("Claude Code")}</b><br /><span className="small">{!env ? t("Checking…") : env.claude_found ? t("Found on this Mac{x}. Uses your own sign-in.", { x: env.claude_version ? ` · ${env.claude_version}` : "" }) : t("Not found. Install Claude Code, then check again.")}</span></span>
-        {env && <Ok yes={env.claude_found && env.claude_signed_in} ok={t("Signed in")} no={env.claude_found ? t("Not signed in") : t("Not found")} />}</div>
-      {env?.claude_found && !env.claude_signed_in && <div className="li small">{t("Run {cmd} in a terminal and sign in, then {again}.", { cmd: <span className="mono">claude</span>, again: <a onClick={onRecheck}>{t("check again")}</a> })}</div>}
-      <div className="li"><Tile ch="X" /><span style={{ flex: 1 }}><b>{t("Codex")}</b><br /><span className="small">{t("Coming in a later version")}</span></span><span className="chip chip--neutral">{t("Planned")}</span></div>
-      <div className="li"><Tile ch={t("Py")} /><span style={{ flex: 1 }}><b>{t("Python 3.10+")}</b><br /><span className="small">{t("Checks Claude's answers while a Harness job practises.")}{env?.python_version ? t(" Found {python_version}.", { python_version: env.python_version }) : ""}</span></span>
-        {env && <Ok yes={env.python_ok} ok={t("Ready")} no={env.python_found ? t("Too old") : t("Not found")} />}</div>
-    </div>
-  );
+type GitHubState = { installed: boolean; signed_in: boolean; detail: string } | null;
+function useGitHub() {
+  const [g, setG] = useState<GitHubState>(null);
+  const check = () => invoke<GitHubState>("github_status").then(setG);
+  useEffect(() => { check(); }, []);
+  return [g, check] as const;
+}
+
+type ClaudeTool = { name: string; source: "claude.ai" | "plugin" | "yours"; status: "ready" | "sign_in" | "failed" | "unknown"; where: string };
+type ClaudeTools = { v: { found: boolean; tools: ClaudeTool[] } | null; err: string; busy: boolean };
+/** Claude Code's own tool servers. The backend keeps its answer 10 minutes; `fresh` asks Claude Code again (~20 s). */
+function useClaudeTools() {
+  const [c, setC] = useState<ClaudeTools>({ v: null, err: "", busy: true });
+  const load = (fresh = false) => {
+    setC((x) => ({ ...x, busy: true, err: "" }));
+    return invoke<ClaudeTools["v"]>("connections_claude", { fresh }).then((v) => setC({ v, err: "", busy: false }), (e) => setC({ v: null, err: String(e), busy: false }));
+  };
+  useEffect(() => { load(); }, []);
+  return [c, load] as const;
+}
+
+function useServers() {
+  const [list, setList] = useState<Server[]>([]);
+  const load = () => invoke<Server[]>("connections_list").then(setList, () => setList([]));
+  useEffect(() => { load(); }, []);
+  return [list, load] as const;
+}
+
+/** h2, then its one-line description under it; at most one action, right of the h2. */
+const Head = ({ title, desc, action }: { title: string; desc: string; action?: React.ReactNode }) => (
+  <div className="cn-head"><div className="row"><h2>{title}</h2>{action && <span style={{ marginLeft: "auto" }}>{action}</span>}</div><p className="small">{desc}</p></div>
+);
+
+function ClaudeRow({ env, onRecheck, why }: { env: EnvCheck | null; onRecheck: () => void; why?: boolean }) {
+  const found = !env ? t("Checking…") : env.claude_found ? t("Found on this Mac{x}. Uses your own sign-in.", { x: env.claude_version ? ` · ${env.claude_version}` : "" }) : t("Not found. Install Claude Code, then check again.");
+  return <>
+    <div className="li"><Tile ch="C" logo="claude" /><span style={{ flex: 1, minWidth: 0 }}><b>{t("Claude Code")}</b><br /><span className="small">{why && <>{t("Does the work in every session and bot. Required.")}<br /></>}{found}</span></span>
+      {env && <Ok yes={env.claude_found && env.claude_signed_in} ok={t("Signed in")} no={env.claude_found ? t("Not signed in") : t("Not found")} />}</div>
+    {env?.claude_found && !env.claude_signed_in && <div className="li small">{t("Run {cmd} in a terminal and sign in, then {again}.", { cmd: <span className="mono">claude</span>, again: <button className="cn-link" onClick={onRecheck}>{t("check again")}</button> })}</div>}
+  </>;
+}
+
+function PythonRow({ env, why }: { env: EnvCheck | null; why?: boolean }) {
+  return <div className="li"><Tile ch={t("Py")} /><span style={{ flex: 1, minWidth: 0 }}><b>{t("Python 3.10+")}</b><br /><span className="small">{why ? t("Checks answers while a Harness job practises. Optional.") : t("Checks Claude's answers while a Harness job practises.")}{env?.python_version ? t(" Found {python_version}.", { python_version: env.python_version }) : ""}</span></span>
+    {env && <Ok yes={env.python_ok} ok={t("Ready")} no={env.python_found ? t("Too old") : t("Not found")} />}</div>;
+}
+
+function GitHubRow({ g, onError }: { g: GitHubState; onError: (m: string) => void }) {
+  const [term, setTerm] = useState<string | null>(null);
+  return <>
+    <div className="li"><Tile ch="G" logo="github" /><span style={{ flex: 1, minWidth: 0 }}><b>{t("GitHub CLI")}</b><br /><span className="small">{t("Opens pull requests from Sessions. Optional.")}<br />{!g ? t("Checking…") : !g.installed ? t("Not installed. Install gh, then check again.") : g.signed_in ? g.detail || t("Signed in") : t("Not signed in.")}</span></span>
+      {g && <Ok yes={g.signed_in} ok={t("Signed in")} no={g.installed ? t("Not signed in") : t("Not found")} />}
+      {g?.installed && !g.signed_in && <button className="btn btn--secondary btn--sm" onClick={() => invoke<string>("github_login").then(setTerm).catch((e) => onError(String(e)))}>{t("Sign in")}</button>}</div>
+    {term && <div style={{ height: 260, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>}
+  </>;
 }
 
 /** O1–O5 · Onboarding */
@@ -48,9 +95,11 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
   const go = useNav();
   const [step, setStep] = useState(0);
   const [env, recheck] = useEnv();
+  const [g] = useGitHub();
+  const [list, reload] = useServers();
+  const [claude] = useClaudeTools(); // asked now, so the answer is in by the Tools step
+  const servers = list.length;
   const [example, setExample] = useState("");
-  const [servers, setServers] = useState(0);
-  useEffect(() => { invoke<Server[]>("connections_list").then((s) => setServers(s.length)).catch(() => {}); }, [step]);
   async function addExample() {
     try { setExample(await addSample()); } catch (e) { onError(failed(t("add the example"), e)); }
   }
@@ -66,7 +115,8 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
       </div></div>
     );
   }
-  const next = step === 2 && servers === 0 ? [t("Skip for now"), t("Add tools later in Connections")] : step === 3 && !example ? [t("Skip for now"), t("Add it later from Harness")] : [step === 3 ? t("Finish") : t("Continue"), ""];
+  const none = servers === 0 && !claude.busy && !claude.v?.tools.length; // truly nothing: no added tools, none in Claude Code
+  const next = step === 2 && none ? [t("Skip for now"), t("Add tools later in Connections")] : step === 3 && !example ? [t("Skip for now"), t("Add it later from Harness")] : [step === 3 ? t("Finish") : t("Continue"), ""];
   return (
     <div className="main--centered"><div>
       <ol aria-label={t("Setup steps")} className="row" style={{ listStyle: "none", padding: 0, margin: 0, gap: 16 }}>
@@ -76,8 +126,8 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
             <span style={{ width: 22, height: 22, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: cur ? "var(--btn-bg)" : done ? "var(--ok-bg)" : "transparent", color: cur ? "var(--btn-fg)" : done ? "var(--ok)" : "var(--ink-4)", border: cur || done ? 0 : "1.5px solid var(--line-strong)" }}>{done ? "✓" : n}</span>{l}</li>;
         })}
       </ol>
-      {step === 1 && <><header className="titles stack" style={{ gap: 8 }}><h1>{t("Connect your AI")}</h1><p className="sub">{t("Rinne uses the agent already signed in on this Mac. We never see your token.")}</p></header><AgentRows env={env} onRecheck={recheck} /></>}
-      {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>{t("Add tools")}</h1><p className="sub">{t("Let the agent read and act beyond the chat. Every outside write waits for your approval.")}</p></header><GitHubCard onError={onError} /><ServerList onError={onError} onChange={setServers} /></>}
+      {step === 1 && <><header className="titles stack" style={{ gap: 8 }}><h1>{t("Connect your AI")}</h1><p className="sub">{t("Rinne uses the agent already signed in on this Mac. We never see your token.")}</p></header><div className="card card--list"><ClaudeRow env={env} onRecheck={recheck} /><PythonRow env={env} /></div></>}
+      {step === 2 && <><header className="titles stack" style={{ gap: 8 }}><h1>{t("Add tools")}</h1><p className="sub">{t("Let the agent read and act beyond the chat. Every outside write waits for your approval.")}</p></header><div className="card card--list"><GitHubRow g={g} onError={onError} /></div><Tools servers={list} reload={reload} claude={claude} onError={onError} /></>}
       {step === 3 && (
         <>
           <header className="titles stack" style={{ gap: 8 }}><h1>{t("Try the example Harness job")}</h1><p className="sub">{t("A Harness job teaches Claude a job you repeat. The example tags invented GitHub issues. Nothing gets posted.")}</p></header>
@@ -119,35 +169,148 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
   );
 }
 
-function ServerList({ onError, onChange }: { onError: (m: string) => void; onChange?: (n: number) => void }) {
-  const [list, setList] = useState<Server[]>([]);
-  const [f, setF] = useState({ name: "", target: "", token_env: "" });
-  const remote = /^https?:\/\//i.test(f.target.trim());
-  const load = () => invoke<Server[]>("connections_list").then((l) => { setList(l); onChange?.(l.length); });
-  useEffect(() => { load(); }, []);
-  const save = async (s: Server) => { try { await invoke("connections_save", { server: s }); await load(); } catch (e) { onError(failed(`save ${s.name}`, e)); } };
+type Draft = { name: string; target: string; token_env: string };
+const isUrl = (s: string) => /^https?:\/\//i.test(s.trim());
+/** A URL as its host; a command as it is (the row ellipsises it and shows it whole on hover). */
+const shortTarget = (s: string) => { try { return isUrl(s) ? new URL(s.trim()).host : s; } catch { return s; } };
+const START: [string, Draft][] = [
+  [t("A browser Claude can drive"), { name: "playwright", target: "npx -y @playwright/mcp@latest", token_env: "" }],
+  [t("Up-to-date library docs"), { name: "context7", target: "https://mcp.context7.com/mcp", token_env: "" }],
+  [t("Something else"), { name: "", target: "", token_env: "" }],
+];
+
+/** Add a tool, or edit one (`was` set). Escape or Cancel closes it. The backend checks every value again. */
+function ToolForm({ was, taken, onSave, onClose }: { was: Server | null; taken: string[]; onSave: (s: Server) => Promise<void>; onClose: () => void }) {
+  const [f, setF] = useState<Draft | null>(was);
+  const [n, setN] = useState(0); // a new pick starts the fields afresh
+  const [bad, setBad] = useState<{ at: string; m: string } | null>(null);
+  const [clash, setClash] = useState(false);
+  const set = (p: Partial<Draft>) => { setF((x) => x && { ...x, ...p }); setBad(null); if ("name" in p) setClash(false); };
+  const remote = f ? isUrl(f.target) : false;
+  const save = async () => {
+    if (!f) return;
+    const s = { name: f.name.trim(), target: f.target.trim(), enabled: was?.enabled ?? true, token_env: remote ? "" : f.token_env.trim() };
+    if (s.name !== was?.name && taken.includes(s.name) && !clash) return setClash(true);
+    try { await onSave(s); } catch (e) { const m = String(e).replace(/^Error:\s*/, ""); setBad({ at: /^Token/.test(m) ? "key" : /^Command/.test(m) ? "target" : "name", m }); }
+  };
+  const msg = (at: string) => bad?.at === at && <span className="small cn-err" role="alert">{bad.m}</span>;
   return (
-    <div className="card card--list">
-      {list.length === 0 && <div className="li small">{t("No tool servers yet. Add one below with Add server. Rinne’s own sessions server is always on.")}</div>}
-      {list.map((s) => (
-        <div key={s.name} className="li">
-          <Tile ch={s.name[0]?.toUpperCase() ?? "+"} logo={/github/i.test(s.name + s.target) ? "github" : undefined} />
-          <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><br /><span className="mono">{s.target}</span>{s.token_env && <span className="small">{" "}{t("· token from ${token_env} in your shell", { token_env: s.token_env })}</span>}</span>
-          <button className="btn btn--ghost btn--sm" onClick={() => invoke("connections_remove", { name: s.name }).then(load).catch((e) => onError(String(e)))}>{t("Remove")}</button>
-          <button role="switch" aria-checked={s.enabled} aria-label={s.name} onClick={() => save({ ...s, enabled: !s.enabled })}
-            style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: s.enabled ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
-            <span style={{ position: "absolute", top: 2, left: s.enabled ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
-          </button>
-        </div>
-      ))}
-      <div style={{ padding: 16, borderTop: "1px solid var(--line)", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
-        <label className="field" style={{ width: 140 }}>{t("Name")}<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="github" /></label>
-        <label className="field" style={{ flex: 1, minWidth: 220 }}>{t("Command or URL (MCP server)")}<input className="input mono" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder={t("github-mcp-server stdio")} /></label>
-        {!remote && <label className="field" style={{ width: 200 }}>{t("Token env var (optional)")}<input className="input mono" value={f.token_env} onChange={(e) => setF({ ...f, token_env: e.target.value })} placeholder="GITHUB_TOKEN" /></label>}
-        <button className="btn btn--secondary" style={{ flex: "none" }} disabled={!f.name.trim() || !f.target.trim()} onClick={async () => { await save({ name: f.name.trim(), target: f.target.trim(), enabled: true, token_env: remote ? "" : f.token_env.trim() }); setF({ name: "", target: "", token_env: "" }); }}>{t("Add server")}</button>
-        <span className="small" style={{ width: "100%" }}>{remote ? t("Remote servers sign in through Claude Code (OAuth). No key needed here.") : t("Optional. Leave blank for servers that sign in with OAuth or need no key.")}</span>
-      </div>
+    <div className="card card--pad cn-panel" role="group" aria-labelledby="cn-form-h" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      <b id="cn-form-h">{was ? t("Edit {name}", { name: was.name }) : t("Add a tool")}</b>
+      {!was && <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        {START.map(([label, d], i) => <button key={label} autoFocus={i === 0} className="btn btn--secondary btn--sm" onClick={() => { setF(d); setN(n + 1); setBad(null); setClash(false); }}>{label}</button>)}
+      </div>}
+      {f && <form key={n} className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label className="field">{t("Name")}<input className="input mono" autoFocus value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="github" />{msg("name")}</label>
+        <label className="field">{t("How to start it")}<input className="input mono" value={f.target} onChange={(e) => set({ target: e.target.value })} />
+          <span className="small cn-help">{t("A command like npx -y @playwright/mcp@latest, or a web address like https://mcp.context7.com/mcp.")}</span>{msg("target")}</label>
+        {!remote && <label className="field">{t("Key from your shell (optional)")}<input className="input mono" value={f.token_env} onChange={(e) => set({ token_env: e.target.value })} placeholder="GITHUB_TOKEN" />
+          <span className="small cn-help">{t("The name of a setting in your shell that holds the key, like GITHUB_TOKEN. Rinne passes the name on, never the key.")}</span>{msg("key")}</label>}
+        {clash && <p className="banner banner--warn" role="alert">{t("Replace the tool named {name}?", { name: f.name.trim() })}</p>}
+        <div className="row"><button type="button" className="btn btn--ghost" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn btn--primary" style={{ marginLeft: "auto" }} disabled={!f.name.trim() || !f.target.trim()}>{clash ? t("Replace") : was ? t("Save") : t("Add")}</button></div>
+      </form>}
+      {!f && <div className="row"><button className="btn btn--ghost" onClick={onClose}>{t("Cancel")}</button></div>}
     </div>
+  );
+}
+
+const SOURCE: Record<ClaudeTool["source"], string> = { "claude.ai": t("From claude.ai"), plugin: t("From a plugin"), yours: t("Added in Claude Code") };
+const STATE: Record<ClaudeTool["status"], [string, string]> = { ready: [t("Ready"), "chip--ok"], sign_in: [t("Needs sign-in"), "chip--warn"], failed: [t("Not working"), "chip--danger"], unknown: [t("Unknown"), "chip--neutral"] };
+const FIRST: Record<ClaudeTool["status"], number> = { sign_in: 0, failed: 1, unknown: 2, ready: 3 };
+
+/** Everything sessions and bots can use: Rinne's own server, the ones added here, and Claude Code's own. */
+function Tools({ servers, reload, claude, onError }: { servers: Server[]; reload: () => Promise<void>; claude: ClaudeTools; onError: (m: string) => void }) {
+  const [form, setForm] = useState<{ was: Server | null } | null>(null);
+  const [gone, setGone] = useState<Server | null>(null);
+  const [all, setAll] = useState(false);
+  const addBtn = useRef<HTMLButtonElement>(null);
+  const close = () => { setForm(null); addBtn.current?.focus(); };
+  const save = (s: Server) => invoke("connections_save", { server: s }).then(reload);
+  const onSave = async (s: Server) => {
+    await save(s);
+    if (form?.was && form.was.name !== s.name) await invoke("connections_remove", { name: form.was.name }).then(reload);
+    close();
+  };
+  const remove = (s: Server) => invoke("connections_remove", { name: s.name }).then(() => { setGone(s); return reload(); }).catch((e) => onError(failed(t("remove {name}", { name: s.name }), e)));
+  const theirs = [...(claude.v?.tools ?? [])].sort((a, b) => FIRST[a.status] - FIRST[b.status]);
+  const shown = all || theirs.length <= 8 ? theirs : theirs.slice(0, 8);
+  return (
+    <section className="stack" id="cn-tools">
+      <Head title={t("Tools")} desc={t("Extra things sessions and bots can use, like Slack, a browser or your docs. Changes apply to sessions started after the change.")}
+        action={<button ref={addBtn} className="btn btn--secondary btn--sm" aria-expanded={!!form} onClick={() => setForm(form ? null : { was: null })}>{t("Add a tool")}</button>} />
+      {form && <ToolForm key={form.was?.name ?? ""} was={form.was} taken={servers.map((s) => s.name)} onSave={onSave} onClose={close} />}
+      <div className="card card--list">
+        <div className="li cn-group"><span className="eyebrow">{t("From Rinne")}</span><span className="small">{t("Always on")}</span></div>
+        <div className="li"><Tile ch="S" /><span style={{ flex: 1, minWidth: 0 }}><b>{t("Sessions")}</b><br /><span className="small">{t("Lets a session see the other sessions in its repo, send them messages and use your tables.")}</span></span><span className="chip chip--ok">{t("On")}</span></div>
+
+        <div className="li cn-group"><span className="eyebrow">{t("Added here")}</span></div>
+        {gone && <div className="li small" role="status">{t("Removed {name}.", { name: gone.name })}<button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => save(gone).then(() => setGone(null)).catch((e) => onError(failed(t("put {name} back", { name: gone.name }), e)))}>{t("Undo")}</button></div>}
+        {servers.length === 0 && <div className="li small">{t("None yet. Use Add a tool above to give sessions something more, like a browser.")}</div>}
+        {servers.map((s) => (
+          <div key={s.name} className="li">
+            <Tile ch={s.name[0]?.toUpperCase() ?? "+"} logo={/github/i.test(s.name + s.target) ? "github" : undefined} />
+            <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><br /><span className="small cn-trunc" title={isUrl(s.target) ? undefined : s.target}><span className="mono">{shortTarget(s.target)}</span>{s.token_env && <>{" · "}{t("key from {name} in your shell", { name: s.token_env })}</>}</span></span>
+            <Switch on={s.enabled} label={t("Sessions may use {name}", { name: s.name })} onChange={(v) => save({ ...s, enabled: v }).catch((e) => onError(failed(t("save {name}", { name: s.name }), e)))} />
+            <button className="btn btn--ghost btn--sm" aria-label={t("Edit {name}", { name: s.name })} onClick={() => setForm({ was: s })}>{t("Edit")}</button>
+            <button className="btn btn--ghost btn--sm" aria-label={t("Remove {name}", { name: s.name })} onClick={() => remove(s)}>{t("Remove")}</button>
+          </div>
+        ))}
+
+        <div className="li cn-group"><span className="eyebrow">{t("From Claude Code")}</span><span className="small">{t("Set up in Claude Code itself; shown here, changed there.")}</span></div>
+        {claude.busy ? <div className="li small" role="status">{t("Asking Claude Code which tools it has… (about 20 seconds)")}</div>
+          : claude.err ? <div className="li small">{t("Could not ask Claude Code for its tools. {why}", { why: claude.err })}</div>
+          : !claude.v?.found ? <div className="li small">{t("Claude Code is not on this Mac, so there are no tools of its own to show. Install it, then press Check again.")}</div>
+          : theirs.length === 0 ? <div className="li small">{t("Claude Code has no tools of its own set up.")}</div>
+          : shown.map((x, i) => (
+            <div key={i} className="li"><Tile ch={x.name[0]?.toUpperCase() ?? "?"} />
+              <span style={{ flex: 1, minWidth: 0 }}><b>{x.name}</b><br /><span className="small">{SOURCE[x.source]}{x.where && <>{" · "}<span className="mono">{x.where}</span></>}
+                {x.status === "sign_in" && <><br />{t("Open Claude Code, type /mcp, pick it and sign in.")}</>}{x.status === "failed" && <><br />{t("Claude Code could not start it.")}</>}</span></span>
+              <span className={`chip ${STATE[x.status][1]}`}>{STATE[x.status][0]}</span></div>
+          ))}
+        {!claude.busy && shown.length < theirs.length && <div className="li"><button className="btn btn--ghost btn--sm" onClick={() => setAll(true)}>{t("Show all {n}", { n: theirs.length })}</button></div>}
+      </div>
+    </section>
+  );
+}
+
+/** Start a normal session in this repo whose first message is Claude Code's /init (it writes CLAUDE.md); its terminal back. */
+async function writeNotes(slug: string) {
+  const [wss, d] = await Promise.all([invoke<WsInfo[]>("workspace_list"), invoke<{ project: StartOpts | null; global: StartOpts | null }>("session_defaults_get", { slug, name: null }).catch(() => null)]);
+  const taken = new Set(wss.find((w) => w.slug === slug)?.sessions.map((s) => s.name));
+  const room = nameRoom(slug);
+  let name = "claude-md".slice(0, room);
+  for (let i = 2; taken.has(name); i++) name = `${"claude-md".slice(0, room - String(i).length - 1)}-${i}`;
+  return invoke<string>("session_new", { slug, name, opts: { ...NO_OPTS, ...(d?.project ?? d?.global ?? {}), kind: "", prompt: "/init" } });
+}
+
+type Ctx = { workspace: string; repo: string; files: string[] };
+function Notes({ tick, onError }: { tick: number; onError: (m: string) => void }) {
+  const go = useNav();
+  const [c, setC] = useState<Ctx[]>([]);
+  const [busy, setBusy] = useState("");
+  useEffect(() => { invoke<Ctx[]>("project_context").then(setC).catch(() => {}); }, [tick]);
+  if (!c.length) return null;
+  const write = async (x: Ctx) => {
+    setBusy(x.workspace);
+    try { go({ page: "sessions", session: await writeNotes(x.workspace) }); } catch (e) { onError(failed(t("start a session that writes CLAUDE.md"), e)); } finally { setBusy(""); }
+  };
+  return (
+    <section className="stack" id="cn-notes">
+      <Head title={t("Project notes")} desc={t("Claude reads CLAUDE.md first in each repo: how to build, test, house rules.")} />
+      <div className="card card--list">
+        {c.map((x) => {
+          const name = x.repo.split("/").filter(Boolean).pop() ?? x.workspace;
+          return (
+            <div key={x.workspace} className="li"><Tile ch={name[0]?.toUpperCase() ?? "R"} />
+              <span style={{ flex: 1, minWidth: 0 }}><b>{name}</b><br /><span className="mono cn-trunc" title={x.repo}>{x.repo}</span></span>
+              {x.files.length > 0 && <span className="cn-files">{x.files.map((f) => <span key={f} className="chip chip--neutral">{f}</span>)}</span>}
+              {!x.files.includes("CLAUDE.md") && <button className="btn btn--secondary btn--sm" disabled={!!busy} aria-label={t("Write a CLAUDE.md for {name}", { name })} title={t("Starts a session in {name} that reads the repo and writes CLAUDE.md for you to check.", { name })} onClick={() => write(x)}>{busy === x.workspace ? t("Starting…") : t("Write one")}</button>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -155,24 +318,43 @@ function ServerList({ onError, onChange }: { onError: (m: string) => void; onCha
 export function Connections({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
   const [env, recheck] = useEnv();
+  const [g, ghCheck] = useGitHub();
+  const [list, reload] = useServers();
+  const [claude, ask] = useClaudeTools();
+  const [tick, setTick] = useState(0);
   const [wfs, setWfs] = useState<WorkflowInfo[]>([]);
-  useEffect(() => { api.workflowList().then(setWfs).catch(() => {}); }, []);
+  useEffect(() => { api.workflowList().then(setWfs).catch(() => {}); }, [tick]);
+  const checkAll = () => { recheck(); ghCheck(); reload(); ask(true); setTick(tick + 1); };
+  const to = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const theirs = claude.v?.tools ?? [];
+  const nSign = theirs.filter((x) => x.status === "sign_in").length, nFail = theirs.filter((x) => x.status === "failed").length;
+  const nReady = 1 + list.filter((s) => s.enabled).length + theirs.filter((x) => x.status === "ready").length;
+  const user = g?.detail.replace(/^Signed in as /, "");
+  const parts: [string, string, boolean][] = [
+    ...(env ? [[env.claude_found && env.claude_signed_in ? t("Claude Code signed in") : env.claude_found ? t("Claude Code not signed in") : t("Claude Code not found"), "cn-mac", !(env.claude_found && env.claude_signed_in)] as [string, string, boolean]] : []),
+    ...(g ? [[g.signed_in ? (user ? t("GitHub signed in as {name}", { name: user }) : t("GitHub signed in")) : g.installed ? t("GitHub not signed in") : t("GitHub CLI not found"), "cn-mac", false] as [string, string, boolean]] : []),
+    [nReady === 1 ? t("1 tool ready") : t("{n} tools ready", { n: nReady }), "cn-tools", false],
+    ...(claude.busy ? [[t("asking Claude Code for its tools…"), "cn-tools", false] as [string, string, boolean]] : []),
+    ...(nSign ? [[nSign === 1 ? t("1 needs you to sign in") : t("{n} need you to sign in", { n: nSign }), "cn-tools", true] as [string, string, boolean]] : []),
+    ...(nFail ? [[nFail === 1 ? t("1 not working") : t("{n} not working", { n: nFail }), "cn-tools", true] as [string, string, boolean]] : []),
+  ];
   return (
     <div className="main--centered"><div>
-      <header className="titles stack" style={{ gap: 8 }}><h1>{t("Connections")}</h1><p className="sub">{t("Connect once and every session and bot can use it. Rinne keeps no passwords or tokens.")}</p></header>
-      <section className="stack"><div className="row"><h2>{t("Agent CLIs")}</h2><span className="small">{t("Each uses its own sign-in on this Mac. Rinne has no account.")}</span><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={recheck}>{t("Check again")}</button></div><AgentRows env={env} onRecheck={recheck} /></section>
-      <GitHubCard onError={onError} />
-      <section className="stack"><div className="row"><h2>{t("Tools")}</h2><span className="small">{t("Turn on what your agents can use. Applies to sessions started after the change.")}</span></div><ServerList onError={onError} /></section>
-      <ContextCard />
-      <WorkflowSwitches wfs={wfs} onError={onError} />
-      <p className="small">{t("Notifications, theme and shortcuts are in")}{" "}<a onClick={() => go({ page: "settings" })}>{t("Settings")}</a>{t(". New here?")}{" "}<a onClick={() => go({ page: "onboarding" })}>{t("Show the welcome again")}</a> · <kbd>{t("⌘K")}</kbd> {" "}{t("jumps anywhere ·")}{" "}<kbd>⌘/</kbd> {" "}{t("lists the shortcuts")}</p>
-      <section className="stack"><h2>{t("Catalog")}</h2>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
-          {[[t("Agent CLIs"), [t("Claude Code"), t("Codex · planned")]], [t("MCP servers"), [t("Sessions (bundled)")]], [t("Harness jobs"), wfs.map((w) => w.title || w.name)]].map(([n, items]) => (
-            <div key={n as string} className="card card--pad" style={{ gap: 8, padding: 16 }}><span className="eyebrow">{n} · {(items as string[]).length}</span>{(items as string[]).map((i) => <span key={i} className="small" style={{ color: "var(--ink-2)" }}>{i}</span>)}</div>
-          ))}
+      <header className="stack" style={{ gap: 8 }}>
+        <div className="row" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div className="titles stack" style={{ gap: 8, flex: 1, minWidth: 260 }}><h1>{t("Connections")}</h1><p className="sub">{t("What your sessions and bots can reach. Rinne keeps no passwords or keys; each app signs in on its own.")}</p></div>
+          <button className="btn btn--secondary btn--sm" onClick={checkAll}>{t("Check again")}</button>
         </div>
+        <p className="small cn-sum">{parts.map(([text, id, warn], i) => <span key={i}>{i > 0 && " · "}<button className={`cn-link${warn ? " cn-warn" : ""}`} onClick={to(id)}>{text}</button></span>)}</p>
+      </header>
+      <section className="stack" id="cn-mac">
+        <Head title={t("On this Mac")} desc={t("Apps Rinne uses. Each signs in on its own.")} />
+        <div className="card card--list"><ClaudeRow env={env} onRecheck={checkAll} why /><GitHubRow g={g} onError={onError} /><PythonRow env={env} why /></div>
       </section>
+      <Tools servers={list} reload={reload} claude={claude} onError={onError} />
+      <Notes tick={tick} onError={onError} />
+      <WorkflowSwitches wfs={wfs} onError={onError} />
+      <p className="small">{t("Notifications, theme and shortcuts are in {settings}.", { settings: <button className="cn-link" onClick={() => go({ page: "settings" })}>{t("Settings")}</button> })}{" · "}<button className="cn-link" onClick={() => go({ page: "onboarding" })}>{t("Show the welcome again")}</button></p>
     </div></div>
   );
 }
@@ -257,42 +439,6 @@ export { err };
 /** The example Harness job (the 20 sample issues), in this language; its folder name back. */
 const addSample = () => invoke<string>("example_add", { name: t("Tag issues"), job: t("Pick the right tags for a new GitHub issue, like bug, docs, feature.") });
 
-function GitHubCard({ onError }: { onError: (m: string) => void }) {
-  const [g, setG] = useState<{ installed: boolean; signed_in: boolean; detail: string } | null>(null);
-  const [term, setTerm] = useState<string | null>(null);
-  const check = () => invoke<typeof g>("github_status").then(setG);
-  useEffect(() => { check(); }, []);
-  return (
-    <section className="stack">
-      <div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>{t("GitHub")}</h2><span className="small">{t("Opens pull requests from Sessions through the GitHub CLI. Rinne never sees the token.")}</span></div>
-      <div className="card card--list">
-        <div className="li"><Tile ch="G" logo="github" /><span style={{ flex: 1, minWidth: 0 }}><b>{t("GitHub CLI")}</b><br /><span className="small">{!g ? t("Checking…") : !g.installed ? t("Not installed. Install gh, then check again.") : g.signed_in ? g.detail || t("Signed in") : t("Not signed in.")}</span></span>
-          {g && <Ok yes={g.signed_in} ok={t("Signed in")} no={g.installed ? t("Not signed in") : t("Not found")} />}
-          {g?.installed && !g.signed_in && <button className="btn btn--secondary btn--sm" onClick={() => invoke<string>("github_login").then(setTerm).catch((e) => onError(String(e)))}>{t("Sign in")}</button>}
-          <button className="btn btn--ghost btn--sm" onClick={check}>{t("Check again")}</button></div>
-        {term && <div style={{ height: 260, display: "flex", background: "#000" }}><SessionView id={term} onError={onError} /></div>}
-      </div>
-    </section>
-  );
-}
-
-function ContextCard() {
-  const [c, setC] = useState<{ workspace: string; repo: string; files: string[] }[]>([]);
-  useEffect(() => { invoke<typeof c>("project_context").then(setC).catch(() => {}); }, []);
-  if (!c.length) return null;
-  return (
-    <section className="stack">
-      <div className="row"><h2>{t("Project context")}</h2><span className="small">{t("Every session in a repo starts from these files.")}</span></div>
-      <div className="card card--list">
-        {c.map((x) => (
-          <div key={x.workspace} className="li"><Tile ch={x.workspace[0]?.toUpperCase() ?? "R"} /><span style={{ flex: 1 }}><b>{x.workspace}</b><br /><span className="mono">{x.repo}</span></span>
-            {x.files.length ? <span className="small">{x.files.join(" · ")}</span> : <span className="chip chip--warn">{t("No CLAUDE.md yet")}</span>}</div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: string) => void }) {
   const [on, setOn] = useState<string[]>([]);
   const [q, setQ] = useState("");
@@ -301,15 +447,12 @@ function WorkflowSwitches({ wfs, onError }: { wfs: WorkflowInfo[]; onError: (m: 
   if (!wfs.length) return null;
   return (
     <section className="stack">
-      <div className="row"><h2>{t("Harness jobs")}</h2><span className="small">{t("Sessions and bots may run the jobs switched on here. They are listed in every new session’s brief.")}</span></div>
+      <Head title={t("Harness jobs")} desc={t("Sessions and bots may run the jobs switched on here. They are listed in every new session’s brief.")} />
       <div className="card card--list">
-        <div style={{ padding: "12px 16px" }}><input className="input" type="search" style={{ width: "100%" }} placeholder={t("Search {length} jobs…", { length: wfs.length })} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div style={{ padding: "12px 16px" }}><input className="input" type="search" style={{ width: "100%" }} aria-label={t("Search jobs")} placeholder={t("Search {length} jobs…", { length: wfs.length })} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {wfs.filter((w) => `${w.title} ${w.name}`.toLowerCase().includes(q.toLowerCase())).map((w) => (
-          <div key={w.name} className="li"><span style={{ flex: 1 }}><b>{w.title || w.name}</b></span>
-            <button role="switch" aria-checked={on.includes(w.name)} aria-label={t("Sessions and bots may run {name}", { name: w.title || w.name })} onClick={() => toggle(w.name)}
-              style={{ flex: "none", width: 34, height: 20, padding: 0, border: 0, borderRadius: 999, background: on.includes(w.name) ? "var(--btn-bg)" : "var(--line-strong)", position: "relative", cursor: "pointer" }}>
-              <span style={{ position: "absolute", top: 2, left: on.includes(w.name) ? 16 : 2, width: 16, height: 16, borderRadius: "50%", background: "var(--surface)", boxShadow: "var(--elev)" }} />
-            </button></div>
+          <div key={w.name} className="li"><span style={{ flex: 1, minWidth: 0 }}><b>{w.title || w.name}</b></span>
+            <Switch on={on.includes(w.name)} label={t("Sessions and bots may run {name}", { name: w.title || w.name })} onChange={() => toggle(w.name)} /></div>
         ))}
       </div>
     </section>

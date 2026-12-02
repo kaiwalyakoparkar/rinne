@@ -427,10 +427,16 @@ export async function selftest() {
     if (bad.length) throw new Error(bad.join("\n"));
     return `${stops.length} pages × 3 sizes fit`;
   });
-  await step("connections: agents, GitHub and tools", async () => {
+  await step("connections: this Mac, tools (with Claude Code's own) and project notes", async () => {
     await click("Connections");
-    await waitFor("connections", () => text().includes("Agent CLIs") && text().includes("GitHub CLI") && !text().includes("Checking…"), 30000);
+    await waitFor("connections", () => text().includes("On this Mac") && text().includes("GitHub CLI") && !text().includes("Checking…"), 30000);
+    // Claude Code's own tools: any finished state (a list, none, not found, or could not ask) counts.
+    await waitFor("From Claude Code finished", () => text().includes("From Claude Code") && !text().includes("Asking Claude Code which tools it has"), 60000);
     await shot("12-connections");
+    const group = [...document.querySelectorAll(".cn-group")].find((g) => g.textContent?.includes("From Claude Code"));
+    let n = 0;
+    for (let r = group?.nextElementSibling; r && !r.classList.contains("cn-group"); r = r.nextElementSibling) if (r.querySelector(".chip")) n++;
+    return `${n} of Claude Code's own tools shown · ${document.querySelector(".cn-sum")?.textContent ?? ""}`;
   });
   await step("home", async () => { await click("Home"); await waitFor("home", () => text().includes("What do you need?")); await shot("13-home"); });
 

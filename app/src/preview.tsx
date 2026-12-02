@@ -41,6 +41,16 @@ const others = [
     { name: "move-to-astro", task: "Move the site to Astro", status: "merged", created_ms: now - 40 * 86400e3, terminal: "old-site--move-to-astro", state: null, activity: null, changes: [], ahead: 0, copy: "", track: "" },
   ] },
 ];
+let servers = [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }, { name: "linear", target: "https://mcp.linear.app/mcp?team=abc", enabled: false, token_env: "" }, { name: "long-one", target: "npx -y @example/a-tool-server-with-a-long-name@latest --workspace /Users/you/code/lantern --verbose", enabled: true, token_env: "" }];
+const claudeTools = [
+  ...["Slack", "Google Drive", "Notion", "Figma", "Atlassian", "Canva", "HubSpot", "Miro", "Asana"].map((name) => ({ name, source: "claude.ai", status: "ready", where: `mcp.${name.toLowerCase().replace(" ", "")}.com` })),
+  { name: "Gmail", source: "claude.ai", status: "sign_in", where: "gmail.mcp.claude.com" },
+  { name: "Google Calendar", source: "claude.ai", status: "sign_in", where: "gcal.mcp.claude.com" },
+  { name: "context7", source: "plugin", status: "ready", where: "npx" },
+  { name: "gmail", source: "plugin", status: "unknown", where: "" },
+  { name: "tokensave", source: "yours", status: "failed", where: "tokensave" },
+  { name: "agentmemory", source: "yours", status: "failed", where: "npx" },
+];
 let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"] };
 const handlers: Record<string, (a: any) => unknown> = {
   settings_get: () => settings,
@@ -59,7 +69,12 @@ const handlers: Record<string, (a: any) => unknown> = {
   gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
   ...botHandlers,
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
-  connections_list: () => [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }],
+  connections_list: () => servers.map((x) => ({ ...x })),
+  connections_save: ({ server }) => { if (!/^[A-Za-z0-9_-]+$/.test(server.name)) throw "Name: letters, digits, - or _, like github."; if (server.token_env && !/^[A-Z0-9_]+$/.test(server.token_env)) throw "Token env var: capitals, digits and _, like GITHUB_TOKEN."; servers = [...servers.filter((x) => x.name !== server.name), server]; return null; },
+  connections_remove: ({ name }) => { servers = servers.filter((x) => x.name !== name); return null; },
+  // ~3 s like a (cached) real answer; ?noclaude: Claude Code missing; ?claudefail: it did not answer.
+  connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Check again later.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
+  github_login: () => "rinne--github-login",
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
   project_context: () => [{ workspace: "lantern", repo: "/Users/you/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }],
 };
@@ -157,6 +172,7 @@ handlers.harness_check_set ??= () => null;
 handlers.harness_drafts ??= () => (location.search.includes("empty") ? [] : [{ name: "Invoice fields", job: "Reads an invoice and fills in amount, date and vendor.", step: 1, updated_ms: Date.now() - 2 * 3600e3 }]);
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
+  claudeTools.length = 0;
   for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
   handlers.harness_patterns = () => ({ patterns: [], latest: [] });
   handlers.usage_read = () => ({ rows: [], prices_read: "2026-11-03" });

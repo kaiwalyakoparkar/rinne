@@ -323,12 +323,18 @@ pub struct Context {
     files: Vec<String>,
 }
 
-/// Project context per repo: the files every session reads at start (Claude Code loads CLAUDE.md itself).
+/// Project context per repo: the files every session reads at start (Claude Code loads CLAUDE.md itself). `repo` has
+/// the home folder as `~`.
 #[tauri::command(async)]
 pub fn project_context() -> Vec<Context> {
+    let user = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     rinne_core::workspace::Workspace::list(&home()).into_iter().map(|w| Context {
         files: ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md"].iter().filter(|f| w.repo.join(f).exists()).map(|f| f.to_string()).collect(),
-        workspace: w.slug, repo: w.repo.to_string_lossy().into_owned(),
+        repo: match w.repo.strip_prefix(&user) {
+            Ok(r) if !user.as_os_str().is_empty() => Path::new("~").join(r).to_string_lossy().into_owned(),
+            _ => w.repo.to_string_lossy().into_owned(),
+        },
+        workspace: w.slug,
     }).collect()
 }
 

@@ -718,3 +718,17 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 /* Files sent with a bot chat message, under its words. */
 .bt-sent { gap: 4px; flex-wrap: wrap; margin-top: 6px; white-space: normal; }
 .bt-sent .bt-thumb { width: 48px; height: 48px; }
+
+/* Connections: section heads, the summary line's links, group rows in the Tools card, the Add a tool panel. */
+.cn-head { display: flex; flex-direction: column; gap: 4px; }
+.cn-head > .row { min-height: 32px; }
+.cn-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
+.cn-link:hover { color: var(--ink); }
+.cn-link.cn-warn { color: var(--warn); text-decoration-color: var(--warn-line); font-weight: 600; }
+.cn-sum { line-height: 1.7; }
+.card--list > .li.cn-group { min-height: 36px; padding-top: 6px; padding-bottom: 6px; gap: 10px; background: var(--surface-2); flex-wrap: wrap; row-gap: 2px; }
+.cn-panel { gap: 12px; }
+.cn-panel .field .small { font-weight: 400; }
+.cn-err { color: var(--danger); }
+.cn-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 50%; }
