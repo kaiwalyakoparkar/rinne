@@ -571,3 +571,5 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .tb-mini tr[data-action="delete"] > th, .tb-mini tr[data-action="delete"] td { color: var(--danger); text-decoration: line-through; }
 .tb-mini td[data-changed] { font-weight: 700; background: var(--warn-bg); }
 .tb-problem { color: var(--danger); font-weight: 400; }
+.tb-mini td[data-bad] { background: var(--danger-bg); color: var(--danger); white-space: normal; }
+.tb-fails { padding: 8px 10px; border-radius: 10px; background: var(--danger-bg); color: var(--danger); font-size: 13px; }

@@ -91,9 +91,9 @@ const tableHandlers: Record<string, (a: Any) => unknown> = {
   table_import_csv: ({ bot }) => tnew(bot, "Imported", [col("a", "Title"), col("b", "Owner")], [{ id: "i1", cells: { a: "From a CSV", b: "you" } }]),
   table_export_csv: () => true,
   table_write_preview: () => ({ bot: "Triage bot", table: "People", columns: ["Name", "Company", "Status", "Next step date"], changes: [
-    { action: "add", cells: ["Linus Torvalds", "Kernel", "New", ""], changed: [0, 1, 2], problem: "" },
-    { action: "edit", cells: ["Ada Lovelace", "Analytical", "Customer", "2026-12-09"], changed: [2, 3], problem: "" },
-    { action: "delete", cells: ["Alan Turing", "", "New", ""], changed: [], problem: "" }] }),
+    { action: "add", cells: ["Linus Torvalds", "Kernel", "Lead", ""], changed: [0, 1, 2], problem: "", bad: [[2, "Lead is not a Status choice: New, Talking, Waiting, Customer, Past."]] },
+    { action: "edit", cells: ["Ada Lovelace", "Analytical", "Customer", "2026-12-09"], changed: [2, 3], problem: "", bad: [] },
+    { action: "delete", cells: ["Alan Turing", "", "New", ""], changed: [], problem: "", bad: [] }], fails: "Lead is not a Status choice: New, Talking, Waiting, Customer, Past." }),
 };
 
 export const botHandlers: Record<string, (a: Any) => unknown> = {

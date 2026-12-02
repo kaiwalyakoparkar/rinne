@@ -113,7 +113,7 @@ pub fn check_cell(c: &Column, v: &str) -> Result<String> {
             if !ok { return Err(bad("a date like 2026-12-31")); }
             v.to_owned()
         }
-        "choice" => c.choices.iter().find(|x| x.eq_ignore_ascii_case(v)).cloned().ok_or_else(|| bad(&format!("one of {}", c.choices.join(", "))))?,
+        "choice" => c.choices.iter().find(|x| x.eq_ignore_ascii_case(v)).cloned().ok_or_else(|| anyhow::anyhow!("{v} is not a {} choice: {}.", c.name, c.choices.join(", ")))?,
         "checkbox" => match v.to_lowercase().as_str() {
             "true" | "yes" | "x" | "1" | "✓" => "true".into(),
             "false" | "no" | "0" => String::new(),
@@ -347,6 +347,36 @@ pub struct Change {
     pub changed: Vec<usize>,
     /// Why this part would fail (no such row or column): the card says so instead of hiding it.
     pub problem: String,
+    /// Cells that do not fit their column, by column index, and why ("Lead is not a Status choice: …").
+    pub bad: Vec<(usize, String)>,
+}
+
+/// A table_write input applied to `t`: the one place both the sessions server's write and the Inbox card's dry run go
+/// through. Returns (added, changed, deleted).
+pub fn apply_write(t: &mut Table, a: &serde_json::Value) -> Result<(usize, usize, usize)> {
+    let cells = |v: &serde_json::Value| -> BTreeMap<String, String> { v.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v))).collect() };
+    let mut n = (0, 0, 0);
+    for r in a["add"].as_array().into_iter().flatten() { t.put("", &cells(r))?; n.0 += 1; }
+    for u in a["update"].as_array().into_iter().flatten() {
+        let row = u["row"].as_str().unwrap_or("");
+        if !t.rows.iter().any(|r| r.id == row) { bail!("No row {row:?}: read the table for row ids (_row)."); }
+        t.put(row, &cells(&u["set"]))?;
+        n.1 += 1;
+    }
+    for d in a["delete"].as_array().into_iter().flatten() { t.remove(d.as_str().unwrap_or(""))?; n.2 += 1; }
+    Ok(n)
+}
+
+/// Why this write would fail if approved as it is, from a dry run on a copy (the same steps and checks as the write,
+/// file size included). None = it would go through.
+pub fn dry_run(t: &Table, a: &serde_json::Value) -> Option<String> {
+    let mut c = t.clone();
+    let r = apply_write(&mut c, a).and_then(|_| c.check()).and_then(|_| {
+        let n = serde_json::to_vec_pretty(&c)?.len();
+        if n > MAX_BYTES { bail!("{} would be over {} MB.", c.name, MAX_BYTES / 1024 / 1024) }
+        Ok(())
+    });
+    r.err().map(|e| format!("{e:#}"))
 }
 
 fn text(v: &serde_json::Value) -> String {
@@ -359,15 +389,21 @@ pub fn preview(t: &Table, input: &serde_json::Value) -> Vec<Change> {
     let mut out = vec![];
     let mut fill = |action: &str, base: Option<&Row>, set: Option<&serde_json::Value>, problem: String| {
         let mut cells: Vec<String> = t.columns.iter().map(|c| base.and_then(|r| r.cells.get(&c.id)).cloned().unwrap_or_default()).collect();
-        let (mut changed, mut problem) = (vec![], problem);
+        let (mut changed, mut problem, mut bad) = (vec![], problem, vec![]);
         for (k, v) in set.and_then(|s| s.as_object()).into_iter().flatten() {
             match at(k) {
-                Some(i) => { let v = text(v); if cells[i] != v { changed.push(i); } cells[i] = v; }
+                Some(i) => {
+                    let mut v = text(v);
+                    // The same check the write makes; a value it would tidy ("talking") shows as it would be stored.
+                    match check_cell(&t.columns[i], &v) { Ok(ok) => v = ok, Err(x) => bad.push((i, format!("{x:#}"))) }
+                    if cells[i] != v { changed.push(i); }
+                    cells[i] = v;
+                }
                 None if problem.is_empty() => problem = format!("No column named {k:?}."),
                 None => {}
             }
         }
-        out.push(Change { action: action.into(), cells, changed, problem });
+        out.push(Change { action: action.into(), cells, changed, problem, bad });
     };
     for r in input["add"].as_array().into_iter().flatten() {
         fill("add", None, Some(r), String::new());
@@ -562,6 +598,28 @@ mod tests {
         assert_eq!(p[3].cells[0], "Ada");
         assert!(preview(&t, &serde_json::json!({"add": [{"Nope": "x"}]}))[0].problem.contains("No column"));
         assert!(t.rows.len() == 1, "nothing is written");
+    }
+
+    #[test]
+    fn a_write_that_would_fail_says_so_before_you_approve_it() {
+        let mut t = t();
+        let ok = serde_json::json!({"add": [{"Name": "Ada", "Stage": "won", "Size": "1,200"}]});
+        assert_eq!(dry_run(&t, &ok), None);
+        let p = preview(&t, &ok);
+        assert!(p[0].bad.is_empty());
+        assert_eq!((p[0].cells[3].as_str(), p[0].cells[1].as_str()), ("Won", "1200"), "shown as it would be stored");
+        let lead = serde_json::json!({"add": [{"Name": "Bob", "Stage": "Lead", "Size": "lots"}]});
+        let p = preview(&t, &lead);
+        assert_eq!(p[0].bad.iter().map(|b| b.0).collect::<Vec<_>>(), [1, 3]);
+        assert!(p[0].bad.iter().any(|b| b.1 == "Lead is not a Stage choice: New, Won."), "{:?}", p[0].bad);
+        let why = dry_run(&t, &lead).unwrap();
+        assert!(why.contains("not a number") || why.contains("Stage choice"), "{why}");
+        // The dry run and the real write agree, and the dry run changed nothing.
+        assert_eq!(apply_write(&mut t.clone(), &lead).unwrap_err().to_string(), why);
+        assert!(t.rows.is_empty());
+        assert!(dry_run(&t, &serde_json::json!({"update": [{"row": "nope", "set": {}}]})).unwrap().contains("No row"));
+        assert!(dry_run(&t, &serde_json::json!({"delete": ["nope"]})).is_some());
+        assert_eq!(apply_write(&mut t, &ok).unwrap(), (1, 0, 0));
     }
 
     #[test]

@@ -90,6 +90,8 @@ pub struct WritePreview {
     table: String,
     columns: Vec<String>,
     changes: Vec<tables::Change>,
+    /// Why approving it as it is would fail (same checks as the write); "" = it would go through.
+    fails: String,
 }
 
 /// For an Inbox card: what a waiting table_write would do, in the table's own words. `session` is the gate's
@@ -99,7 +101,7 @@ pub fn table_write_preview(session: String, input: serde_json::Value) -> Result<
     let bot = rinne_core::bots::list(&home()).into_iter().find(|b| crate::bots::bot_terminal(&b.slug).is_ok_and(|t| t == session));
     let slug = bot.as_ref().map(|b| b.slug.clone()).unwrap_or_default();
     let (_, t) = tables::find(&home(), &slug, input["table"].as_str().unwrap_or("")).map_err(e)?;
-    Ok(WritePreview { bot: bot.map(|b| b.name).unwrap_or_default(), table: t.name.clone(), columns: t.columns.iter().map(|c| c.name.clone()).collect(), changes: tables::preview(&t, &input) })
+    Ok(WritePreview { bot: bot.map(|b| b.name).unwrap_or_default(), table: t.name.clone(), columns: t.columns.iter().map(|c| c.name.clone()).collect(), changes: tables::preview(&t, &input), fails: tables::dry_run(&t, &input).unwrap_or_default() })
 }
 
 /// The table's file → Trash.
