@@ -12,7 +12,7 @@ export type Target = { kind: "project"; slug: string; track: string } | { kind: 
 export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run"; keep?: number };
 export type KeptRun = { name: string; terminal: string; why: string };
 export type GhWatch = { repo: string; issues: boolean; prs: boolean; comments: boolean; every: number };
-export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook" | "github"; terminal: string | null; bot: string | null; flow?: string | null };
+export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook" | "github"; terminal: string | null; bot: string | null; flow?: string | null; harness?: string | null; answer?: string | null };
 export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null; kept?: KeptRun[]; github?: GhWatch | null };
 type Cal = { runs: ScheduleRun[]; coming: [string, number][] };
 
@@ -43,7 +43,7 @@ export function whenWords(w: When): string {
 
 const RESULT = { started: [t("Started"), "chip--ok"], skipped: [t("Skipped"), "chip--neutral"], failed: [t("Failed"), "chip--danger"] } as const;
 const TRIGGER = { timer: t("On time"), late: t("Late: Rinne was closed or the Mac was asleep"), manual: t("Run by you"), webhook: t("Webhook"), github: t("New on GitHub") };
-const runRoute = (r: ScheduleRun): Route | null => (r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
+const runRoute = (r: ScheduleRun): Route | null => (r.harness ? { page: "workflow", name: r.harness } : r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
 /** The name a target is filed under: a Harness job by its name, the others by their slug. */
 const key = (t: Target) => (t.kind === "harness" ? t.name : t.slug);
 const sameTarget = (a: Target, b: Target) => a.kind === b.kind && key(a) === key(b);
@@ -210,8 +210,8 @@ function History({ id }: { id: string }) {
       <thead><tr><th>{t("Time")}</th><th>{t("Result")}</th><th>{t("Why")}</th><th /></tr></thead>
       <tbody>{runs.map((r, i) => {
         const to = runRoute(r);
-        return <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{stamp(r.at_ms)}</td><td><span className={`chip ${RESULT[r.result][1]}`}>{RESULT[r.result][0]}</span></td><td className="small">{r.reason || TRIGGER[r.trigger]}</td>
-          <td>{to && <button className="btn btn--ghost btn--sm" onClick={() => go(to)}>{r.flow ? t("Open flow") : r.bot ? t("Open bot") : t("Open session")}</button>}</td></tr>;
+        return <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{stamp(r.at_ms)}</td><td><span className={`chip ${RESULT[r.result][1]}`}>{RESULT[r.result][0]}</span></td><td className="small">{r.reason || TRIGGER[r.trigger]}{r.answer && <div className="sc-answer">{t("Its answer: {x}", { x: r.answer })}</div>}</td>
+          <td>{to && <button className="btn btn--ghost btn--sm" onClick={() => go(to)}>{r.harness ? t("Open the job") : r.flow ? t("Open flow") : r.bot ? t("Open bot") : t("Open session")}</button>}</td></tr>;
       })}</tbody>
     </table></div>
   );
@@ -221,9 +221,9 @@ type Kind = "every15" | "every30" | "hourly" | "daily" | "weekdays" | "weekly" |
 const KINDS: [Kind, string][] = [["every15", t("Every 15 minutes")], ["every30", t("Every 30 minutes")], ["hourly", t("Every hour")], ["daily", t("Every day")], ["weekdays", t("Weekdays")], ["weekly", t("Chosen days of the week")], ["manual", t("Only by hand or webhook")]];
 
 /** New or edit. `target` fixes where it runs (else it is asked for); `at` prefills the day and time. */
-export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError }: { schedule?: ScheduleInfo; target?: Target; at?: Date; onClose: () => void; onSaved: (id: string) => void; onError: (m: string) => void }) {
+export function ScheduleDialog({ schedule, target, at, name: name0, onClose, onSaved, onError }: { schedule?: ScheduleInfo; target?: Target; at?: Date; name?: string; onClose: () => void; onSaved: (id: string) => void; onError: (m: string) => void }) {
   const w0 = schedule?.when;
-  const [name, setName] = useState(schedule?.name ?? "");
+  const [name, setName] = useState(schedule?.name ?? name0 ?? "");
   const [prompt, setPrompt] = useState(schedule?.prompt ?? "");
   const [to, setTo] = useState<Target | null>(schedule?.target ?? target ?? null);
   const [kind, setKind] = useState<Kind>(w0 ? (w0.kind === "every" ? (w0.minutes === 30 ? "every30" : "every15") : w0.kind) : at ? "weekly" : "weekdays");
@@ -269,7 +269,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
       <div ref={box} className="card card--pad sc-dialog">
         <div className="row"><h2 id="sc-h">{schedule ? t("Edit schedule") : t("New schedule")}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label={t("Close")}>✕</button></div>
         <label className="field">{t("Name")}<input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Morning issue check")} /></label>
-        <label className="field">{to?.kind === "flow" ? t("Input for the flow (optional)") : to?.kind === "harness" ? t("What the job runs on each time") : t("What should it do?")}<textarea className="textarea" rows={to?.kind === "flow" ? 2 : 4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={to?.kind === "flow" ? t("Goes where a step says {{input}}") : t("Read issues opened since yesterday and suggest labels.")} /></label>
+        <label className="field">{to?.kind === "flow" ? t("Input for the flow (optional)") : to?.kind === "harness" ? t("What the job runs on each time") : t("What should it do?")}<textarea className="textarea" rows={to?.kind === "flow" ? 2 : 4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={to?.kind === "flow" ? t("Goes where a step says {{input}}") : to?.kind === "harness" ? t("Paste the text it should work on each time.") : t("Read issues opened since yesterday and suggest labels.")} /></label>
         {!target && <label className="field">{t("Run in")}<select className="input" value={to ? `${to.kind} ${to.slug}` : ""} onChange={(e) => pickTarget(e.target.value)}>
           {to && !(to.kind === "flow" ? flows.some((f) => f.id === to.slug) : to.kind === "bot" ? bots.some((b) => b.slug === to.slug) : wss.some((x) => x.slug === to.slug)) && <option value={`${to.kind} ${to.slug}`}>{to.slug}</option>}
           {wss.length > 0 && <optgroup label={t("A new session in a project")}>{wss.map((x) => <option key={x.slug} value={`project ${x.slug}`}>{x.slug}</option>)}</optgroup>}

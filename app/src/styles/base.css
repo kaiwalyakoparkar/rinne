@@ -639,6 +639,7 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .hx-undo { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--surface-3); font-size: 13px; }
 .hx-undo > .btn { margin-left: auto; }
 .hx-tr[data-aside] > span:first-child { color: var(--ink-3); }
+.sc-history .sc-answer { margin-top: 2px; color: var(--ink-2); white-space: pre-wrap; }
 .hx-table { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 560px; }
 .hx-tr { display: grid; grid-template-columns: 32px minmax(0, 1.3fr) minmax(0, 1fr) 72px 44px; gap: 12px; align-items: start; padding: 10px 12px; border-top: 1px solid var(--line); }
 .hx-table--ro .hx-tr { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 72px 128px; align-items: center; }

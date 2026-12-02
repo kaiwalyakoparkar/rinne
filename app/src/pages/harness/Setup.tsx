@@ -37,7 +37,7 @@ export function NewJob({ draft: draftName, template, step: at, onError }: { draf
   useEffect(() => {
     hx.templates().then((ts) => {
       setTemplates(ts);
-      if (draftName) hx.draftGet(draftName).then((x) => { if (x) setD(x); loaded.current = true; }).catch((e) => { onError(failed(t("open the draft"), e)); loaded.current = true; });
+      if (draftName) hx.draftGet(draftName).then((x) => { if (x) { setD(x); if (x.step != null && at == null) { setStep(x.step); setSeen(x.step); } } loaded.current = true; }).catch((e) => { onError(failed(t("open the draft"), e)); loaded.current = true; });
       else { const tp = ts.find((x) => x.id === template); if (tp) setD(apply(empty(), tp)); loaded.current = true; }
     }).catch((e) => onError(failed(t("load the starting points"), e)));
   }, []);
@@ -45,9 +45,9 @@ export function NewJob({ draft: draftName, template, step: at, onError }: { draf
   useEffect(() => {
     if (!loaded.current || !d.name.trim()) return;
     setSaved("saving");
-    const h = setTimeout(() => hx.draftSave(d).then(() => { setSaved("saved"); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }), 600);
+    const h = setTimeout(() => hx.draftSave({ ...d, step }).then(() => { setSaved("saved"); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }), 600);
     return () => clearTimeout(h);
-  }, [d]);
+  }, [d, step]);
   useEffect(() => { h1.current?.focus(); }, [step]);
 
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));

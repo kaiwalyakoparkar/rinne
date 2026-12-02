@@ -9,7 +9,7 @@ export type CheckKind = "exact" | "labels" | "contains" | "number" | "fields" | 
 export type Check = { kind: CheckKind; ignore_case?: boolean; allowed?: string[]; words?: string[]; must_not?: string[]; tolerance?: number; fields?: string[]; rubric?: string; code?: string };
 export type Preset = "quick" | "normal" | "thorough";
 export type Practice = { preset: Preset; ask_each: boolean; model?: string; coach_model?: string };
-export type Draft = { name: string; job: string; template: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; examples: Example[]; check: Check; practice: Practice; from_session?: { slug: string; name: string } };
+export type Draft = { name: string; job: string; template: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; examples: Example[]; check: Check; practice: Practice; from_session?: { slug: string; name: string }; step?: number };
 export type Template = { id: string; title: string; blurb: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; check: Check; sample?: Example[] };
 /** pct is 0–100. */
 export type Tally = { right: number; of: number; pct: number };

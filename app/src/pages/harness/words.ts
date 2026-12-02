@@ -77,6 +77,7 @@ const STORY: Record<string, string> = {
   final_skipped: t("No set-aside examples to check at the end."),
   undo: t("You undid the change from practice {round}. Checking again…"),
   stopped: t("Stopped. The instructions stay as the last kept change left them."),
+  check_changed: t("You changed how answers are judged: {check}."),
   error: t("Something went wrong: {error}"),
 };
 const STORY_PCT: Record<string, string> = {
@@ -93,6 +94,7 @@ export function storyText(key: string, vars: Record<string, string | number>, bi
   if (k === "blocked" && STORY[`blocked.${vars.why_key}`]) k = `blocked.${vars.why_key}`; // which safety rule, by why_key
   const text = (k === "idea" && !String(vars.predicted ?? "").trim()) ? IDEA_SHORT : (!binary && STORY_PCT[k]) || STORY[k];
   if (!text) return key;
+  if (k === "check_changed") vars = { ...vars, check: CHECK_WORDS[vars.check_kind as CheckKind]?.title ?? String(vars.check_kind ?? "") };
   return text.replace(/\{(\w+)\}/g, (_, n) => { const v = vars[n]; return v == null ? "" : /pct$/.test(n) ? String(Math.round(Number(v))) : String(v); });
 }
 export const STORY_TONE: Record<StoryKind, "ok" | "warn" | "bad" | "plain"> = {

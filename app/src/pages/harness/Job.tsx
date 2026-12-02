@@ -228,6 +228,7 @@ function Examples({ name, o, onChanged, onError }: { name: string; o: Overview; 
           </div>
         ))}
       </div>
+      <p className="small">{t("Set aside only examples it has not practised on yet: once it has seen an answer, checking it again at the end would not be a fair test.")}</p>
       {practised.length > 8 && <button type="button" className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? t("Show fewer") : t("Show all {n}", { n: practised.length })}</button>}
     </>
   );
@@ -316,7 +317,7 @@ function UseIt({ name, o, onError }: { name: string; o: Overview; onError: (m: s
         <div><b>{t("In sessions and bots")}</b><span className="small">{t("Sessions and bots that start from now on are told about it and may run it when a task matches.")}</span>
           {agents && <Switch on={agents.includes(name)} label={t("Sessions and bots may run {name}", { name })} onChange={toggle} />}</div>
       </div>
-      {sched === "open" && <ScheduleDialog target={{ kind: "harness", name }} onClose={() => setSched("")} onSaved={() => setSched("saved")} onError={onError} />}
+      {sched === "open" && <ScheduleDialog target={{ kind: "harness", name }} name={name} onClose={() => setSched("")} onSaved={() => setSched("saved")} onError={onError} />}
     </>
   );
 }
