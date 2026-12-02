@@ -9,6 +9,7 @@ import { Settings } from "./bots/Settings";
 import { TablePage } from "./bots/Tables";
 import { TableRef } from "./bots/table";
 import { BotInfo, botStatus, Channel, listBots } from "./bots/types";
+import { t } from "../i18n";
 
 export { NewBot } from "./bots/Form";
 export { Avatar } from "./bots/face";
@@ -38,9 +39,9 @@ export function Bots({ bot, channel: opened, onError, onChanged }: { bot?: strin
   if (bots && !bots.length) {
     return (
       <div className="main--centered" style={{ flex: 1 }}><div><section className="card empty" style={{ padding: 64 }}>
-        <h1 style={{ color: "var(--ink)" }}>No bots yet</h1>
-        <p>A bot does one repeat job in its own copy of your repo, and asks before anything leaves it. Press Create your first bot to set one up.</p>
-        <button className="btn btn--primary" onClick={() => go({ page: "newbot" })}>Create your first bot</button>
+        <h1 style={{ color: "var(--ink)" }}>{t("No bots yet")}</h1>
+        <p>{t("A bot does one repeat job in its own copy of your repo, and asks before anything leaves it. Press Create your first bot to set one up.")}</p>
+        <button className="btn btn--primary" onClick={() => go({ page: "newbot" })}>{t("Create your first bot")}</button>
       </section></div></div>
     );
   }
@@ -49,7 +50,7 @@ export function Bots({ bot, channel: opened, onError, onChanged }: { bot?: strin
   return (
     <div className="bt">
       <Roster bots={bots} folders={data?.folders ?? []} channels={data?.channels ?? []} sel={sel?.slug} channel={channel} waitingFor={waitingFor} onChannel={(c) => { setTable(null); setChannel(c); }} onTable={(t) => { setChannel(null); setTable(t); }} onRefresh={changed} onDeleted={(s) => { changed(); if (s === sel?.slug) go({ page: "bots" }); }} onError={onError} />
-      {!bots && <div className="main" style={{ flex: 1 }}><p className="sub">Loading bots…</p></div>}
+      {!bots && <div className="main" style={{ flex: 1 }}><p className="sub">{t("Loading bots…")}</p></div>}
       {bots && channel === "" && <ChannelForm bots={bots} onCancel={() => setChannel(null)} onDone={(s) => { changed(); setChannel(s); }} onError={onError} />}
       {bots && channel && <ChannelPage key={channel} slug={channel} bots={bots} onChanged={changed} onGone={() => { setChannel(null); changed(); }} onError={onError} />}
       {bots && table && <TablePage key={table.bot + table.id} at={table} bots={bots} onClose={() => setTable(null)} onError={onError} />}

@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 // Tables (H1): types and the rules for showing rows. Self-check: node app/src/pages/bots/table.check.ts
 export type Column = { id: string; name: string; kind: string; choices: string[] };
 export type Row = { id: string; cells: Record<string, string> };
@@ -7,7 +8,7 @@ export type TableSummary = { id: string; name: string; rows: number; columns: nu
 /** Where a table lives: a bot's slug, or "" for shared. */
 export type TableRef = { bot: string; id: string };
 
-export const KINDS: [string, string][] = [["text", "Text"], ["number", "Number"], ["date", "Date"], ["choice", "Choice"], ["checkbox", "Checkbox"], ["link", "Link"]];
+export const KINDS: [string, string][] = [["text", t("Text")], ["number", t("Number")], ["date", t("Date")], ["choice", t("Choice")], ["checkbox", t("Checkbox")], ["link", t("Link")]];
 export const EMPTY_VIEW: View = { name: "", layout: "grid", sort: "", desc: false, filter: "", group: "", hidden: [] };
 
 /** Rows that contain the filter words (any cell), sorted by the view's column: numbers as numbers, empty cells last. */

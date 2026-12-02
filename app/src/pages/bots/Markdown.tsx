@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Block, blocks, Inline } from "./md";
+import { t } from "../../i18n";
 
 const In = ({ c }: { c: Inline[] }): React.ReactNode => c.map((x, i) => {
   if (typeof x === "string") return x;
@@ -17,7 +18,7 @@ function Code({ lang, text }: { lang: string; text: string }) {
   const [done, setDone] = useState(false);
   return (
     <div className="bt-code">
-      <div className="bt-codehead"><span>{lang || "text"}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }).catch(() => {})}>{done ? "Copied" : "Copy"}</button></div>
+      <div className="bt-codehead"><span>{lang || "text"}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }).catch(() => {})}>{done ? t("Copied") : t("Copy")}</button></div>
       <pre tabIndex={0}>{text}</pre>
     </div>
   );

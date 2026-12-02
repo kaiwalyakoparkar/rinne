@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { agentStatus, Status } from "../../status";
 import { Item } from "./rows";
+import { t } from "../../i18n";
 
 export type Bot = {
   slug: string; name: string; role: string; colour: string; repo: string; model: string; tools: string[]; job: string; effort: string; pinned: boolean;
@@ -34,7 +35,7 @@ export const dayOf = (at: string | number) => {
   const d = new Date(at);
   if (isNaN(+d)) return "";
   const today = new Date(), y = new Date(); y.setDate(y.getDate() - 1);
-  return d.toDateString() === today.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  return d.toDateString() === today.toDateString() ? t("Today") : d.toDateString() === y.toDateString() ? t("Yesterday") : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 };
 export const timeOf = (at: string | number) => { const d = new Date(at); return isNaN(+d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { failed } from "../../api";
+import { t } from "../../i18n";
 
 /** While `on`, files dropped on the window go to this bot's attachments. Returns whether files are over the window. */
 export function useDrop(slug: string, on: boolean, add: (paths: string[]) => void, onError: (m: string) => void) {
@@ -17,7 +18,7 @@ export function useDrop(slug: string, on: boolean, add: (paths: string[]) => voi
       else if (e.payload.type === "leave") setOver(false);
       else if (e.payload.type === "drop") {
         setOver(false);
-        if (c.on) invoke<string[]>("bot_attach_dropped", { slug: c.slug }).then((l) => l.length && c.add(l), (x) => c.onError(failed("attach the dropped files", x)));
+        if (c.on) invoke<string[]>("bot_attach_dropped", { slug: c.slug }).then((l) => l.length && c.add(l), (x) => c.onError(failed(t("attach the dropped files"), x)));
       }
     });
     return () => { un.then((f) => f()); };
@@ -33,10 +34,10 @@ export async function pasteFiles(slug: string, e: React.ClipboardEvent, add: (pa
   if (!files.length) return;
   e.preventDefault();
   for (const f of files.slice(0, 10)) {
-    if (f.size > 20 * 1024 * 1024) { onError(`${f.name || "The pasted file"} is over 20 MB.`); continue; }
+    if (f.size > 20 * 1024 * 1024) { onError(t("{x} is over 20 MB.", { x: f.name || t("The pasted file") })); continue; }
     const ext = f.type.split("/")[1]?.replace("jpeg", "jpg") ?? "bin";
     const name = f.name && f.name !== "image.png" ? f.name : `Pasted ${new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".")}.${ext}`;
-    try { add([await invoke<string>("bot_attach_bytes", { slug, name, b64: await b64(f) })]); } catch (x) { onError(failed("attach the pasted file", x)); }
+    try { add([await invoke<string>("bot_attach_bytes", { slug, name, b64: await b64(f) })]); } catch (x) { onError(failed(t("attach the pasted file"), x)); }
   }
 }
 
@@ -51,7 +52,7 @@ export function AttachChip({ slug, path, onRemove }: { slug: string; path: strin
     <span className="chip chip--neutral bt-att" title={path}>
       {src ? <img src={src} alt="" className="bt-thumb" /> : null}
       <span className="sx-trunc" style={{ maxWidth: 180 }}>{name}</span>
-      <button type="button" className="bt-x" aria-label={`Do not send ${name}`} onClick={onRemove}>✕</button>
+      <button type="button" className="bt-x" aria-label={t("Do not send {name}", { name: name })} onClick={onRemove}>✕</button>
     </span>
   );
 }

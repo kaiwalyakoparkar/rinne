@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { count } from "../../api";
+import { t } from "../../i18n";
 
 export const TABLE_WRITE = "mcp__sessions__table_write";
 type Change = { action: "add" | "edit" | "delete"; cells: string[]; changed: number[]; problem: string };
@@ -13,23 +14,23 @@ export function tableWriteSummary(input: Record<string, unknown>): string {
   const i = input as Input;
   const n = (l?: unknown[]) => (Array.isArray(l) ? l.length : 0);
   const parts = ([["add", n(i.add)], ["edit", n(i.update)], ["delete", n(i.delete)]] as [string, number][]).filter(([, k]) => k > 0).map(([w, k]) => `${w} ${count(k, "row")}`);
-  return parts.join(", ") || "no rows";
+  return parts.join(", ") || t("no rows");
 }
 
-const VERB = { add: "Add", edit: "Edit", delete: "Delete" };
+const VERB = { add: t("Add"), edit: t("Edit"), delete: t("Delete") };
 
 export function TableWrite({ session, input, max }: { session: string; input: Record<string, unknown>; max?: number }) {
   const [p, setP] = useState<Preview | null>(null);
   const [why, setWhy] = useState("");
   useEffect(() => { invoke<Preview>("table_write_preview", { session, input }).then(setP, (e) => setWhy(String(e))); }, [session, JSON.stringify(input)]);
-  if (why) return <div className="stack" style={{ gap: 6 }}><span className="small" role="alert">Rinne could not read this change against the table: {why}</span><div className="trace" style={{ maxHeight: 160 }}>{JSON.stringify(input, null, 2)}</div></div>;
-  if (!p) return <span className="small">Reading the table…</span>;
+  if (why) return <div className="stack" style={{ gap: 6 }}><span className="small" role="alert">{t("Rinne could not read this change against the table: {why}", { why: why })}</span><div className="trace" style={{ maxHeight: 160 }}>{JSON.stringify(input, null, 2)}</div></div>;
+  if (!p) return <span className="small">{t("Reading the table…")}</span>;
   const shown = p.changes.slice(0, max ?? 50);
   return (
     <div className="stack" style={{ gap: 6 }}>
-      <span><b>{p.bot || "A session"}</b> wants to change table <b>{p.table}</b>: {tableWriteSummary(input)}.</span>
-      <div className="tb-mini" tabIndex={0} role="group" aria-label={`Changes to ${p.table}`}>
-        <table><thead><tr><th scope="col">Change</th>{p.columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+      <span><b>{p.bot || t("A session")}</b> {" "}{t("wants to change table")}{" "}<b>{p.table}</b>: {tableWriteSummary(input)}.</span>
+      <div className="tb-mini" tabIndex={0} role="group" aria-label={t("Changes to {table}", { table: p.table })}>
+        <table><thead><tr><th scope="col">{t("Change")}</th>{p.columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
           <tbody>{shown.map((c, i) => (
             <tr key={i} data-action={c.action}>
               <th scope="row">{VERB[c.action]}{c.problem && <span className="tb-problem"> · {c.problem}</span>}</th>

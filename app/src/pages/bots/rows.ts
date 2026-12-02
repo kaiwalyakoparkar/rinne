@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 export type Step = { tool: string; input: string; output: string; ms: number | null; failed: boolean };
 export type Item = { id: string; kind: "user" | "bot" | "step"; text: string; at: string; step: Step | null };
 
@@ -19,7 +20,7 @@ export function rowsOf(items: Item[]): Item[][] {
 
 export function duration(ms: number): string {
   const s = Math.floor(ms / 1000);
-  if (s < 1) return "<1 s";
+  if (s < 1) return t("<1 s");
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m} min${s % 60 ? ` ${s % 60} s` : ""}`;
