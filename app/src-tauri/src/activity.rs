@@ -89,11 +89,17 @@ pub fn bot_deleted(name: &str) {
     add(&ev);
 }
 
-/// `main@{1764612345}<tab>merge rinne/upload-bug: Fast-forward` -> (time, session).
+/// `main@{1764612345}<tab>merge fix/upload: Fast-forward` -> (time, branch).
 fn merge_line(l: &str) -> Option<(i64, &str)> {
     let (at, what) = l.split_once('\t')?;
     let secs = at.rsplit_once("@{")?.1.strip_suffix('}')?.split(' ').next()?.parse().ok()?;
-    Some((secs, what.strip_prefix("merge rinne/")?.split(':').next()?))
+    Some((secs, what.strip_prefix("merge ")?.split(':').next()?))
+}
+
+/// The session a merged branch belongs to: its own branch (chosen, or rinne/<name>); an older session no longer in the
+/// registry still counts by rinne/<name>. Other branches are not sessions'.
+fn merged_session<'a>(branch: &'a str, sessions: &'a [rinne_core::workspace::SessionRec]) -> Option<&'a str> {
+    sessions.iter().find(|s| s.branch() == branch).map(|s| s.name.as_str()).or_else(|| branch.strip_prefix("rinne/"))
 }
 
 /// Newest first, at most 1000.
@@ -123,6 +129,7 @@ pub fn activity_list() -> Vec<Event> {
     }
     for ws in Workspace::list(&home()) {
         let term = |n: &str| Some(crate::sessions::terminal_name(&ws.slug, n));
+        let sessions = ws.registry().map(|r| r.sessions).unwrap_or_default();
         if let Ok(reg) = ws.registry() {
             for s in reg.sessions {
                 let mut ev = Event::new(s.created_ms as i64, "session", "Rinne", format!("Session {} in {}", s.name, ws.slug), "started");
@@ -131,7 +138,7 @@ pub fn activity_list() -> Vec<Event> {
             }
         }
         let log = rinne_core::workflow::git(&ws.repo, &["reflog", "show", "-n", "300", "--date=raw", "--format=%gd%x09%gs", &format!("refs/heads/{}", ws.base), "--"]).unwrap_or_default();
-        for (secs, name) in log.lines().filter_map(merge_line) {
+        for (secs, name) in log.lines().filter_map(merge_line).filter_map(|(t, b)| Some((t, merged_session(b, &sessions)?))) {
             let mut ev = Event::new(secs * 1000, "merge", "You", format!("Merged {name} into {} of {}", ws.base, ws.slug), "merged");
             ev.terminal = term(name);
             out.push(ev);
@@ -160,7 +167,12 @@ mod tests {
         let log = git(&["reflog", "show", "-n", "300", "--date=raw", "--format=%gd%x09%gs", "refs/heads/main", "--"]);
         let m: Vec<(i64, &str)> = log.lines().filter_map(merge_line).collect();
         assert_eq!(m.len(), 1, "{log}");
-        assert!(m[0].1 == "upload-bug" && (now() - m[0].0).abs() < 60, "{log}");
+        assert!(m[0].1 == "rinne/upload-bug" && (now() - m[0].0).abs() < 60, "{log}");
+        assert_eq!(merged_session(m[0].1, &[]), Some("upload-bug"));
+        let rec: rinne_core::workspace::SessionRec = serde_json::from_value(serde_json::json!({"name": "fix", "task": "", "created_ms": 0, "status": "merged", "branch": "kai/fix-upload"})).unwrap();
+        assert_eq!(merged_session("kai/fix-upload", std::slice::from_ref(&rec)), Some("fix"));
+        assert_eq!(merged_session("feature/other", &[rec]), None, "not a session's branch");
+        assert_eq!(merge_line("main@{1764612345 +0530}\tmerge kai/fix-upload: Fast-forward"), Some((1764612345, "kai/fix-upload")));
     }
 
     #[test]
