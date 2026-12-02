@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { failed } from "../../api";
 import { useFileDrop } from "../../drop";
 import { t } from "../../i18n";
+import { IMG } from "./send";
 
 /** While `on`, files dropped anywhere on the window go to this bot's attachments (drop.ts). Returns whether files are
  * over the window. */
@@ -31,10 +32,8 @@ export async function pasteFiles(slug: string, e: React.ClipboardEvent, add: (pa
   }
 }
 
-const IMG = /\.(png|jpe?g|gif|webp)$/i;
-
-/** One file about to be sent: its picture when it is an image, its name, and a way to take it out. */
-export function AttachChip({ slug, path, onRemove }: { slug: string; path: string; onRemove: () => void }) {
+/** One file about to be sent (with a way to take it out) or sent: its picture when it is an image, and its name. */
+export function AttachChip({ slug, path, onRemove }: { slug: string; path: string; onRemove?: () => void }) {
   const [src, setSrc] = useState<string | null>(null);
   const name = path.split("/").pop() ?? path;
   useEffect(() => { if (IMG.test(path)) invoke<string | null>("bot_attachment_thumb", { slug, path }).then(setSrc).catch(() => {}); }, [path]);
@@ -42,7 +41,18 @@ export function AttachChip({ slug, path, onRemove }: { slug: string; path: strin
     <span className="chip chip--neutral bt-att" title={path}>
       {src ? <img src={src} alt="" className="bt-thumb" /> : null}
       <span className="sx-trunc" style={{ maxWidth: 180 }}>{name}</span>
-      <button type="button" className="bt-x" aria-label={t("Do not send {name}", { name: name })} onClick={onRemove}>✕</button>
+      {onRemove && <button type="button" className="bt-x" aria-label={t("Do not send {name}", { name: name })} onClick={onRemove}>✕</button>}
+    </span>
+  );
+}
+
+/** The files sent with a message, under its words. `pictures`: pictures Claude Code took in without naming the file. */
+export function SentFiles({ slug, files, pictures }: { slug: string; files: string[]; pictures: number }) {
+  if (!files.length && !pictures) return null;
+  return (
+    <span className="row bt-sent">
+      {files.map((f) => <AttachChip key={f} slug={slug} path={f} />)}
+      {Array.from({ length: pictures }, (_, i) => <span key={i} className="chip chip--neutral bt-att">{t("Picture")}</span>)}
     </span>
   );
 }

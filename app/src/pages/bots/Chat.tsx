@@ -14,7 +14,8 @@ import { Confirm, Menu } from "./Roster";
 import { duration, Item, rowsOf } from "./rows";
 import { BotInfo, ChatRow, ChatView, dayOf, pref, timeOf } from "./types";
 import { hush, speak, useSpeaking, voicePref } from "./voice";
-import { AttachChip, pasteFiles, useDrop } from "./attach";
+import { AttachChip, pasteFiles, SentFiles, useDrop } from "./attach";
+import { bubble, oneAtATime, outgoing } from "./send";
 import { Teach } from "./Teach";
 import { t } from "../../i18n";
 
@@ -69,9 +70,10 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
   );
   const foot = reactions.length > 0 && <div className="row" style={{ gap: 4, marginTop: 4 }}>{reactions.map((m) => <button key={m} className="bt-react" aria-label={t("Remove {m}", { m: m })} title={t("Only you see reactions")} onClick={() => mark("react", it.id, m)}>{m}</button>)}</div>;
   if (it.kind === "user") {
+    const m = bubble(it.text, it.files);
     return (
       <div className="bt-msg bt-msg--you" id={`m-${it.id}`} data-hit={hit || undefined}>
-        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{it.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">{t("From a schedule")}</span>{it.text.replace(SCHED, "")}</> : it.text}<span className="bt-time">{timeOf(it.at)}</span></div>
+        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{m.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">{t("From a schedule")}</span>{m.text.replace(SCHED, "")}</> : m.text}<SentFiles slug={b.slug} files={m.files} pictures={m.pictures} /><span className="bt-time">{timeOf(it.at)}</span></div>
         {foot}{tools}
       </div>
     );
@@ -155,21 +157,21 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const working = live && b.activity === "working";
   const current = v?.current ?? true;
   const addFiles = (l: string[]) => setFiles((f) => [...f, ...l.filter((x) => !f.includes(x))]);
+  const postOnce = useRef(oneAtATime()).current;
+  const askOnce = useRef(oneAtATime()).current;
 
-  const load = useRef(() => {});
+  const load = useRef<() => Promise<unknown>>(async () => {});
   useEffect(() => {
     let on = true;
     stamp.current = null;
     bottom.current = true;
     seenCount.current = 0;
     setFresh(0);
-    load.current = () => {
-      invoke<ChatView | null>("bot_chat", { slug: b.slug, chat, stamp: stamp.current }).then((c) => {
-        if (!on) return;
-        setLoadErr("");
-        if (c) { stamp.current = c.stamp; setV(c); }
-      }).catch((e) => on && setLoadErr(String(e)));
-    };
+    load.current = () => invoke<ChatView | null>("bot_chat", { slug: b.slug, chat, stamp: stamp.current }).then((c) => {
+      if (!on) return;
+      setLoadErr("");
+      if (c) { stamp.current = c.stamp; setV(c); }
+    }).catch((e) => on && setLoadErr(String(e)));
     load.current();
     const t = setInterval(() => load.current(), 2000);
     return () => { on = false; clearInterval(t); };
@@ -180,7 +182,8 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
     if (b.last_at && chat == null && document.visibilityState === "visible") invoke("bot_roster_set", { slug: b.slug, patch: { seen: b.last_at, unread: false } }).then(onRefresh).catch(() => {});
   }, [b.slug, b.last_at]);
   // A message shows at once, until the transcript has it.
-  useEffect(() => { setLocal((l) => l.filter((m) => Date.now() - m.at < 30000 && !v?.items.some((i) => i.kind === "user" && i.text.trim() === m.text && +new Date(i.at) > m.at - 5000))); }, [v?.items.length]);
+  // Compared as shown: Claude Code may have turned an attached picture's path into "[Image #n]".
+  useEffect(() => { setLocal((l) => l.filter((m) => Date.now() - m.at < 30000 && !v?.items.some((i) => i.kind === "user" && bubble(i.text).text === bubble(m.text).text && +new Date(i.at) > m.at - 5000))); }, [v?.items.length]);
 
   const items = useMemo(() => (v?.items ?? []).filter((i) => !v?.hidden.includes(i.id)), [v]);
   const rows = useMemo(() => rowsOf(items), [items]);
@@ -207,21 +210,30 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   }
   const mark = (kind: string, id: string, value?: string) => { run("bot_mark", { kind, id, value }, t("change the message")); };
   const quote = (t: string) => { setText((x) => `${t.trim().split("\n").slice(0, 12).map((l) => `> ${l}`).join("\n")}\n\n${x}`); area.current?.focus(); };
-  async function send() {
-    const body = [text.trim(), ...(files.length ? [`Attached files:\n${files.join("\n")}`] : [])].filter(Boolean).join("\n\n"); // i18n: English (sent to the bot)
+  // One send at a time. The box empties and the message shows as sending at once; if it fails, both come back.
+  const send = () => postOnce(async () => {
+    const body = outgoing(text, files);
     if (!body) return;
+    const was = { text, files }, at = Date.now();
+    setText(""); setFiles([]); bottom.current = true;
+    setLocal((l) => [...l, { text: body, at }]);
+    const drop = () => setLocal((l) => l.filter((m) => m.at !== at));
     try {
       const r = await invoke<string>("bot_post", { slug: b.slug, text: body });
-      setText(""); setFiles([]); bottom.current = true;
-      if (r === "sent") setLocal((l) => [...l, { text: body, at: Date.now() }]);
-      load.current();
+      await load.current();
+      if (r !== "sent") drop(); // it waits: shown among the waiting messages
       setTimeout(onRefresh, 800); // show that it works now, before the 4 s poll
-    } catch (e) { onError(failed(t("send to {name}", { name: b.name }), e)); }
-  }
-  async function ask() {
+    } catch (e) {
+      drop();
+      setText((x) => (x.trim() ? `${was.text}\n${x}` : was.text));
+      setFiles((f) => [...was.files, ...f.filter((x) => !was.files.includes(x))]);
+      onError(failed(t("send to {name}", { name: b.name }), e));
+    }
+  });
+  const ask = () => askOnce(async () => {
     setSide({ ...side, a: "", busy: true });
     try { const a = await invoke<string>("bot_side_question", { slug: b.slug, question: side.q }); setSide((s) => ({ ...s, a, busy: false })); } catch (e) { setSide((s) => ({ ...s, busy: false })); onError(failed(t("answer the side question"), e)); }
-  }
+  });
   const newChat = () => { setPop(null); if (live && (v?.items.length || working)) setSure("new"); else run("bot_new_chat", {}, t("start a new chat")).then(() => setChat(null)); };
   const start = () => run("bot_start", {}, t("start the bot"));
   const pct = v && v.window ? Math.min(100, Math.round((v.used / v.window) * 100)) : 0;
@@ -287,7 +299,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
                 </Fragment>
               );
             })}
-            {current && local.map((m) => <div key={m.at} className="bt-msg bt-msg--you"><div className="bt-you" style={{ opacity: 0.7 }}>{m.text}<span className="bt-time">{t("sending")}</span></div></div>)}
+            {current && local.map((m) => { const s = bubble(m.text); return <div key={m.at} className="bt-msg bt-msg--you"><div className="bt-you" style={{ opacity: 0.7 }}>{s.text}<SentFiles slug={b.slug} files={s.files} pictures={0} /><span className="bt-time">{t("sending")}</span></div></div>; })}
             {trust && b.terminal && <TrustCard id={b.terminal} copy={b.copy ?? ""} onError={onError} />}
             {folder && <FolderCard slug={b.slug} folder={folder} onDone={onRefresh} onError={onError} />}
             {working && current && items.length > 0 && !asking && <div className="small row" style={{ gap: 8 }}><span className="dot live-dot" style={{ background: "var(--accent)" }} />{t("Working…")}</div>}

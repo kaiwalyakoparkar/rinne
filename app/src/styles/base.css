@@ -714,3 +714,7 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
   .hx-hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "titles" "result" "actions"; }
   .hx-result { align-items: flex-start; }
 }
+
+/* Files sent with a bot chat message, under its words. */
+.bt-sent { gap: 4px; flex-wrap: wrap; margin-top: 6px; white-space: normal; }
+.bt-sent .bt-thumb { width: 48px; height: 48px; }

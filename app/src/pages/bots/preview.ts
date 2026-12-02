@@ -24,7 +24,7 @@ const chats: Record<string, Any> = {
     id: "11111111-2222-4333-8444-555555555555",
     items: [
       item("y1", "user", "Good morning. Anything left from yesterday?", 60 * 24 + 20), item("y2", "bot", "Nothing open. Yesterday I labelled four issues.", 60 * 24 + 19),
-      item("u1", "user", "Any new issues today?", 9), item("b0", "bot", "Let me look.", 9),
+      { ...item("u1", "user", "[Image #1]Any new issues today?\n\nAttached files:\n/Users/you/Rinne/bots/triage-bot/attachments/crash log.txt", 9), files: ["/Users/you/Rinne/bots/triage-bot/attachments/screenshot.png"] }, item("b0", "bot", "Let me look.", 9),
       step("s1", "Read issues/450.md", "Read", 8, 400), step("s2", "Read issues/451.md", "Read", 8, 900), step("s3", "Run `gh issue view 452`", "Bash", 7, 42000, { input: "command: gh issue view 452", output: "gh: not signed in", failed: true }), step("s4", "Read src/upload/chunk.ts", "Read", 6, 1200),
       item("b1", "bot", reply, 4),
       item("c1", "user", "[#release-room a1b2c3d4] You are in the channel #Release room as @triage-bot.\n\nLatest messages:\nThe user: @triage-bot is anything blocking the release?", 3), item("c2", "bot", "Only #451. @review-partner is the fix on the upload branch?", 2),
@@ -137,7 +137,7 @@ export const botHandlers: Record<string, (a: Any) => unknown> = {
   bot_skills: () => [["changelog", "Yours"], ["code-review", "Yours"], ["deploy", "This repo"], ["docs:style", "Plugin docs"], ["pdf", "Yours"], ["qa:smoke", "Plugin qa"]],
   bot_files: () => ({ copy: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", changes: ["src/upload/chunk.ts"], attachments: [["crash log.txt", 8400], ["screenshot.png", 420000]], chats: 3, chat_bytes: 1770000 }),
   bot_attach: () => ["/Users/you/Rinne/bots/triage-bot/attachments/crash log.txt"],
-  bot_attachment_remove: () => null, bot_reveal: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: () => null,
+  bot_attachment_remove: () => null, bot_reveal: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: ({ path }) => (/\.png$/.test(path) ? `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#d97757"/><rect x="0.5" y="0.5" width="1.5" height="2" fill="#fff"/></svg>')}` : null),
   bot_export: () => true,
   bot_defaults_get: () => null, bot_defaults_set: () => null,
   bot_past_chats: () => [{ id: "61111111-2222-4333-8444-555555555555", title: "Why does the upload retry three times?", at_ms: now - 3 * 864e5, size: 52000, imported: false }, { id: "71111111-2222-4333-8444-555555555555", title: "Set up the release script", at_ms: now - 9 * 864e5, size: 18000, imported: true }],

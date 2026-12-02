@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 export type Step = { tool: string; input: string; output: string; ms: number | null; failed: boolean };
-export type Item = { id: string; kind: "user" | "bot" | "step"; text: string; at: string; step: Step | null };
+export type Item = { id: string; kind: "user" | "bot" | "step"; text: string; at: string; step: Step | null; files?: string[] };
 
 /** Chat rows: one message each, and all steps of a turn in one row where its first step was. */
 export function rowsOf(items: Item[]): Item[][] {
