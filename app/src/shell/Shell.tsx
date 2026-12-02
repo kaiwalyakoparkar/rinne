@@ -122,7 +122,7 @@ export function Rail(p: {
         })}
       </div>
       {group(t("Bots"), p.bots, "bots", t("New bot"), { page: "newbot" })}
-      {group(t("Workflows"), p.workflows, "workflow", t("New workflow"), { page: "newworkflow" })}
+      {group(t("Harness jobs"), p.workflows, "workflow", t("New Harness job"), { page: "newworkflow" })}
       <div className="rail-foot" style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
         <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
         <span className="rail-you" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>

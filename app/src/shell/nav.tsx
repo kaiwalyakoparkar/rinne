@@ -9,13 +9,13 @@ export type Route =
   | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
   | { page: "harness" }
   | { page: "workflow"; name: string; tab?: string }
-  | { page: "newworkflow"; draft?: string; template?: string }
+  | { page: "newworkflow"; draft?: string; template?: string; step?: number }
   | { page: "connections" }
   | { page: "schedules" }
   | { page: "onboarding" }
   | { page: "library"; tab?: "files" | "plans"; path?: string }
   | { page: "usage" }
-  | { page: "flows"; flow?: string }
+  | { page: "flows"; flow?: string; harness?: string }
   | { page: "activity" }
   | { page: "settings" }
   | { page: "search"; q?: string; talk?: string; entry?: number };

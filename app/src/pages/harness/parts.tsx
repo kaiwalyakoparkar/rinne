@@ -1,9 +1,24 @@
 // Small pieces shared by the setup and a job's page.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { t } from "../../i18n";
 import { failed } from "../../api";
 import { Answer, answerText, Check, Example, hx, parseAnswer, AnswerKind, Tried } from "./hx";
 import { CHECK_WORDS, JUDGE_WARNING } from "./words";
+
+/** An answer as the user would write it: tags as chips, fields as a small list, text as text. With `raw` (what
+ * Claude wrote, e.g. "LABELS: bug"), that text is on hover and under "Exactly what it wrote" when it differs. */
+export function AnswerView({ a, raw }: { a: Answer; raw?: string }) {
+  const body = Array.isArray(a) ? (a.length ? <span className="hx-tags">{a.map((x) => <span key={x} className="chip chip--neutral">{x}</span>)}</span> : <span className="small">{t("No tags")}</span>)
+    : a && typeof a === "object" ? <dl className="hx-kv">{Object.entries(a).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v || "—"}</dd></Fragment>)}</dl>
+    : <span>{a || "—"}</span>;
+  const differs = raw != null && raw.trim() !== answerText(a).trim();
+  return (
+    <span className="hx-answerview" title={differs ? raw : undefined}>
+      {body}
+      {differs && <details className="hx-raw"><summary>{t("Exactly what it wrote")}</summary><pre>{raw}</pre></details>}
+    </span>
+  );
+}
 
 /** A change to the instructions, read as added / removed lines (file headers and hunk marks left out). */
 export function Diff({ diff }: { diff: string }) {

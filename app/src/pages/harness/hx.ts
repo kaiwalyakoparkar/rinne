@@ -33,7 +33,7 @@ export const hx = {
   draftGet: (name: string) => invoke<Draft | null>("harness_draft_get", { name }),
   draftSave: (draft: Draft) => invoke<void>("harness_draft_save", { draft }),
   importFile: () => invoke<Example[]>("harness_import_file"),
-  importGithub: (a: { repo: string; kind: "issues" | "prs"; state: "open" | "closed" | "all"; limit: number; takeLabels: boolean }) => invoke<Example[]>("harness_import_github", a),
+  importGithub: (a: GithubPick) => invoke<Example[]>("harness_import_github", a),
   checkTry: (check: Check, input: string, expected: Answer, answer: string) => invoke<Tried>("harness_check_try", { check, input, expected, answer }),
   estimate: (draft: Draft) => invoke<Estimate>("harness_estimate", { draft }),
   create: (draft: Draft, start: boolean) => invoke<string>("harness_create", { draft, start }),
@@ -46,7 +46,13 @@ export const hx = {
   lesson: (name: string, id: string, why: string) => invoke<void>("harness_lesson", { name, id, why }),
   use: (name: string, input: string) => invoke<{ answer: string; run_id: string }>("harness_use", { name, input }),
   feedback: (name: string, runId: string, good: boolean, rightAnswer?: Answer) => invoke<void>("harness_feedback", { name, runId, good, rightAnswer }),
+  examples: (name: string, op: ExamplesOp) => invoke<unknown>("harness_examples", { name, op }),
+  checkSet: (name: string, check: Check) => invoke<void>("harness_check_set", { name, check }),
+  drafts: () => invoke<DraftInfo[]>("harness_drafts"),
 };
+export type GithubPick = { repo: string; kind: "issues" | "prs"; state: "open" | "closed" | "all"; limit: number; takeLabels: boolean };
+export type ExamplesOp = { add: Example[] } | { delete: string[] } | { aside: { id: string; aside: boolean }[] } | { import_file: true } | { import_github: GithubPick };
+export type DraftInfo = { name: string; job: string; step?: number; updated_ms: number };
 
 export * from "./rows";
 

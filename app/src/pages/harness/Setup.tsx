@@ -5,47 +5,29 @@ import { t } from "../../i18n";
 import { failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { listWorkspaces, WsInfo } from "../Sessions";
-import { answerText, AnswerKind, Check, CheckKind, Draft, Estimate, hx, MIN_EXAMPLES, Preset, Template, withAside } from "./hx";
-import { ANSWER_WORDS, CHECK_WORDS, JUDGE_WARNING, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
+import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Preset, Template, withAside } from "./hx";
+import { ANSWER_WORDS, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
 import { ExamplesStep } from "./Examples";
-import { TryCheck } from "./parts";
+import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
 
-/** localStorage: the name of the draft being set up (so the Harness page can offer "Continue"), and whether a job was
- * ever started (Ask me before each change is on by default the first time). */
-export const DRAFT_KEY = "rinne-harness-draft";
+/** localStorage: whether a job was ever started (Ask me before each change is on by default the first time). */
 const MADE_KEY = "rinne-harness-made";
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private window */ } } };
 
 const empty = (): Draft => ({ name: "", job: "", template: "blank", instructions: "", answer_kind: "text", examples: [], check: { kind: "exact", ignore_case: true }, practice: { preset: "normal", ask_each: !store.get(MADE_KEY) } });
 const QUESTIONS = [t("What job should it get better at?"), t("Show it some examples."), t("How should an answer be judged?"), t("How much should it practise?")];
-const CHECKS: CheckKind[] = ["exact", "labels", "contains", "number", "fields", "claude", "python"];
-const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
-const PY = `def score(output, label):
-    """output: Claude's answer (text). label: the right answer for this example.
-    Return {"score": 0..1, "failed": [short names of what was wrong]}."""
-    ok = output.strip().lower() == str(label).strip().lower()
-    return {"score": 1.0 if ok else 0.0, "failed": [] if ok else ["exact match"]}
-`;
-
 /** Why the Next button is off on this question, in plain words; null when it may go on. */
 function blocker(d: Draft, step: number): string | null {
   if (step === 0) return !d.name.trim() ? t("Give the job a name.") : !d.instructions.trim() ? t("Write the instructions Claude starts with.") : null;
   if (step === 1) { const n = d.examples.filter((e) => e.input.trim() && answerText(e.answer).trim()).length; return n < MIN_EXAMPLES ? t("Add at least {min} examples with a right answer ({n} so far).", { min: MIN_EXAMPLES, n }) : null; }
-  if (step === 2) {
-    const c = d.check;
-    if (c.kind === "claude" && !c.rubric?.trim()) return t("Describe what a good answer looks like.");
-    if (c.kind === "python" && !c.code?.trim()) return t("Write the Python check.");
-    if (c.kind === "contains" && !(c.words?.length || c.must_not?.length)) return t("Add at least one word.");
-    if (c.kind === "fields" && !c.fields?.length) return t("Name the fields to check.");
-  }
-  return null;
+  return step === 2 ? checkBlocker(d.check) : null;
 }
 
-export function NewJob({ draft: draftName, template, onError }: { draft?: string; template?: string; onError: (m: string) => void }) {
+export function NewJob({ draft: draftName, template, step: at, onError }: { draft?: string; template?: string; step?: number; onError: (m: string) => void }) {
   const go = useNav();
   const [d, setD] = useState<Draft>(empty);
-  const [step, setStep] = useState(0);
-  const [seen, setSeen] = useState(0);
+  const [step, setStep] = useState(Math.min(3, Math.max(0, at ?? 0)));
+  const [seen, setSeen] = useState(step);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [saved, setSaved] = useState<"" | "saving" | "saved">("");
   const [busy, setBusy] = useState(false);
@@ -63,7 +45,7 @@ export function NewJob({ draft: draftName, template, onError }: { draft?: string
   useEffect(() => {
     if (!loaded.current || !d.name.trim()) return;
     setSaved("saving");
-    const h = setTimeout(() => hx.draftSave(d).then(() => { setSaved("saved"); store.set(DRAFT_KEY, d.name); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }), 600);
+    const h = setTimeout(() => hx.draftSave(d).then(() => { setSaved("saved"); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }), 600);
     return () => clearTimeout(h);
   }, [d]);
   useEffect(() => { h1.current?.focus(); }, [step]);
@@ -75,7 +57,7 @@ export function NewJob({ draft: draftName, template, onError }: { draft?: string
     setBusy(true);
     try {
       const name = await hx.create({ ...d, name: d.name.trim(), examples: withAside(d.examples) }, true);
-      store.set(DRAFT_KEY, null); store.set(MADE_KEY, "1");
+      store.set(MADE_KEY, "1");
       go({ page: "workflow", name });
     } catch (e) { onError(failed(t("start practising"), e)); } finally { setBusy(false); }
   }
@@ -99,7 +81,7 @@ export function NewJob({ draft: draftName, template, onError }: { draft?: string
       </header>
       {step === 0 && <JobStep d={d} set={set} templates={templates} onError={onError} />}
       {step === 1 && <ExamplesStep d={d} set={set} onError={onError} />}
-      {step === 2 && <CheckStep d={d} set={set} onError={onError} />}
+      {step === 2 && <CheckPicker check={d.check} setCheck={(check) => set({ check })} choices={d.choices} examples={d.examples} kind={d.answer_kind} recommended={RECOMMENDED[d.answer_kind]} onError={onError} />}
       {step === 3 && <PracticeStep d={d} set={set} onError={onError} />}
       <footer className="hx-foot">
         {step > 0 ? <button type="button" className="btn btn--secondary" onClick={() => to(step - 1)}>{t("Back")}</button> : <button type="button" className="btn btn--ghost" onClick={() => go({ page: "harness" })}>{t("Cancel")}</button>}
@@ -165,46 +147,6 @@ function JobStep({ d, set, templates, onError }: { d: Draft; set: (p: Partial<Dr
         <textarea className="textarea" rows={6} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} />
         <span className="small hx-plain">{t("You can leave this as it is; it will improve them.")}</span>
       </label>
-    </div>
-  );
-}
-
-function CheckStep({ d, set, onError }: { d: Draft; set: (p: Partial<Draft>) => void; onError: (m: string) => void }) {
-  const c = d.check;
-  const setC = (p: Partial<Check>) => set({ check: { ...c, ...p } });
-  return (
-    <div className="stack" style={{ gap: 24 }}>
-      <fieldset className="hx-fieldset">
-        <legend className="hx-sr">{t("How should an answer be judged?")}</legend>
-        <div className="hx-checks">
-          {CHECKS.map((k) => (
-            <label key={k} className="hx-pick hx-pick--wide">
-              <input type="radio" name="hx-check" checked={c.kind === k} onChange={() => setC({ kind: k, code: k === "python" ? c.code || PY : c.code, allowed: k === "labels" ? d.choices : c.allowed })} />
-              <span><b>{CHECK_WORDS[k].title}</b><span className="small">{CHECK_WORDS[k].example}</span></span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      {c.kind === "exact" && <label className="row small"><input type="checkbox" checked={!!c.ignore_case} onChange={(e) => setC({ ignore_case: e.target.checked })} />{t("Capital letters and extra spaces do not matter")}</label>}
-      {c.kind === "contains" && (
-        <div className="grid2 hx-grid2">
-          <label className="field">{t("It must say these words")}<input className="input" defaultValue={(c.words ?? []).join(", ")} onChange={(e) => setC({ words: list(e.target.value) })} placeholder={t("refund, sorry")} /></label>
-          <label className="field">{t("It must not say these")}<input className="input" defaultValue={(c.must_not ?? []).join(", ")} onChange={(e) => setC({ must_not: list(e.target.value) })} placeholder={t("guarantee")} /></label>
-        </div>
-      )}
-      {c.kind === "number" && <label className="field" style={{ maxWidth: 240 }}>{t("How far off it may be (±)")}<input className="input" type="number" min={0} step="any" value={c.tolerance ?? 0} onChange={(e) => setC({ tolerance: Math.max(0, Number(e.target.value) || 0) })} /></label>}
-      {c.kind === "fields" && <label className="field">{t("The fields to check")}<input className="input" defaultValue={(c.fields ?? []).join(", ")} onChange={(e) => setC({ fields: list(e.target.value) })} placeholder={t("amount, date, vendor")} /></label>}
-      {c.kind === "claude" && (
-        <>
-          <label className="field">{t("Describe a good answer")}<textarea className="textarea" rows={3} value={c.rubric ?? ""} onChange={(e) => setC({ rubric: e.target.value })} placeholder={t("Mentions the root cause and is under 3 sentences.")} /></label>
-          <p className="hx-note hx-note--warn" role="note">{JUDGE_WARNING}</p>
-        </>
-      )}
-      {c.kind === "python" && (
-        <label className="field">{t("Your Python check")}<textarea className="textarea mono" rows={8} spellCheck={false} value={c.code ?? ""} onChange={(e) => setC({ code: e.target.value })} />
-          <span className="small hx-plain">{t("Plain Python 3.10+, no AI. Claude never sees it.")}</span></label>
-      )}
-      <TryCheck key={c.kind} check={c} examples={d.examples} kind={d.answer_kind} onError={onError} />
     </div>
   );
 }

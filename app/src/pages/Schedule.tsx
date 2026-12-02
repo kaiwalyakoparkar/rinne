@@ -8,7 +8,7 @@ import { count, failed } from "../api";
 import { t, t as tr } from "../i18n";
 
 export type When = { kind: "every"; minutes: number } | { kind: "hourly"; minute: number } | { kind: "daily" | "weekdays"; time: number } | { kind: "weekly"; days: number[]; time: number } | { kind: "manual" };
-export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean } | { kind: "flow"; slug: string };
+export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean } | { kind: "flow"; slug: string } | { kind: "harness"; name: string; slug?: undefined };
 export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run"; keep?: number };
 export type KeptRun = { name: string; terminal: string; why: string };
 export type GhWatch = { repo: string; issues: boolean; prs: boolean; comments: boolean; every: number };
@@ -44,7 +44,9 @@ export function whenWords(w: When): string {
 const RESULT = { started: [t("Started"), "chip--ok"], skipped: [t("Skipped"), "chip--neutral"], failed: [t("Failed"), "chip--danger"] } as const;
 const TRIGGER = { timer: t("On time"), late: t("Late: Rinne was closed or the Mac was asleep"), manual: t("Run by you"), webhook: t("Webhook"), github: t("New on GitHub") };
 const runRoute = (r: ScheduleRun): Route | null => (r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
-const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.slug === b.slug;
+/** The name a target is filed under: a Harness job by its name, the others by their slug. */
+const key = (t: Target) => (t.kind === "harness" ? t.name : t.slug);
+const sameTarget = (a: Target, b: Target) => a.kind === b.kind && key(a) === key(b);
 
 /** "Keep the last N finished runs", for a project schedule and a flow's session step. */
 export function KeepField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
@@ -116,8 +118,8 @@ export default function Schedules({ onError }: { onError: (m: string) => void })
   const [flows, setFlows] = useState<FlowRef[]>([]);
   useEffect(() => { listBots().then(setBots).catch(() => {}); listWorkspaces().then(setWss).catch(() => setWss([])); listFlows().then(setFlows).catch(() => {}); }, []);
   const groups = new Map<string, ScheduleInfo[]>();
-  for (const x of s.list ?? []) { const k = `${x.target.kind} ${x.target.slug}`; groups.set(k, [...(groups.get(k) ?? []), x]); }
-  const groupName = (t: Target) => (t.kind === "bot" ? bots.find((b) => b.slug === t.slug)?.name ?? t.slug : t.kind === "flow" ? flows.find((f) => f.id === t.slug)?.name ?? tr("A deleted flow") : t.slug);
+  for (const x of s.list ?? []) { const k = `${x.target.kind} ${key(x.target)}`; groups.set(k, [...(groups.get(k) ?? []), x]); }
+  const groupName = (t: Target) => (t.kind === "bot" ? bots.find((b) => b.slug === t.slug)?.name ?? t.slug : t.kind === "flow" ? flows.find((f) => f.id === t.slug)?.name ?? tr("A deleted flow") : key(t));
   const missing = (t: Target) => t.kind === "project" && wss !== null && !wss.some((w) => w.slug === t.slug);
   const nothingToRun = wss !== null && wss.length === 0 && bots.length === 0 && flows.length === 0;
   return (
@@ -137,8 +139,8 @@ export default function Schedules({ onError }: { onError: (m: string) => void })
           {!nothingToRun && <button className="btn btn--primary" onClick={() => setEdit({})}>{t("New schedule")}</button>}</section>
       )}
       {view === "list" && [...groups.values()].map((g) => (
-        <section key={g[0].target.kind + g[0].target.slug} className="card card--list" aria-label={groupName(g[0].target)}>
-          <div className="li" style={{ minHeight: 44 }}><span className="sc-mark">{g[0].target.kind === "bot" ? icons.bots : g[0].target.kind === "flow" ? icons.flow : icons.sessions}</span><h2 className="sx-trunc">{groupName(g[0].target)}</h2><span className="small">{g[0].target.kind === "bot" ? t("Bot") : g[0].target.kind === "flow" ? t("Flow") : t("Project")}</span>
+        <section key={g[0].target.kind + key(g[0].target)} className="card card--list" aria-label={groupName(g[0].target)}>
+          <div className="li" style={{ minHeight: 44 }}><span className="sc-mark">{g[0].target.kind === "bot" ? icons.bots : g[0].target.kind === "flow" ? icons.flow : g[0].target.kind === "harness" ? icons.harness : icons.sessions}</span><h2 className="sx-trunc">{groupName(g[0].target)}</h2><span className="small">{g[0].target.kind === "bot" ? t("Bot") : g[0].target.kind === "flow" ? t("Flow") : g[0].target.kind === "harness" ? t("Harness job") : t("Project")}</span>
             {missing(g[0].target) && <span className="chip chip--danger">{t("No longer in Rinne")}</span>}</div>
           {g.map((x) => <Row key={x.id} s={x} act={s.act} onEdit={() => setEdit({ schedule: x })} />)}
         </section>
@@ -267,7 +269,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
       <div ref={box} className="card card--pad sc-dialog">
         <div className="row"><h2 id="sc-h">{schedule ? t("Edit schedule") : t("New schedule")}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label={t("Close")}>✕</button></div>
         <label className="field">{t("Name")}<input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Morning issue check")} /></label>
-        <label className="field">{to?.kind === "flow" ? t("Input for the flow (optional)") : t("What should it do?")}<textarea className="textarea" rows={to?.kind === "flow" ? 2 : 4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={to?.kind === "flow" ? t("Goes where a step says {{input}}") : t("Read issues opened since yesterday and suggest labels.")} /></label>
+        <label className="field">{to?.kind === "flow" ? t("Input for the flow (optional)") : to?.kind === "harness" ? t("What the job runs on each time") : t("What should it do?")}<textarea className="textarea" rows={to?.kind === "flow" ? 2 : 4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={to?.kind === "flow" ? t("Goes where a step says {{input}}") : t("Read issues opened since yesterday and suggest labels.")} /></label>
         {!target && <label className="field">{t("Run in")}<select className="input" value={to ? `${to.kind} ${to.slug}` : ""} onChange={(e) => pickTarget(e.target.value)}>
           {to && !(to.kind === "flow" ? flows.some((f) => f.id === to.slug) : to.kind === "bot" ? bots.some((b) => b.slug === to.slug) : wss.some((x) => x.slug === to.slug)) && <option value={`${to.kind} ${to.slug}`}>{to.slug}</option>}
           {wss.length > 0 && <optgroup label={t("A new session in a project")}>{wss.map((x) => <option key={x.slug} value={`project ${x.slug}`}>{x.slug}</option>)}</optgroup>}

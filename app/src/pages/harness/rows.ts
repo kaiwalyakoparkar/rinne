@@ -25,6 +25,16 @@ export function parseAnswer(text: string, kind: AnswerKind, fields: string[] = [
   return s;
 }
 
+/** Claude's raw answer ("LABELS: bug, docs", "ANSWER: billing", a JSON object for fields) read as the user would
+ * write it. */
+export function readSaid(said: string, kind: AnswerKind, fields: string[] = []): Answer {
+  const s = said.trim().replace(/^[A-Z][A-Z _]*:\s*/, "");
+  if (kind === "fields" && s.startsWith("{")) {
+    try { const o = JSON.parse(s); if (o && typeof o === "object" && !Array.isArray(o)) return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v ?? "")])); } catch { /* not JSON: read as "k: v" */ }
+  }
+  return parseAnswer(s, kind, fields);
+}
+
 let seq = 0;
 export const newId = () => `x${Date.now().toString(36)}${(seq++).toString(36)}`;
 

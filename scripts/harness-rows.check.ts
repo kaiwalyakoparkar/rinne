@@ -1,6 +1,6 @@
 // node --experimental-strip-types scripts/harness-rows.check.ts   (the Harness screens' example/answer helpers)
 import assert from "node:assert/strict";
-import { answerText, asideCount, parseAnswer, parseRows, withAside } from "../app/src/pages/harness/rows.ts";
+import { answerText, asideCount, parseAnswer, parseRows, readSaid, withAside } from "../app/src/pages/harness/rows.ts";
 
 assert.deepEqual(parseAnswer(" bug; docs ,", "labels"), ["bug", "docs"]);
 assert.deepEqual(parseAnswer("amount: 12 · date: 2026-11-03", "fields", ["amount", "date", "vendor"]), { amount: "12", date: "2026-11-03", vendor: "" });
@@ -15,4 +15,8 @@ assert.equal(asideCount(ex), 3);
 assert.equal(withAside(ex).map((e) => e.aside).lastIndexOf(false), 8);
 assert.equal(asideCount([{ ...ex[0], aside: true }, ex[1]]), 1);
 assert.equal(answerText({ amount: "1", date: "2" }), "amount: 1 · date: 2");
+assert.deepEqual(readSaid("LABELS: bug, needs-repro", "labels"), ["bug", "needs-repro"]);
+assert.equal(readSaid("ANSWER: billing", "choice"), "billing");
+assert.deepEqual(readSaid('{"amount": 12, "date": "2026-11-03"}', "fields", ["amount", "date"]), { amount: "12", date: "2026-11-03" });
+assert.equal(readSaid("Paris, France", "text"), "Paris, France");
 console.log("rows.check: ok");

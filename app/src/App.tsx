@@ -195,14 +195,14 @@ export default function App() {
     case "connections": page = <Connections onError={setError} />; break;
     case "onboarding": page = <Onboarding onDone={() => setTick(tick + 1)} onError={setError} />; break;
     case "harness": page = <HarnessHome onError={setError} />; break;
-    case "newworkflow": page = <NewJob draft={route.draft} template={route.template} onError={setError} />; break;
+    case "newworkflow": page = <NewJob draft={route.draft} template={route.template} step={route.step} onError={setError} />; break;
     case "workflow": page = <JobPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: t("Loop done · see the rounds and the final check"), route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
     case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;
-    case "flows": page = <Flows flow={route.flow} onError={setError} />; break;
+    case "flows": page = <Flows flow={route.flow} harness={route.harness} onError={setError} />; break;
     case "activity": page = <Activity onError={setError} />; break;
     case "settings": page = <Settings onError={setError} />; break;
     case "usage": page = <Usage onError={setError} />; break;

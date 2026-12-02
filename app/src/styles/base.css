@@ -624,10 +624,24 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .hx-input { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.5; }
 .hx-vs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .hx-vs > div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
-.hx-said { color: var(--danger); }
+.hx-said > .hx-answerview > span:not(.hx-tags), .hx-said .hx-kv dd { color: var(--danger); font-weight: 600; }
+.hx-said .chip { background: var(--danger-bg); color: var(--danger); }
+.hx-answerview { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hx-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; }
+.hx-kv dt { color: var(--ink-3); }
+.hx-kv dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.hx-raw > summary { cursor: pointer; font-size: 12px; color: var(--ink-3); }
+.hx-raw > pre { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--surface-3); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; color: var(--ink-2); }
+.hx-rec { margin-left: 8px; vertical-align: 1px; }
+.hx-hint { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--ink-3); }
+.hx-hintrow { display: grid; grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 1fr); gap: 12px; align-items: baseline; font-style: italic; }
+.hx-hintrow > b { color: var(--ink-2); font-style: normal; }
+.hx-undo { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--surface-3); font-size: 13px; }
+.hx-undo > .btn { margin-left: auto; }
+.hx-tr[data-aside] > span:first-child { color: var(--ink-3); }
 .hx-table { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 560px; }
 .hx-tr { display: grid; grid-template-columns: 32px minmax(0, 1.3fr) minmax(0, 1fr) 72px 44px; gap: 12px; align-items: start; padding: 10px 12px; border-top: 1px solid var(--line); }
-.hx-table--ro .hx-tr { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 96px; align-items: center; }
+.hx-table--ro .hx-tr { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 72px 128px; align-items: center; }
 .hx-tr.hx-th { border-top: 0; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--ink-3); position: sticky; top: 0; z-index: 1; }
 .hx-tr .textarea { min-height: 40px; }
 .hx-tr input[type=checkbox] { margin-top: 12px; }

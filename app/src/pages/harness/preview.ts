@@ -53,7 +53,7 @@ const doneStory: StoryLine[] = [
   line(1474, "idea", K("idea"), { round: 2, reason: "Prefer one tag per issue.", predicted: "fewer extra tags." }, "+Prefer one tag per issue."),
   line(1462, "undone", K("not_better"), { round: 2, right: 14, of: 16, pct: 87.5 }),
   line(1461, "idea", K("idea"), { round: 3, reason: "Simplify the rules.", predicted: "" }),
-  line(1461, "blocked", K("blocked.lesson"), { round: 3, why: "deleted tagged rule (F1)" }),
+  line(1461, "blocked", K("blocked"), { round: 3, why: "deleted tagged rule (F1)", why_key: "lesson" }),
   line(1455, "result", K("done"), { right: 14, of: 16, pct: 87.5, before_right: 12, before_pct: 75 }),
   line(1452, "trying", K("final_check"), { aside: 4 }),
   line(1450, "final", K("final"), { right: 3, of: 4, before_right: 2 }),
@@ -77,7 +77,7 @@ const jobs: Record<string, Overview & { story: StoryLine[]; started?: number; an
     job: "Puts each customer message into one category.", answer_kind: "choice", binary: true, now: { right: 9, of: 12, pct: 75 }, before: null,
     history: [{ round: 0, pct: 75, verdict: "start" }], learned: [], misses: [{ id: "m3", input: "I was charged twice this month and cannot log in to check.", said: "ANSWER: account", expected: "billing" }],
     examples: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, input: ["Refund please, charged twice", "The app crashes on start", "How do I change my email?", "Love the product!"][i % 4], answer: i >= 12 ? null : ["billing", "bug", "account", "other"][i % 4], aside: i >= 12 })),
-    aside_count: 3, check: CHECKS.exact, final: null, running: true, story: [], started: Date.now(),
+    aside_count: 3, check: CHECKS.exact, final: null, running: true, story: [], started: Date.now(), last_ms: now - 2 * 3600e3,
   },
   "release-notes": { job: "", answer_kind: "text", binary: false, now: { right: 0, of: 0, pct: 0 }, before: null, history: [], learned: [], misses: [], examples: [], aside_count: 0, check: CHECKS.exact, final: null, running: false, story: [] },
 };
@@ -122,13 +122,25 @@ const INSTR: Record<string, string> = {
 };
 export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any) => unknown>): Record<string, (a: any) => unknown> {
   const read = base.workflow_read;
-  try { if (withDraft) localStorage.setItem("rinne-harness-draft", "Invoice fields"); else localStorage.removeItem("rinne-harness-draft"); } catch { /* preview */ }
+  if (!withDraft) delete drafts["Invoice fields"];
   const list = () => (Object.entries(jobs).map(([name, j]) => ({ name, cases: j.examples.length, has_cases: j.examples.length > 0, running: j.running, summary: null })));
   return {
     workflow_list: list,
     workflow_read: (a: any) => ({ ...(read(a) as object), instructions: INSTR[a.name] ?? jobs[a.name]?.job ?? "" }),
     harness_templates: () => templates,
     harness_draft_get: ({ name }: any) => drafts[name] ?? null,
+    harness_drafts: () => Object.values(drafts).map((d) => ({ name: d.name, job: d.job, step: d.examples.length ? 1 : 0, updated_ms: now - 3 * 3600e3 })),
+    harness_examples: ({ name, op }: any) => {
+      const j = jobs[name];
+      if (op.add) j.examples = [...j.examples, ...op.add];
+      if (op.delete) j.examples = j.examples.filter((e) => !op.delete.includes(e.id));
+      if (op.aside) for (const a of op.aside) j.examples = j.examples.map((e) => (e.id === a.id ? { ...e, aside: a.aside } : e));
+      if (op.import_file) j.examples = [...j.examples, ...sample.slice(0, 3).map((e, i) => ({ ...e, id: `f${Date.now()}${i}` }))];
+      if (op.import_github) j.examples = [...j.examples, ...sample.slice(0, Math.min(op.import_github.limit, 5)).map((e, i) => ({ ...e, id: `gh${Date.now()}${i}` }))];
+      j.aside_count = j.examples.filter((e) => e.aside).length;
+      return j.examples.length;
+    },
+    harness_check_set: ({ name, check }: any) => { jobs[name].check = check; return null; },
     harness_draft_save: ({ draft }: any) => { drafts[draft.name] = draft; return null; },
     harness_import_file: () => sample.slice(0, 6).map((e, i) => ({ ...e, id: `f${i}` })),
     harness_import_github: ({ limit }: any) => sample.slice(0, Math.min(limit, 20)).map((e, i) => ({ ...e, id: `gh${i}` })),

@@ -8,8 +8,11 @@ import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { useLive } from "../loopStore";
 import { WorkflowDetails } from "../Harness";
-import { Answer, answerText, hx, Overview, parseAnswer, tallyText } from "./hx";
-import { CheckSummary, Diff, Switch, TryCheck } from "./parts";
+import { Answer, answerText, Check, Example, GithubPick, hx, newId, Overview, readSaid, tallyText } from "./hx";
+import { AnswerView, CheckSummary, Diff, Switch, TryCheck } from "./parts";
+import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
+import { AnswerCell, GithubPanel } from "./Examples";
+import { ScheduleDialog } from "../Schedule";
 import { Story } from "./Story";
 
 /** A tiny line of how often it was right, practice by practice. */
@@ -77,11 +80,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
       <Learned name={name} o={o} instructions={instr} onChanged={load} onError={onError} />
       <Misses name={name} o={o} onChanged={load} onError={onError} />
       <section ref={exRef} className="card card--pad" aria-labelledby="hx-ex-h"><Examples name={name} o={o} onChanged={load} onError={onError} /></section>
-      <section className="card card--pad" aria-labelledby="hx-chk-h">
-        <h2 id="hx-chk-h" tabIndex={-1}>{t("How answers are judged")}</h2>
-        <CheckSummary check={o.check} />
-        <TryCheck check={o.check} examples={o.examples} kind={o.answer_kind} onError={onError} />
-      </section>
+      <section className="card card--pad" aria-labelledby="hx-chk-h"><Judged name={name} o={o} onChanged={load} onError={onError} /></section>
       <section ref={useRef_} className="card card--pad" aria-labelledby="hx-use-h"><UseIt name={name} o={o} onError={onError} /></section>
       <section className="hx-detailswrap" aria-labelledby="hx-det-h">
         <button type="button" id="hx-det-h" className="hx-detailsbtn" aria-expanded={details} onClick={() => go({ page: "workflow", name, tab: details ? undefined : "rounds" })}>
@@ -131,7 +130,7 @@ function Misses({ name, o, onChanged, onError }: { name: string; o: Overview; on
   const [why, setWhy] = useState<Record<string, string>>({});
   const [done, setDone] = useState<Record<string, string>>({});
   async function fine(id: string, said: string) {
-    try { await hx.fixAnswer(name, id, parseAnswer(said.replace(/^[A-Z][A-Z _]*:\s*/, ""), o.answer_kind, o.check.fields)); setDone({ ...done, [id]: t("The right answer is now what it said.") }); onChanged(); } catch (e) { onError(failed(t("fix the right answer"), e)); }
+    try { await hx.fixAnswer(name, id, readSaid(said, o.answer_kind, o.check.fields)); setDone({ ...done, [id]: t("The right answer is now what it said.") }); onChanged(); } catch (e) { onError(failed(t("fix the right answer"), e)); }
   }
   async function lesson(id: string) {
     try { await hx.lesson(name, id, why[id].trim()); const { [id]: _, ...rest } = why; setWhy(rest); setDone({ ...done, [id]: t("Saved as a lesson. The coach must keep it.") }); } catch (e) { onError(failed(t("save the lesson"), e)); }
@@ -146,8 +145,8 @@ function Misses({ name, o, onChanged, onError }: { name: string; o: Overview; on
             <li key={m.id}>
               <p className="hx-input">{m.input}</p>
               <div className="hx-vs">
-                <div><span className="small">{t("It said")}</span><b className="hx-said">{m.said}</b></div>
-                <div><span className="small">{t("The right answer")}</span><b>{answerText(m.expected)}</b></div>
+                <div className="hx-said"><span className="small">{t("It said")}</span><AnswerView a={readSaid(m.said, o.answer_kind, o.check.fields)} raw={m.said} /></div>
+                <div><span className="small">{t("The right answer")}</span><AnswerView a={m.expected} /></div>
               </div>
               {done[m.id] ? <p className="small" role="status">{icons.check} {done[m.id]}</p> : why[m.id] != null ? (
                 <div className="row" style={{ flexWrap: "wrap" }}>
@@ -168,38 +167,104 @@ function Misses({ name, o, onChanged, onError }: { name: string; o: Overview; on
   );
 }
 
+/** Your examples on a job's page: add, delete (with undo), set aside, import a file, bring in from GitHub. */
 function Examples({ name, o, onChanged, onError }: { name: string; o: Overview; onChanged: () => void; onError: (m: string) => void }) {
-  const go = useNav();
   const [all, setAll] = useState(false);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
-  const shown = o.examples.filter((e) => !e.aside);
+  const [panel, setPanel] = useState<"" | "add" | "github">("");
+  const [row, setRow] = useState<Example>({ id: "", input: "", answer: null, aside: false });
+  const [gone, setGone] = useState<Example | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fields = o.check.fields;
+  const shape = { answer_kind: o.answer_kind, choices: o.check.allowed, check: o.check };
+  const practised = o.examples.filter((e) => !e.aside), aside = o.examples.filter((e) => e.aside);
+  async function op(what: string, run: () => Promise<unknown>) {
+    setBusy(true);
+    try { await run(); onChanged(); return true; } catch (e) { onError(failed(what, e)); return false; } finally { setBusy(false); }
+  }
+  const save = () => edit && op(t("change the right answer"), () => hx.fixAnswer(name, edit.id, readSaid(edit.text, o.answer_kind, fields) as Answer)).then((ok) => ok && setEdit(null));
+  const addRow = () => op(t("add the example"), () => hx.examples(name, { add: [{ ...row, id: newId(), input: row.input.trim() }] })).then((ok) => { if (ok) setRow({ id: "", input: "", answer: null, aside: false }); });
+  const remove = (e: Example) => op(t("delete the example"), () => hx.examples(name, { delete: [e.id] })).then((ok) => ok && setGone(e));
+  const undo = () => gone && op(t("bring the example back"), () => hx.examples(name, { add: [gone] })).then((ok) => ok && setGone(null));
+  const setAside = (e: Example, v: boolean) => op(t("set the example aside"), () => hx.examples(name, { aside: [{ id: e.id, aside: v }] }));
+  const fromFile = () => op(t("read the file"), () => hx.examples(name, { import_file: true }));
+  const fromGithub = (g: GithubPick) => op(t("bring in the GitHub items"), () => hx.examples(name, { import_github: g })).then((ok) => ok && setPanel(""));
+  const shown = all ? practised : practised.slice(0, 8);
+  return (
+    <>
+      <h2 id="hx-ex-h" tabIndex={-1}>{t("Your examples")}</h2>
+      <p className="small">{t("{n} examples it practises on, and {k} set aside. The set-aside answers stay hidden until a final check has run, so they keep the check fair.", { n: practised.length, k: o.aside_count })}</p>
+      <div className="row hx-tools" role="toolbar" aria-label={t("Add examples")}>
+        <button type="button" className="btn btn--secondary btn--sm" aria-expanded={panel === "add"} onClick={() => setPanel(panel === "add" ? "" : "add")}>{t("Add an example")}</button>
+        <button type="button" className="btn btn--secondary btn--sm" disabled={busy} onClick={fromFile}>{t("Import a file")}</button>
+        <button type="button" className="btn btn--secondary btn--sm" aria-expanded={panel === "github"} onClick={() => setPanel(panel === "github" ? "" : "github")}>{t("Bring in from GitHub")}</button>
+      </div>
+      {panel === "add" && (
+        <div className="hx-panel">
+          <div className="grid2 hx-grid2">
+            <label className="field">{t("What Claude gets")}<textarea className="textarea" rows={3} autoFocus value={row.input} onChange={(e) => setRow({ ...row, input: e.target.value })} /></label>
+            <div className="field">{t("The right answer")}<AnswerCell d={shape} value={row.answer} label={t("The right answer")} onChange={(a) => setRow({ ...row, answer: a })} /></div>
+          </div>
+          <label className="row small"><input type="checkbox" checked={row.aside} onChange={(e) => setRow({ ...row, aside: e.target.checked })} />{t("Set it aside for the final check")}</label>
+          <div className="row"><button type="button" className="btn btn--primary btn--sm" disabled={busy || !row.input.trim() || !answerText(row.answer).trim()} onClick={addRow}>{t("Add the example")}</button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPanel("")}>{t("Cancel")}</button></div>
+        </div>
+      )}
+      {panel === "github" && <GithubPanel labels={o.answer_kind === "labels"} busy={busy} onPick={fromGithub} onCancel={() => setPanel("")} />}
+      {gone && <p className="hx-undo" role="status">{t("Deleted: {x}", { x: gone.input.slice(0, 60) })}<button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={undo}>{t("Undo")}</button></p>}
+      <div className="hx-table hx-table--ro" role="table" aria-label={t("Your examples")}>
+        <div className="hx-tr hx-th" role="row"><span role="columnheader">{t("What Claude gets")}</span><span role="columnheader">{t("The right answer")}</span><span role="columnheader">{t("Set aside")}</span><span role="columnheader"><span className="hx-sr">{t("Change or delete")}</span></span></div>
+        {[...shown, ...aside].map((e) => (
+          <div key={e.id} className="hx-tr" role="row" data-aside={e.aside || undefined}>
+            <span role="cell" className="hx-clip">{e.input}</span>
+            <span role="cell">{e.aside ? <span className="small">{icons.lock} {t("Hidden until the final check")}</span> : edit?.id === e.id
+              ? <input className="input" autoFocus aria-label={t("The right answer")} value={edit.text} onChange={(v) => setEdit({ id: e.id, text: v.target.value })} onKeyDown={(v) => { if (v.key === "Enter") save(); if (v.key === "Escape") setEdit(null); }} />
+              : <AnswerView a={e.answer} />}</span>
+            <span role="cell"><input type="checkbox" aria-label={t("Set aside: {x}", { x: e.input.slice(0, 40) })} checked={e.aside} disabled={busy} onChange={(v) => setAside(e, v.target.checked)} /></span>
+            <span role="cell" className="row" style={{ gap: 4 }}>{edit?.id === e.id
+              ? <button type="button" className="btn btn--primary btn--sm" onClick={save}>{t("Save")}</button>
+              : <>{!e.aside && <button type="button" className="btn btn--ghost btn--sm" aria-label={t("Change the right answer for: {x}", { x: e.input.slice(0, 40) })} onClick={() => setEdit({ id: e.id, text: answerText(e.answer) })}>{t("Change")}</button>}
+                <button type="button" className="btn btn--ghost btn--sm" aria-label={t("Delete: {x}", { x: e.input.slice(0, 40) })} disabled={busy} onClick={() => remove(e)}>✕</button></>}</span>
+          </div>
+        ))}
+      </div>
+      {practised.length > 8 && <button type="button" className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? t("Show fewer") : t("Show all {n}", { n: practised.length })}</button>}
+    </>
+  );
+}
+
+/** How answers are judged: the check in words, Try the check, and Change (the setup's picker, saved with harness_check_set). */
+function Judged({ name, o, onChanged, onError }: { name: string; o: Overview; onChanged: () => void; onError: (m: string) => void }) {
+  const [draft, setDraft] = useState<Check | null>(null);
+  const [busy, setBusy] = useState(false);
+  const why = draft && checkBlocker(draft);
   async function save() {
-    if (!edit) return;
-    try { await hx.fixAnswer(name, edit.id, parseAnswer(edit.text, o.answer_kind, o.check.fields) as Answer); setEdit(null); onChanged(); } catch (e) { onError(failed(t("change the right answer"), e)); }
+    if (!draft) return;
+    setBusy(true);
+    try { await hx.checkSet(name, draft); setDraft(null); onChanged(); } catch (e) { onError(failed(t("change how answers are judged"), e)); } finally { setBusy(false); }
   }
   return (
     <>
       <div className="row" style={{ flexWrap: "wrap" }}>
-        <h2 id="hx-ex-h" tabIndex={-1}>{t("Your examples")}</h2>
-        <button type="button" className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "workflow", name, tab: "labels" })}>{t("Add examples from a file")}</button>
+        <h2 id="hx-chk-h" tabIndex={-1}>{t("How answers are judged")}</h2>
+        {!draft && <button type="button" className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} onClick={() => setDraft(o.check)}>{t("Change")}</button>}
       </div>
-      <p className="small">{t("{n} examples it practises on, and {k} set aside. The set-aside answers stay hidden until a final check has run, so they keep the check fair.", { n: shown.length, k: o.aside_count })}</p>
-      <div className="hx-table hx-table--ro" role="table" aria-label={t("Your examples")}>
-        <div className="hx-tr hx-th" role="row"><span role="columnheader">{t("What Claude gets")}</span><span role="columnheader">{t("The right answer")}</span><span role="columnheader"><span className="hx-sr">{t("Change")}</span></span></div>
-        {(all ? shown : shown.slice(0, 8)).map((e) => (
-          <div key={e.id} className="hx-tr" role="row">
-            <span role="cell" className="hx-clip">{e.input}</span>
-            <span role="cell">{edit?.id === e.id
-              ? <input className="input" autoFocus aria-label={t("The right answer")} value={edit.text} onChange={(v) => setEdit({ id: e.id, text: v.target.value })} onKeyDown={(v) => { if (v.key === "Enter") save(); if (v.key === "Escape") setEdit(null); }} />
-              : answerText(e.answer)}</span>
-            <span role="cell">{edit?.id === e.id
-              ? <button type="button" className="btn btn--primary btn--sm" onClick={save}>{t("Save")}</button>
-              : <button type="button" className="btn btn--ghost btn--sm" aria-label={t("Change the right answer for: {x}", { x: e.input.slice(0, 40) })} onClick={() => setEdit({ id: e.id, text: answerText(e.answer) })}>{t("Change")}</button>}</span>
+      {draft ? (
+        <>
+          <CheckPicker check={draft} setCheck={setDraft} choices={o.check.allowed} examples={o.examples} kind={o.answer_kind} recommended={RECOMMENDED[o.answer_kind]} onError={onError} />
+          <p className="small">{t("After a change, the earlier results were judged the old way. Practise again to see the new numbers.")}</p>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--primary btn--sm" disabled={busy || !!why} onClick={save}>{t("Save the check")}</button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDraft(null)}>{t("Cancel")}</button>
+            {why && <span className="small">{why}</span>}
           </div>
-        ))}
-      </div>
-      {shown.length > 8 && <button type="button" className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? t("Show fewer") : t("Show all {n}", { n: shown.length })}</button>}
-      <p className="small">{icons.lock} {t("{k} set-aside examples: answers hidden until the final check.", { k: o.aside_count })}</p>
+        </>
+      ) : (
+        <>
+          <CheckSummary check={o.check} />
+          <TryCheck check={o.check} examples={o.examples} kind={o.answer_kind} onError={onError} />
+        </>
+      )}
     </>
   );
 }
@@ -212,6 +277,7 @@ function UseIt({ name, o, onError }: { name: string; o: Overview; onError: (m: s
   const [fb, setFb] = useState<"" | "good" | "bad" | "sent">("");
   const [right, setRight] = useState("");
   const [agents, setAgents] = useState<string[] | null>(null);
+  const [sched, setSched] = useState<"" | "open" | "saved">("");
   useEffect(() => { invoke<{ agent_workflows?: string[] }>("settings_get").then((s) => setAgents(s.agent_workflows ?? [])).catch(() => {}); }, []);
   async function run() {
     setBusy(true); setOut(null); setFb("");
@@ -219,7 +285,7 @@ function UseIt({ name, o, onError }: { name: string; o: Overview; onError: (m: s
   }
   async function send(good: boolean) {
     if (!out) return;
-    try { await hx.feedback(name, out.run_id, good, good ? undefined : parseAnswer(right, o.answer_kind, o.check.fields)); setFb("sent"); } catch (e) { onError(failed(t("save your feedback"), e)); }
+    try { await hx.feedback(name, out.run_id, good, good ? undefined : readSaid(right, o.answer_kind, o.check.fields)); setFb("sent"); } catch (e) { onError(failed(t("save your feedback"), e)); }
   }
   const toggle = (v: boolean) => { const next = v ? [...(agents ?? []), name] : (agents ?? []).filter((x) => x !== name); setAgents(next); invoke("settings_set", { key: "agent_workflows", value: next }).catch((e) => onError(String(e))); };
   return (
@@ -230,7 +296,7 @@ function UseIt({ name, o, onError }: { name: string; o: Overview; onError: (m: s
       {out && (
         <div className="hx-answer" role="status">
           <span className="small">{t("Its answer")}</span>
-          <p>{out.answer}</p>
+          <AnswerView a={readSaid(out.answer, o.answer_kind, o.check.fields)} raw={out.answer} />
           {fb === "sent" ? <span className="small">{icons.check} {t("Thanks. This is now one of your examples.")}</span>
             : fb === "bad" ? (
               <div className="row" style={{ flexWrap: "wrap" }}>
@@ -245,11 +311,12 @@ function UseIt({ name, o, onError }: { name: string; o: Overview; onError: (m: s
         </div>
       )}
       <div className="hx-ways">
-        <div><b>{t("On a schedule")}</b><span className="small">{t("Run it every day or every hour from Schedules.")}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => go({ page: "schedules" })}>{t("Open Schedules")}</button></div>
-        <div><b>{t("As a flow step")}</b><span className="small">{t("Add it as one step of a flow.")}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => go({ page: "flows" })}>{t("Open Flows")}</button></div>
-        <div><b>{t("In your sessions")}</b><span className="small">{t("New sessions are told about it and may run it when a task matches.")}</span>
-          {agents && <Switch on={agents.includes(name)} label={t("New sessions may run {name}", { name })} onChange={toggle} />}</div>
+        <div><b>{t("On a schedule")}</b><span className="small">{sched === "saved" ? t("Saved. It is listed under Schedules.") : t("Run it every day or every hour on the same input.")}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => setSched("open")}>{t("Make a schedule")}</button></div>
+        <div><b>{t("As a flow step")}</b><span className="small">{t("A new flow whose first step runs this job on the flow's input.")}</span><button type="button" className="btn btn--ghost btn--sm" onClick={() => go({ page: "flows", flow: "new", harness: name })}>{t("Make a flow")}</button></div>
+        <div><b>{t("In sessions and bots")}</b><span className="small">{t("Sessions and bots that start from now on are told about it and may run it when a task matches.")}</span>
+          {agents && <Switch on={agents.includes(name)} label={t("Sessions and bots may run {name}", { name })} onChange={toggle} />}</div>
       </div>
+      {sched === "open" && <ScheduleDialog target={{ kind: "harness", name }} onClose={() => setSched("")} onSaved={() => setSched("saved")} onError={onError} />}
     </>
   );
 }

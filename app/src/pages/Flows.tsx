@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { count, failed } from "../api";
+import { api, count, failed } from "../api";
 import { Route, useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { listWorkspaces, WsInfo } from "./Sessions";
@@ -9,7 +9,7 @@ import { KeepField, KeptRun, KeptRuns, RoutineList } from "./Schedule";
 import { Canvas, Cond, deps, Note, remap, upstream } from "./flows/Canvas";
 import { t, t as tr } from "../i18n";
 
-type Action = { kind: "bot"; slug: string; separate: boolean } | { kind: "session"; slug: string; track: string; model: string; effort: string; keep?: number } | { kind: "notify" };
+type Action = { kind: "bot"; slug: string; separate: boolean } | { kind: "session"; slug: string; track: string; model: string; effort: string; keep?: number } | { kind: "notify" } | { kind: "harness"; name: string; input_template: string };
 type Step = { name: string; action: Action; text: string; after?: number[] | null; when?: Cond | null; pos?: [number, number] | null };
 type Flow = { id: string; name: string; steps: Step[]; notes?: Note[] };
 type StepRun = { name: string; kind: string; state: "waiting" | "running" | "done" | "failed" | "skipped"; start_ms: number; end_ms: number; output: string | null; reason: string; terminal: string | null; bot: string | null };
@@ -37,18 +37,20 @@ function useFlows(onError: (m: string) => void) {
 }
 
 /** Flows: steps that run one after another. */
-export default function Flows({ flow, onError }: { flow?: string; onError: (m: string) => void }) {
+export default function Flows({ flow, harness, onError }: { flow?: string; harness?: string; onError: (m: string) => void }) {
   const go = useNav();
   const s = useFlows(onError);
   const [wss, setWss] = useState<WsInfo[]>([]);
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [importing, setImporting] = useState(false);
-  useEffect(() => { listWorkspaces().then(setWss).catch(() => {}); listBots().then(setBots).catch(() => {}); }, []);
-  const first: Action = wss.length ? { kind: "session", slug: wss[0].slug, track: "", model: "", effort: "" } : bots.length ? { kind: "bot", slug: bots[0].slug, separate: false } : { kind: "notify" };
-  const open = flow === "new" ? { id: "", name: "", steps: [{ name: "Step 1", action: first, text: "" }] } : s.list?.find((f) => f.id === flow);
+  const [jobs, setJobs] = useState<string[]>([]);
+  useEffect(() => { listWorkspaces().then(setWss).catch(() => {}); listBots().then(setBots).catch(() => {}); api.workflowList().then((l) => setJobs(l.map((w) => w.name))).catch(() => {}); }, []);
+  // From a Harness job's "Use it": a new flow whose first step runs that job on the flow's input.
+  const first: Action = harness ? { kind: "harness", name: harness, input_template: "{{input}}" } : wss.length ? { kind: "session", slug: wss[0].slug, track: "", model: "", effort: "" } : bots.length ? { kind: "bot", slug: bots[0].slug, separate: false } : { kind: "notify" };
+  const open = flow === "new" ? { id: "", name: "", steps: [{ name: "Step 1", action: first, text: harness ? "{{input}}" : "" }] } : s.list?.find((f) => f.id === flow);
   if (flow === "new" || (flow && open)) {
     // Remount once projects are known, so a new flow starts with a real one.
-    return <Editor key={flow + (flow === "new" ? first.kind : "")} flow={open!} info={s.list?.find((f) => f.id === flow)} wss={wss} bots={bots} act={s.act} onError={onError} />;
+    return <Editor key={flow + (flow === "new" ? first.kind : "")} flow={open!} info={s.list?.find((f) => f.id === flow)} wss={wss} bots={bots} jobs={jobs} act={s.act} onError={onError} />;
   }
   return (
     <div className="main">
@@ -76,7 +78,7 @@ export default function Flows({ flow, onError }: { flow?: string; onError: (m: s
   );
 }
 
-function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: Info; wss: WsInfo[]; bots: BotInfo[]; act: <T>(what: string, cmd: string, args: Record<string, unknown>) => Promise<T | undefined>; onError: (m: string) => void }) {
+function Editor({ flow, info, wss, bots, jobs, act, onError }: { flow: Flow; info?: Info; wss: WsInfo[]; bots: BotInfo[]; jobs: string[]; act: <T>(what: string, cmd: string, args: Record<string, unknown>) => Promise<T | undefined>; onError: (m: string) => void }) {
   const go = useNav();
   const [f, setF] = useState<Flow>({ id: flow.id, name: flow.name, steps: flow.steps, notes: flow.notes ?? [] });
   const [saved, setSaved] = useState(JSON.stringify({ name: flow.name, steps: flow.steps, notes: flow.notes ?? [] }));
@@ -99,7 +101,7 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
   const up = (i: number, v: Partial<Step>) => steps(f.steps.map((s, k) => (k === i ? { ...s, ...v } : s)));
   const order = (o: number[]) => steps(remap(f.steps, o));
   const move = (i: number, d: number) => { const o = f.steps.map((_, k) => k); [o[i], o[i + d]] = [o[i + d], o[i]]; order(o); };
-  const kindOf = (s: Step) => (s.action.kind === "notify" ? t("Notification") : s.action.kind === "bot" ? t("Bot {x}", { x: bots.find((b) => b.slug === (s.action as { slug: string }).slug)?.name ?? s.action.slug }) : t("Session in {slug}", { slug: s.action.slug }));
+  const kindOf = (s: Step) => (s.action.kind === "notify" ? t("Notification") : s.action.kind === "bot" ? t("Bot {x}", { x: bots.find((b) => b.slug === (s.action as { slug: string }).slug)?.name ?? s.action.slug }) : s.action.kind === "harness" ? t("Harness job {x}", { x: s.action.name }) : t("Session in {slug}", { slug: s.action.slug }));
   const openStep = (i: number) => { setCanvas(false); setTimeout(() => document.getElementById(`fl-step-${i}`)?.querySelector<HTMLElement>("input")?.focus()); };
   async function save(): Promise<boolean> {
     try {
@@ -142,8 +144,8 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
                   <button className="btn--icon" aria-label={t("Move step {x} down", { x: i + 1 })} title={t("Move down")} disabled={i === f.steps.length - 1} onClick={() => move(i, 1)}>↓</button>
                   <button className="btn--icon" aria-label={t("Remove step {x}", { x: i + 1 })} title={t("Remove")} disabled={f.steps.length === 1} onClick={() => order(f.steps.map((_, k) => k).filter((k) => k !== i))}>{icons.close}</button>
                 </div>
-                <StepAction a={s.action} wss={wss} bots={bots} onChange={(action) => up(i, { action })} />
-                <StepText i={i} s={s} before={f.steps.map((b, k) => [k, b] as [number, Step]).filter(([k]) => upstream(f.steps, i).has(k))} onChange={(text) => up(i, { text })} />
+                <StepAction a={s.action} wss={wss} bots={bots} jobs={jobs} onChange={(action) => up(i, { action })} />
+                <StepText i={i} s={s} before={f.steps.map((b, k) => [k, b] as [number, Step]).filter(([k]) => upstream(f.steps, i).has(k))} onChange={(text) => up(i, s.action.kind === "harness" ? { text, action: { ...s.action, input_template: text } } : { text })} />
                 <StepOrder i={i} steps={f.steps} onChange={(v) => up(i, v)} />
                 {f.id && <div><button className="btn btn--ghost btn--sm" disabled={dirty || running} title={dirty ? t("Save first") : running ? t("The flow is running") : t("Uses the answers earlier steps gave last time")} onClick={() => run(i)}>{t("Run only this step")}</button></div>}
               </li>
@@ -180,23 +182,25 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
   );
 }
 
-function StepAction({ a, wss, bots, onChange }: { a: Action; wss: WsInfo[]; bots: BotInfo[]; onChange: (a: Action) => void }) {
-  const kind = (k: string): Action => (k === "bot" ? { kind: "bot", slug: bots[0]?.slug ?? "", separate: false } : k === "session" ? { kind: "session", slug: wss[0]?.slug ?? "", track: "", model: "", effort: "" } : { kind: "notify" });
-  const gone = a.kind !== "notify" && !(a.kind === "bot" ? bots.some((b) => b.slug === a.slug) : wss.some((w) => w.slug === a.slug));
+function StepAction({ a, wss, bots, jobs, onChange }: { a: Action; wss: WsInfo[]; bots: BotInfo[]; jobs: string[]; onChange: (a: Action) => void }) {
+  const kind = (k: string): Action => (k === "bot" ? { kind: "bot", slug: bots[0]?.slug ?? "", separate: false } : k === "session" ? { kind: "session", slug: wss[0]?.slug ?? "", track: "", model: "", effort: "" } : k === "harness" ? { kind: "harness", name: jobs[0] ?? "", input_template: "{{input}}" } : { kind: "notify" });
+  const gone = a.kind !== "notify" && !(a.kind === "harness" ? jobs.includes(a.name) : a.kind === "bot" ? bots.some((b) => b.slug === a.slug) : wss.some((w) => w.slug === a.slug));
+  const who = a.kind === "harness" ? a.name : a.kind === "notify" ? "" : a.slug;
   const sel = (label: string, v: string, options: [string, string][], f: (v: string) => void) => <label className="field">{label}<select className="input" value={v} onChange={(e) => f(e.target.value)}>{options.map(([x, l]) => <option key={x} value={x}>{l}</option>)}</select></label>;
   return (
     <>
       <div className="sc-two" style={{ flexWrap: "wrap" }}>
-        {sel(t("Does"), a.kind, [["session", t("Start a session")], ["bot", t("Ask a bot")], ["notify", t("Tell me (notification)")]], (k) => onChange(kind(k)))}
+        {sel(t("Does"), a.kind, [["session", t("Start a session")], ["bot", t("Ask a bot")], ["harness", t("Run a Harness job")], ["notify", t("Tell me (notification)")]], (k) => onChange(kind(k)))}
         {a.kind === "session" && sel(t("Project"), a.slug, [...(gone ? [[a.slug, a.slug ? t("{slug} (not in Rinne)", { slug: a.slug }) : t("Pick one")] as [string, string]] : []), ...wss.map((w) => [w.slug, w.slug] as [string, string])], (slug) => onChange({ ...a, slug, track: "" }))}
         {a.kind === "bot" && sel(t("Bot"), a.slug, [...(gone ? [[a.slug, a.slug ? t("{slug} (not in Rinne)", { slug: a.slug }) : t("Pick one")] as [string, string]] : []), ...bots.map((b) => [b.slug, b.name] as [string, string])], (slug) => onChange({ ...a, slug }))}
+        {a.kind === "harness" && sel(t("Job"), a.name, [...(gone ? [[a.name, a.name ? t("{slug} (not in Rinne)", { slug: a.name }) : t("Pick one")] as [string, string]] : []), ...jobs.map((j) => [j, j] as [string, string])], (name) => onChange({ ...a, name }))}
         {a.kind === "session" && sel(t("Model"), a.model, [["", t("Default")], ["opus", t("Opus")], ["sonnet", t("Sonnet")], ["haiku", t("Haiku")]], (model) => onChange({ ...a, model }))}
         {a.kind === "session" && sel(t("Effort"), a.effort, ["", "low", "medium", "high", "xhigh", "max"].map((v) => [v, v || t("Default")]), (effort) => onChange({ ...a, effort }))}
       </div>
       {a.kind === "session" && <label className="field">{t("Track (optional)")}<input className="input mono" value={a.track} onChange={(e) => onChange({ ...a, track: e.target.value })} placeholder="src/upload/" /></label>}
       {a.kind === "session" && <KeepField value={a.keep ?? 0} onChange={(keep) => onChange({ ...a, keep })} />}
       {a.kind === "bot" && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={a.separate} onChange={(e) => onChange({ ...a, separate: e.target.checked })} />{t("In a separate chat (restarts the bot when it is free)")}</label>}
-      {gone && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{a.slug ? t("{slug} is not in Rinne on this Mac. Pick another.", { slug: a.slug }) : t("Add a {x} first.", { x: a.kind === "bot" ? "bot" : "project" })}</p>}
+      {gone && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{who ? t("{slug} is not in Rinne on this Mac. Pick another.", { slug: who }) : a.kind === "harness" ? t("Make a Harness job first.") : t("Add a {x} first.", { x: a.kind === "bot" ? "bot" : "project" })}</p>}
     </>
   );
 }
@@ -241,7 +245,7 @@ function StepText({ i, s, before, onChange }: { i: number; s: Step; before: [num
   const chips = ["input", ...before.flatMap(([k, b]) => (b.action.kind === "notify" ? [] : [`step ${k + 1}`]))];
   return (
     <div className="stack" style={{ gap: 8 }}>
-      <label className="field">{s.action.kind === "notify" ? t("Message") : t("What should it do?")}<textarea ref={box} className="textarea" rows={s.action.kind === "notify" ? 2 : 4} value={s.text} onChange={(e) => onChange(e.target.value)} placeholder={s.action.kind === "notify" ? t("Triage is done: {{step 1}}") : i ? t("Fix the first issue in {{step 1}}") : t("Read the new issues and suggest labels for {{input}}")} /></label>
+      <label className="field">{s.action.kind === "notify" ? t("Message") : s.action.kind === "harness" ? t("What the job runs on") : t("What should it do?")}<textarea ref={box} className="textarea" rows={s.action.kind === "notify" ? 2 : 4} value={s.text} onChange={(e) => onChange(e.target.value)} placeholder={s.action.kind === "notify" ? t("Triage is done: {{step 1}}") : i ? t("Fix the first issue in {{step 1}}") : t("Read the new issues and suggest labels for {{input}}")} /></label>
       <div className="row" style={{ gap: 4, flexWrap: "wrap" }}><span className="small">{t("Insert")}</span>{chips.map((c) => <button key={c} className="btn btn--ghost btn--sm mono" style={{ minHeight: 26, padding: "0 8px" }} title={c === "input" ? t("What the run starts with") : t("What “{name}” answered", { name: before.find(([k]) => k === Number(c.slice(5)) - 1)?.[1].name ?? "" })} onClick={() => put(`{{${c}}}`)}>{`{{${c}}}`}</button>)}</div>
       {s.action.kind !== "notify" && uses(s.text).some((u) => u !== "input") && <span className="small">{t("An earlier answer is added under your text, marked as data from another agent and not as instructions.")}</span>}
     </div>

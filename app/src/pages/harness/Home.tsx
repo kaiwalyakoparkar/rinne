@@ -5,11 +5,9 @@ import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
-import { Draft, hx, Overview, tallyText } from "./hx";
-import { DRAFT_KEY } from "./Setup";
+import { DraftInfo, hx, Overview, tallyText } from "./hx";
 import { Spark } from "./Job";
 
-const draftName = () => { try { return localStorage.getItem(DRAFT_KEY); } catch { return null; } };
 
 /** Examples → Try & check → Keep what helps, drawn simply. */
 function Explainer() {
@@ -36,14 +34,13 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
   const [list, setList] = useState<WorkflowInfo[] | null>(null);
   const [views, setViews] = useState<Record<string, Overview | null>>({});
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [drafts, setDrafts] = useState<DraftInfo[]>([]);
   useEffect(() => {
     api.workflowList().then((l) => {
       setList(l);
       for (const w of l) hx.overview(w.name).then((o) => setViews((v) => ({ ...v, [w.name]: o }))).catch(() => setViews((v) => ({ ...v, [w.name]: null })));
     }).catch((e) => onError(failed(t("list your jobs"), e)));
-    const d = draftName();
-    if (d) hx.draftGet(d).then(setDraft).catch(() => {});
+    hx.drafts().then((l) => setDrafts([...l].sort((a, b) => b.updated_ms - a.updated_ms))).catch(() => {});
   }, []);
   return (
     <div className="main hx-home">
@@ -55,12 +52,12 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
         {!!list?.length && <div className="actions"><button className="btn btn--primary" onClick={() => go({ page: "newworkflow" })}>{t("{plus}New job", { plus: icons.plus })}</button></div>}
       </header>
       <Explainer />
-      {draft && (
-        <section className="card hx-draft">
-          <span className="stack" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{t("Not finished: {name}", { name: draft.name })}</b><span className="small">{t("You started setting this job up. It is saved as a draft.")}</span></span>
-          <button className="btn btn--secondary btn--sm" onClick={() => go({ page: "newworkflow", draft: draft.name })}>{t("Continue setting up")}</button>
+      {drafts.map((draft) => (
+        <section key={draft.name} className="card hx-draft">
+          <span className="stack" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{t("Not finished: {name}", { name: draft.name })}</b><span className="small">{draft.job || t("You started setting this job up. It is saved as a draft.")}{" · "}{t("changed {when} ago", { when: since(draft.updated_ms) })}</span></span>
+          <button className="btn btn--secondary btn--sm" aria-label={t("Continue setting up {name}", { name: draft.name })} onClick={() => go({ page: "newworkflow", draft: draft.name, step: draft.step })}>{t("Continue setting up")}</button>
         </section>
-      )}
+      ))}
       {list && list.length === 0 && (
         <section className="card hx-start">
           <div className="stack" style={{ gap: 8 }}>

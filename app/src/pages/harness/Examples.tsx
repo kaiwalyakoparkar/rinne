@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { t } from "../../i18n";
 import { failed } from "../../api";
-import { Answer, answerText, asideCount, Draft, Example, hx, MIN_EXAMPLES, newId, parseAnswer, parseRows } from "./hx";
+import { Answer, answerText, asideCount, Draft, Example, GithubPick, hx, MIN_EXAMPLES, newId, parseAnswer, parseRows } from "./hx";
+import { EXAMPLE_HINTS } from "./words";
 
 const SHOWN = 200; // ponytail: the table shows the first 200 rows; import keeps all (up to 5000). Virtualise if people edit thousands.
 
@@ -47,7 +48,6 @@ const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 export function ExamplesStep({ d, set, onError }: { d: Draft; set: (p: Partial<Draft>) => void; onError: (m: string) => void }) {
   const [panel, setPanel] = useState<"" | "paste" | "github">("");
   const [paste, setPaste] = useState("");
-  const [gh, setGh] = useState({ repo: "", kind: "issues" as "issues" | "prs", state: "closed" as "open" | "closed" | "all", limit: 30, takeLabels: true });
   const [busy, setBusy] = useState(false);
   const [choicesText, setChoicesText] = useState((d.choices ?? []).join(", "));
   const [fieldsText, setFieldsText] = useState((d.check.fields ?? []).join(", "));
@@ -56,14 +56,15 @@ export function ExamplesStep({ d, set, onError }: { d: Draft; set: (p: Partial<D
   const edit = (id: string, p: Partial<Example>) => set({ examples: ex.map((e) => (e.id === id ? { ...e, ...p } : e)) });
   const pasted = paste.trim() ? parseRows(paste, d.answer_kind, d.check.fields) : [];
   const aside = asideCount(ex);
+  const hint = EXAMPLE_HINTS[d.template] ?? EXAMPLE_HINTS.blank;
   const answered = ex.filter((e) => e.input.trim() && answerText(e.answer).trim()).length;
   async function fromFile() {
     setBusy(true);
     try { const rows = await hx.importFile(); if (rows.length) add(rows.map((r) => ({ ...r, id: r.id || newId() }))); } catch (e) { onError(failed(t("read the file"), e)); } finally { setBusy(false); }
   }
-  async function fromGithub() {
+  async function fromGithub(gh: GithubPick) {
     setBusy(true);
-    try { const rows = await hx.importGithub({ ...gh, repo: gh.repo.trim(), takeLabels: gh.takeLabels && d.answer_kind === "labels" }); add(rows); setPanel(""); } catch (e) { onError(failed(t("bring in the GitHub items"), e)); } finally { setBusy(false); }
+    try { const rows = await hx.importGithub(gh); add(rows); setPanel(""); } catch (e) { onError(failed(t("bring in the GitHub items"), e)); } finally { setBusy(false); }
   }
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -96,32 +97,25 @@ export function ExamplesStep({ d, set, onError }: { d: Draft; set: (p: Partial<D
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPanel("")}>{t("Cancel")}</button></div>
         </div>
       )}
-      {panel === "github" && (
-        <div className="hx-panel">
-          <div className="hx-ghgrid">
-            <label className="field">{t("Repository")}<input className="input" autoFocus value={gh.repo} onChange={(e) => setGh({ ...gh, repo: e.target.value })} placeholder="owner/name" /></label>
-            <label className="field">{t("Bring in")}<select className="input" value={gh.kind} onChange={(e) => setGh({ ...gh, kind: e.target.value as "issues" | "prs" })}><option value="issues">{t("Issues")}</option><option value="prs">{t("Pull requests")}</option></select></label>
-            <label className="field">{t("Which")}<select className="input" value={gh.state} onChange={(e) => setGh({ ...gh, state: e.target.value as "open" | "closed" | "all" })}><option value="closed">{t("Closed")}</option><option value="open">{t("Open")}</option><option value="all">{t("All")}</option></select></label>
-            <label className="field">{t("How many")}<input className="input" type="number" min={1} max={500} value={gh.limit} onChange={(e) => setGh({ ...gh, limit: Math.max(1, Math.min(500, Number(e.target.value) || 1)) })} /></label>
-          </div>
-          {d.answer_kind === "labels" && <label className="row small"><input type="checkbox" checked={gh.takeLabels} onChange={(e) => setGh({ ...gh, takeLabels: e.target.checked })} />{t("Use the tags they already have on GitHub as the right answer")}</label>}
-          <span className="small hx-plain">{t("Rinne reads them with your GitHub command line tool (gh) and changes nothing on GitHub.")}</span>
-          <div className="row"><button type="button" className="btn btn--primary btn--sm" disabled={busy || !/^[\w.-]+\/[\w.-]+$/.test(gh.repo.trim())} onClick={fromGithub}>{busy ? t("Bringing them in…") : t("Bring them in")}</button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPanel("")}>{t("Cancel")}</button></div>
-        </div>
-      )}
+      {panel === "github" && <GithubPanel labels={d.answer_kind === "labels"} busy={busy} onPick={fromGithub} onCancel={() => setPanel("")} />}
       <p className="hx-count" role="status">
         <b>{t("{n} examples · {k} will be set aside", { n: ex.length, k: aside })}</b>
         <span className="small">{t("Set-aside examples are checked only at the end, to make sure it really improved and did not just learn your examples by heart. Mark some yourself, or the newest ones are used.")}</span>
         {answered < MIN_EXAMPLES && <span className="small hx-need">{t("It needs at least {min} examples with a right answer to start: fewer, and a lucky guess looks like progress. {n} so far.", { min: MIN_EXAMPLES, n: answered })}</span>}
       </p>
+      {ex.length === 0 && (
+        <div className="hx-hint" role="note">
+          <span className="small">{t("For example, one row could be:")}</span>
+          <div className="hx-hintrow"><span>{hint.input}</span><span aria-hidden>→</span><b>{hint.answer}</b></div>
+        </div>
+      )}
       {ex.length > 0 && (
         <div className="hx-table" role="table" aria-label={t("Your examples")}>
           <div className="hx-tr hx-th" role="row"><span role="columnheader">#</span><span role="columnheader">{t("What Claude gets")}</span><span role="columnheader">{t("The right answer")}</span><span role="columnheader">{t("Set aside")}</span><span role="columnheader"><span className="hx-sr">{t("Remove")}</span></span></div>
           {ex.slice(0, SHOWN).map((e, i) => (
             <div key={e.id} className="hx-tr" role="row">
               <span role="cell" className="small">{i + 1}</span>
-              <span role="cell"><textarea className="textarea" rows={2} aria-label={t("What Claude gets, example {n}", { n: i + 1 })} value={e.input} onChange={(v) => edit(e.id, { input: v.target.value })} /></span>
+              <span role="cell"><textarea className="textarea" rows={2} aria-label={t("What Claude gets, example {n}", { n: i + 1 })} placeholder={i === 0 ? t("e.g. {x}", { x: hint.input }) : undefined} value={e.input} onChange={(v) => edit(e.id, { input: v.target.value })} /></span>
               <span role="cell"><AnswerCell d={d} value={e.answer} label={t("The right answer, example {n}", { n: i + 1 })} onChange={(a) => edit(e.id, { answer: a })} /></span>
               <span role="cell"><input type="checkbox" aria-label={t("Set example {n} aside", { n: i + 1 })} checked={e.aside} onChange={(v) => edit(e.id, { aside: v.target.checked })} /></span>
               <span role="cell"><button type="button" className="btn btn--ghost btn--sm" aria-label={t("Remove example {n}", { n: i + 1 })} onClick={() => set({ examples: ex.filter((x) => x.id !== e.id) })}>✕</button></span>
@@ -130,6 +124,25 @@ export function ExamplesStep({ d, set, onError }: { d: Draft; set: (p: Partial<D
           {ex.length > SHOWN && <p className="small" style={{ padding: "8px 12px" }}>{t("and {n} more, kept as they are", { n: ex.length - SHOWN })}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** "Bring in from GitHub": which repository, issues or pull requests, which ones, how many. */
+export function GithubPanel({ labels, busy, onPick, onCancel }: { labels: boolean; busy: boolean; onPick: (g: GithubPick) => void; onCancel: () => void }) {
+  const [gh, setGh] = useState<GithubPick>({ repo: "", kind: "issues", state: "closed", limit: 30, takeLabels: true });
+  return (
+    <div className="hx-panel">
+      <div className="hx-ghgrid">
+        <label className="field">{t("Repository")}<input className="input" autoFocus value={gh.repo} onChange={(e) => setGh({ ...gh, repo: e.target.value })} placeholder="owner/name" /></label>
+        <label className="field">{t("Bring in")}<select className="input" value={gh.kind} onChange={(e) => setGh({ ...gh, kind: e.target.value as "issues" | "prs" })}><option value="issues">{t("Issues")}</option><option value="prs">{t("Pull requests")}</option></select></label>
+        <label className="field">{t("Which")}<select className="input" value={gh.state} onChange={(e) => setGh({ ...gh, state: e.target.value as "open" | "closed" | "all" })}><option value="closed">{t("Closed")}</option><option value="open">{t("Open")}</option><option value="all">{t("All")}</option></select></label>
+        <label className="field">{t("How many")}<input className="input" type="number" min={1} max={500} value={gh.limit} onChange={(e) => setGh({ ...gh, limit: Math.max(1, Math.min(500, Number(e.target.value) || 1)) })} /></label>
+      </div>
+      {labels && <label className="row small"><input type="checkbox" checked={gh.takeLabels} onChange={(e) => setGh({ ...gh, takeLabels: e.target.checked })} />{t("Use the tags they already have on GitHub as the right answer")}</label>}
+      <span className="small hx-plain">{t("Rinne reads them with your GitHub command line tool (gh) and changes nothing on GitHub.")}</span>
+      <div className="row"><button type="button" className="btn btn--primary btn--sm" disabled={busy || !/^[\w.-]+\/[\w.-]+$/.test(gh.repo.trim())} onClick={() => onPick({ ...gh, repo: gh.repo.trim(), takeLabels: gh.takeLabels && labels })}>{busy ? t("Bringing them in…") : t("Bring them in")}</button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={onCancel}>{t("Cancel")}</button></div>
     </div>
   );
 }
