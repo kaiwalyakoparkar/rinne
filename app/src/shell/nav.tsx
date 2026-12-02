@@ -23,6 +23,8 @@ export type Route =
 /** A session or bot that needs you. `what` it wants; none = Claude Code asks whether to trust its new copy's folder. `term` is its terminal. */
 export type Ask = { term: string; name: string; route: Route; what?: string; /** A Harness job whose coach waits on Ask me: the change, to answer from the Inbox. */ idea?: { job: string; reason: string; diff: string } };
 export const askWhat = (a: Ask) => a.what ?? t("asks to trust its folder");
+/** "1 thing needs you" / "3 things need you": the rail's Inbox count and the Inbox say it the same way. */
+export const needYou = (n: number) => (n === 1 ? t("1 thing needs you") : t("{n} things need you", { n }));
 
 /** Which webview this page runs in ("main", "dock", "browser-ui"); in the browser preview, the #hash picks one. */
 export function webviewLabel(): string {

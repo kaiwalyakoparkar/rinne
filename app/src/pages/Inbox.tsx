@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { err, failed, who } from "../api";
 import { icons } from "../shell/Shell";
-import { Ask, askWhat, Route, useNav } from "../shell/nav";
+import { Ask, askWhat, needYou, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
 import { TABLE_WRITE, TableWrite, tableWriteSummary } from "./bots/TableWrite";
@@ -80,7 +80,7 @@ export function Inbox({ asks: all, finished, onError }: { asks: Ask[]; finished:
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + all.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} {" "}{t("finished")}</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{needYou(sessions.length + all.length + conflicts.length)}{" · "}{t("{n} finished", { n: finished.length })}</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
           <div className="li"><h2>{t("Approvals · {length}", { length: items.length })}</h2><span className="small">{t("Nothing leaves your own copy until you approve")}</span></div>

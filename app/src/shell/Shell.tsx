@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { Route, useNav } from "./nav";
+import { needYou, Route, useNav } from "./nav";
 import { STATUS } from "../status";
 import { keyLabel, shortcuts, usePrefs } from "../prefs";
 import { t } from "../i18n";
@@ -116,7 +116,7 @@ export function Rail(p: {
           return (
             <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={keys[`go-${i + 1}`] ? `${label} · ${keyLabel(keys[`go-${i + 1}`])}` : label} onClick={() => go(route)}>
               {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
-              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={t("{inboxCount} need you", { inboxCount: p.inboxCount })}>{p.inboxCount}</span>}
+              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={needYou(p.inboxCount)}>{p.inboxCount}</span>}
             </button>
           );
         })}

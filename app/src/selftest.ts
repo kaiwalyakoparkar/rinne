@@ -158,7 +158,7 @@ export async function selftest() {
     await waitFor("Keep trying it / Skip this idea", () => button("Skip this idea") && button("Keep trying it"), 900000);
     if (!text().includes("It waits for you")) throw new Error("the story does not say it waits");
     await shot("07-hx-idea");
-    const badge = () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0);
+    const badge = () => Number(document.querySelector('[aria-label$=" need you"], [aria-label$=" needs you"]')?.textContent ?? 0);
     await waitFor("Inbox badge counts the idea", () => badge() >= 1, 5000);
     await waitFor("rail marks the job", () => railItem()?.querySelector(".chip")?.textContent === "1", 5000);
     await waitFor("Needs you footer lists the idea", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes(`${JOB} has an idea waiting for your answer`)), 5000);
@@ -289,7 +289,7 @@ export async function selftest() {
   });
   await step("gate: an outside write waits in the Inbox and Approve releases it", async () => {
     await invoke("selftest_hook");
-    const badge = () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0); // the rail's Inbox count
+    const badge = () => Number(document.querySelector('[aria-label$=" need you"], [aria-label$=" needs you"]')?.textContent ?? 0); // the rail's Inbox count
     await waitFor("Inbox badge", () => badge() === 1, 15000);
     await click(/^Inbox/);
     await click(/Review ›$/);
@@ -324,7 +324,7 @@ export async function selftest() {
     if (![...document.querySelectorAll(".chip")].some((c) => c.textContent === "Needs you")) throw new Error("bot is not shown as Needs you while the trust question is up");
     // The rail and the Needs you footer poll every 4 s.
     await waitFor("Needs you footer lists the trust question", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes("asks to trust its folder")), 10000);
-    await waitFor("Inbox badge counts the trust question", () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0) >= 1, 10000);
+    await waitFor("Inbox badge counts the trust question", () => Number(document.querySelector('[aria-label$=" need you"], [aria-label$=" needs you"]')?.textContent ?? 0) >= 1, 10000);
     const refused = await invoke("bot_say", { slug, text: "hello?" }).then(() => "sent", (e) => String(e));
     if (!/trust its folder/.test(refused)) throw new Error(`a message was typed into the trust question: ${refused}`);
     await click("Trust and continue");
