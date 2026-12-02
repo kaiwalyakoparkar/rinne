@@ -766,32 +766,65 @@ async fn interrupt_and_send(st: &AppState, slug: &str, text: &str) -> Result<(),
     send_checked(st, slug, text).await
 }
 
-/// Composer: send now when the bot is free; while it works, queue or interrupt, as its setting says.
+/// Your last message from each bot's chat box, and when it went (None = still going out).
+static POSTED: Mutex<Option<HashMap<String, (String, Option<std::time::Instant>)>>> = Mutex::new(None);
+
+/// A second press of Enter: the same words as your message that still waits, is going out, or went in the last 5 s.
+fn repeated(text: &str, queue: &[Queued], last: Option<&(String, Option<std::time::Instant>)>) -> Option<&'static str> {
+    if queue.iter().any(|q| q.schedule.is_empty() && q.text == text) {
+        return Some("The same message is already waiting to be sent; it was not added again.");
+    }
+    last.filter(|(t, at)| t == text && at.is_none_or(|a| a.elapsed() < Duration::from_secs(5)))
+        .map(|_| "You sent the same message a moment ago; it was not sent again.")
+}
+
+/// Composer: send now when the bot is free; while it works, queue or interrupt, as its setting says. The same message
+/// twice in a row is refused (`repeated`).
 #[tauri::command]
 pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Result<String, String> {
     let text = text.trim().to_owned();
     if text.is_empty() {
         return Err("Write a message first.".into());
     }
-    let b = bots::read(&home(), &slug).map_err(e)?;
-    let (state, status, _) = term_status(&st, &slug).await?;
+    let queue = ChatStore::load(&home(), &slug).queue;
+    {
+        let mut g = POSTED.lock().unwrap_or_else(|p| p.into_inner());
+        let m = g.get_or_insert_default();
+        if let Some(why) = repeated(&text, &queue, m.get(&slug)) {
+            return Err(why.into());
+        }
+        m.insert(slug.clone(), (text.clone(), None));
+    }
+    let r = post(&st, &slug, &text).await;
+    let mut g = POSTED.lock().unwrap_or_else(|p| p.into_inner());
+    let m = g.get_or_insert_default();
+    match r {
+        Ok(_) => { m.insert(slug, (text, Some(std::time::Instant::now()))); }
+        Err(_) => { m.remove(&slug); } // not sent: trying again is fine
+    }
+    r
+}
+
+async fn post(st: &AppState, slug: &str, text: &str) -> Result<String, String> {
+    let b = bots::read(&home(), slug).map_err(e)?;
+    let (state, status, _) = term_status(st, slug).await?;
     if state != "live" {
         return Err(format!("Start {} to message it.", b.name));
     }
-    if chat_of(&slug).is_some_and(|c| c.asking.is_some()) {
+    if chat_of(slug).is_some_and(|c| c.asking.is_some()) {
         return Err("Answer or skip its question first; your message was not sent.".into());
     }
     // A flow waits for this bot's answer: your message waits too, so the flow reads its own answer.
-    let held = turn_of(&slug).try_lock_owned().is_err();
+    let held = turn_of(slug).try_lock_owned().is_err();
     if word(&status) == "working" && b.when_busy == "interrupt" && !held {
-        interrupt_and_send(&st, &slug, &text).await?;
+        interrupt_and_send(st, slug, text).await?;
         return Ok("sent".into());
     }
-    if held || word(&status) == "working" || !ChatStore::load(&home(), &slug).queue.is_empty() {
-        ChatStore::update(&home(), &slug, |c| c.queue.push(Queued { id: bots::uuid(), text, ..Queued::default() })).map_err(e)?;
+    if held || word(&status) == "working" || !ChatStore::load(&home(), slug).queue.is_empty() {
+        ChatStore::update(&home(), slug, |c| c.queue.push(Queued { id: bots::uuid(), text: text.into(), ..Queued::default() })).map_err(e)?;
         return Ok("queued".into());
     }
-    send_checked(&st, &slug, &text).await?;
+    send_checked(st, slug, text).await?;
     Ok("sent".into())
 }
 
@@ -1499,6 +1532,18 @@ mod tests {
         assert_eq!(wait_step(true, false, None, false), Wait::Look);
         assert_eq!(wait_step(false, true, None, true), Wait::Gone, "you stopped it");
         assert_eq!(wait_step(false, true, s(5), false), Wait::Gone);
+    }
+
+    #[test]
+    fn the_same_message_twice_is_refused() {
+        let now = std::time::Instant::now();
+        let waiting = [Queued { text: "hi".into(), ..Queued::default() }];
+        assert!(repeated("hi", &waiting, None).unwrap().contains("already waiting"));
+        assert!(repeated("hi", &[Queued { text: "hi".into(), schedule: "s1".into(), ..Queued::default() }], None).is_none(), "a schedule's prompt is not yours");
+        assert!(repeated("hi", &[], Some(&("hi".into(), None))).is_some(), "the first is still going out");
+        assert!(repeated("hi", &[], Some(&("hi".into(), Some(now)))).unwrap().contains("a moment ago"));
+        assert!(repeated("hi", &[], Some(&("hi".into(), now.checked_sub(Duration::from_secs(6))))).is_none(), "later, the same words are a new message");
+        assert!(repeated("hi there", &waiting, Some(&("hi".into(), None))).is_none());
     }
 
     #[test]
