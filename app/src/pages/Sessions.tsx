@@ -1,6 +1,6 @@
 import { KeyboardEvent, PointerEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import SessionView, { TrustCard } from "./SessionView";
+import SessionView, { DropPane, TrustCard } from "./SessionView";
 import { useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { usePending } from "./Inbox";
@@ -424,7 +424,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const pane = (term: string) => {
     const s = ws?.sessions.find((x) => x.terminal === term);
     return (
-      <div key={term} className="sx-pane">
+      <DropPane key={term} id={term} className="sx-pane" known={!!s} ready={!!s && s.state === "live" && s.activity !== "trust"} files={!s || (s.state === "live" && !s.bot)} onError={onError}>
         <div className="sx-panehead">
           {(!s || title(s) !== s.name) && <b className="sx-trunc" title={s ? title(s) : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? title(s) : term}</b>}
           {s && <button className="sx-name" title={t("Copy session name")} onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
@@ -455,7 +455,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                 {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>{t("Open on the Bots page")}</button>}
                 {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}
                 {s.status === "active" && !s.bot && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={() => setResuming(s)}>{t("Resume with options…")}</button>}</div>}
-      </div>
+      </DropPane>
     );
   };
 

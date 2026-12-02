@@ -1,30 +1,20 @@
 // H4: attach by dropping files on the chat or pasting them into the message box; images show a small picture.
-import { useEffect, useRef, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { failed } from "../../api";
+import { useFileDrop } from "../../drop";
 import { t } from "../../i18n";
 
-/** While `on`, files dropped on the window go to this bot's attachments. Returns whether files are over the window. */
+/** While `on`, files dropped anywhere on the window go to this bot's attachments (drop.ts). Returns whether files are
+ * over the window. */
 export function useDrop(slug: string, on: boolean, add: (paths: string[]) => void, onError: (m: string) => void) {
-  const [over, setOver] = useState(false);
-  const cur = useRef({ slug, on, add, onError });
-  cur.current = { slug, on, add, onError };
-  useEffect(() => {
-    if (!isTauri()) return;
-    const un = getCurrentWebview().onDragDropEvent((e) => {
-      const c = cur.current;
-      if (e.payload.type === "over" || e.payload.type === "enter") setOver(c.on);
-      else if (e.payload.type === "leave") setOver(false);
-      else if (e.payload.type === "drop") {
-        setOver(false);
-        if (c.on) invoke<string[]>("bot_attach_dropped", { slug: c.slug }).then((l) => l.length && c.add(l), (x) => c.onError(failed(t("attach the dropped files"), x)));
-      }
-    });
-    return () => { un.then((f) => f()); };
-  }, []);
-  return over;
+  return useFileDrop(() => on, () => true,
+    (id) => invoke<string[]>("bot_attach_dropped", { slug, id }).then((l) => l.length ? add(l) : onError(lost()), (x) => onError(failed(t("attach the dropped files"), x))),
+    () => onError(lost()));
 }
+
+/** The dropped files did not arrive, or none was left to attach: said, never silently ignored. */
+const lost = () => t("Rinne did not get the dropped files. Drop them again.");
 
 const b64 = (f: File) => new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => bad(r.error); r.readAsDataURL(f); });
 

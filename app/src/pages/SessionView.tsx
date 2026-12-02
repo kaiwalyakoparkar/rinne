@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { failed } from "../api";
+import { inside, useFileDrop } from "../drop";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -25,6 +25,35 @@ export function TrustCard({ id, copy, onError }: { id: string; copy: string; onE
   );
 }
 
+/** A session's pane. Files dropped on it (drop.ts: the app keeps their paths) are copied to the project's added files
+ * and their paths typed into the prompt. While the pane says "Starting…" (`known` false) the drop waits for the
+ * session; while it shows the trust question (`ready` false) the paths wait for the answer, so they never answer it. */
+export function DropPane({ id, known, ready, files, onError, className, children }: { id: string; known: boolean; ready: boolean; files: boolean; onError: (msg: string) => void; className?: string; children: React.ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [ids, setIds] = useState<number[]>([]);
+  const [typed, setTyped] = useState<string[]>([]);
+  const lost = () => onError(t("Rinne did not get the dropped files. Drop them again."));
+  const fail = (e: unknown) => onError(failed(t("attach the dropped files"), e));
+  const over = useFileDrop(() => files, (p) => !!el.current && inside(el.current.getBoundingClientRect(), p) && !document.querySelector("[role=dialog]"), (n) => setIds((q) => [...q, n]), lost);
+  useEffect(() => {
+    if (!known || !ids.length) return;
+    setIds([]);
+    for (const n of ids) invoke<string[]>("session_add_dropped", { term: id, id: n }).then((l) => l.length ? setTyped((q) => [...q, ...l]) : lost(), fail);
+  }, [known, ids]);
+  useEffect(() => {
+    if (!ready || !typed.length) return;
+    setTyped([]);
+    invoke("session_write", { id, data: typed.map((p) => `${typedPath(p)} `).join("") }).then(() => el.current?.querySelector<HTMLElement>(".xterm-helper-textarea")?.focus(), fail);
+  }, [ready, typed]);
+  return (
+    <div ref={el} className={className} style={{ position: "relative" }}>
+      {children}
+      {!ready && ids.length + typed.length > 0 && <p className="small" role="status" style={{ padding: "4px 12px" }}>{t("The dropped files are added once the session is ready.")}</p>}
+      {over && <div className="tf-drop" role="status"><span>{t("Drop to attach")}</span></div>}
+    </div>
+  );
+}
+
 /** A file path in terminal text, with an optional :line: `src/a.rs:12`, `./x.md`, `/Users/me/y.ts`, `a.py:3:1`. */
 export const PATH = /(?<![\w/.:@-])((?:\.{0,2}\/)?(?:[\w@.+-]+\/)+[\w@.+-]*\w|[\w@+-][\w@.+-]*\.[A-Za-z]\w{0,7}(?=:\d))(?::(\d+)(?::\d+)?)?/g;
 
@@ -40,12 +69,11 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [lost, setLost] = useState(false);
-  const [over, setOver] = useState(false);
   useEffect(() => {
     if (!files) return;
-    const add = (a: { path?: string; name?: string; data?: string }) => invoke<string>("session_add_file", { term: id, path: a.path ?? null, name: a.name ?? null, data: a.data ?? null })
+    const add = (a: { name: string; data: string }) => invoke<string>("session_add_file", { term: id, name: a.name, data: a.data })
       .then((p) => invoke("session_write", { id, data: `${typedPath(p)} ` })).then(() => term.current?.focus())
-      .catch((e) => onError(failed(`add ${a.name ?? a.path?.split("/").pop() ?? t("the file")}`, e)));
+      .catch((e) => onError(failed(`add ${a.name}`, e)));
     const paste = (e: ClipboardEvent) => {
       const pic = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (!pic || e.clipboardData?.getData("text/plain")) return; // text pastes as text
@@ -54,14 +82,7 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
     };
     const el = box.current!;
     el.addEventListener("paste", paste, true);
-    // Tauri gives dropped files with their real paths, for the whole window: take only drops over this terminal.
-    const inside = (p?: { x: number; y: number }) => { const r = el.getBoundingClientRect(), x = (p?.x ?? -1) / devicePixelRatio, y = (p?.y ?? -1) / devicePixelRatio; return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
-    const un = isTauri() ? getCurrentWebview().onDragDropEvent((e) => {
-      const p = e.payload, at = p.type === "leave" ? false : inside(p.position) && !document.querySelector("[role=dialog]");
-      setOver(at && p.type !== "drop");
-      if (p.type === "drop" && at) (async () => { for (const path of p.paths) await add({ path }); })();
-    }) : null;
-    return () => { el.removeEventListener("paste", paste, true); un?.then((f) => f()).catch(() => {}); };
+    return () => el.removeEventListener("paste", paste, true);
   }, [id, files]);
   /** Find in the terminal (⌘F): what is looked for, how many matches, and which one is selected (1-based). */
   const [find, setFind] = useState<{ q: string; n: number; at: number } | null>(null);
@@ -181,7 +202,6 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
   return (
     <div ref={box} style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
-      {over && <div className="tf-drop" aria-hidden="true"><span>{t("Drop to add a copy to the project and type its path here")}</span></div>}
       {find && (
         <form role="search" aria-label={t("Find in the terminal")} className="tf-find" onSubmit={(e) => e.preventDefault()}
           onKeyDown={(e) => {
