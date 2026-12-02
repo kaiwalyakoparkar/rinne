@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { failed } from "../../api";
 import { pick } from "../../pick";
@@ -6,6 +6,7 @@ import { icons } from "../../shell/Shell";
 import type { SessInfo, WsInfo } from "../Sessions";
 import { branchOk } from "./term";
 import { t } from "../../i18n";
+import { oneAtATime } from "../bots/send";
 
 /** Mirrors StartOpts in src-tauri/src/sessions.rs, which checks every value again. */
 export type StartOpts = { kind: string; model: string; effort: string; mode: string; add_dirs: string[]; chrome: boolean | null; pre: string; prompt: string; track: string; branch: string };
@@ -38,15 +39,16 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
   const valid = !!resume || (/^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-") && branchOk(o.branch));
   const shell = (resume ? resume.kind : o.kind) === "shell";
   const pre = o.pre.trim() === "" || /^[A-Za-z0-9@%+=:,./_ -]+$/.test(o.pre);
-  async function start() {
-    if (!valid || !pre || busy) return;
+  const once = useRef(oneAtATime()).current; // Enter twice: one session, one first message
+  const start = () => once(async () => {
+    if (!valid || !pre) return;
     setBusy(true);
     try {
       onStarted(resume
         ? await invoke<string>("session_resume", { slug: ws.slug, name: resume.name, opts: o })
         : await invoke<string>("session_new", { slug: ws.slug, name, opts: o }));
     } catch (e) { onError(failed(resume ? `resume ${resume.name}` : t("start the session"), e)); } finally { setBusy(false); }
-  }
+  });
   const addDir = (p: string) => { const v = p.trim(); if (v && !o.add_dirs.includes(v)) set({ add_dirs: [...o.add_dirs, v] }); setDir(""); };
   const saveDefaults = (v: StartOpts | null) => invoke("session_defaults_set", { slug: ws.slug, opts: v })
     .then(() => { setD((x) => x && { ...x, project: v }); setSaved(v ? t("Saved. New sessions in this project start with these.") : t("This project uses your general defaults again.")); })

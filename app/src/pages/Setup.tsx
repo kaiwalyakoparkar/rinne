@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api, err, failed, who, WorkflowInfo } from "../api";
 import { Ask, useNav } from "../shell/nav";
@@ -8,6 +8,7 @@ import { StatusChip } from "../status";
 import SessionView from "./SessionView";
 import claudeLogo from "../assets/claude-code.svg";
 import { t } from "../i18n";
+import { oneAtATime } from "./bots/send";
 
 type EnvCheck = { claude_found: boolean; claude_version: string | null; claude_signed_in: boolean; python_found: boolean; python_version: string | null; python_ok: boolean };
 type Server = { name: string; target: string; enabled: boolean; token_env: string };
@@ -188,12 +189,14 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.workflowList().then((l) => { setWfs(l); if (l[0]) { setWf(l[0].name); } }).catch(() => {}); }, []);
   const first = wfs.length === 0 && pending.length === 0 && asks.length === 0;
-  async function start() {
+  const once = useRef(oneAtATime()).current; // ⌘↵ again while it thinks: one task, not two
+  const start = () => once(async () => {
     if (route === "job") return go({ page: "workflow", name: wf, tab: "use" });
     if (route === "session") return go({ page: "sessions" });
+    if (!ask.trim()) return;
     setBusy(true); setAnswer(null);
     try { setAnswer(await invoke<string>("quick_task", { prompt: ask })); } catch (e) { onError(failed(t("run the quick task"), e)); } finally { setBusy(false); }
-  }
+  });
   const ctx = route === "job" ? t("runs the job's instructions on your text") : route === "quick" ? t("replies here, no tools") : t("works in its own copy of a repo");
   return (
     <div className="main--centered"><div>

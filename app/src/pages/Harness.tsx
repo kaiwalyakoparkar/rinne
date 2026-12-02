@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Labels, Version } from "../api";
 import { invoke } from "@tauri-apps/api/core";
 import { ChooseButton } from "../pick";
@@ -7,6 +7,7 @@ import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
 import { answerReview, startLoop, stopLoop, useLive } from "./loopStore";
 import { listWorkspaces, WsInfo } from "./Sessions";
+import { oneAtATime } from "./bots/send";
 import { t, t as tr } from "../i18n";
 
 const verdictChip = (v: string) =>
@@ -465,6 +466,7 @@ function Running({ name, run, onBack, onError }: { name: string; run: { slug: st
   const [notRight, setNotRight] = useState(false);
   const [note, setNote] = useState("");
   const [ask, setAsk] = useState("");
+  const askOnce = useRef(oneAtATime()).current;
   const [saved, setSaved] = useState("");
   useEffect(() => {
     const tick = () => api.progress(name, run.slug, run.session).then(setP).catch(() => {});
@@ -504,7 +506,7 @@ function Running({ name, run, onBack, onError }: { name: string; run: { slug: st
           ) : (
             <div className="row"><button className="btn btn--primary" onClick={() => feedback(true)}>{t("Looks good")}</button><button className="btn btn--secondary" onClick={() => setNotRight(true)}>{t("Not right")}</button></div>
           )}
-          <form className="row" onSubmit={(e) => { e.preventDefault(); if (!ask.trim()) return; invoke("session_write", { id: run.term, data: ask.trim() + "\r" }).then(() => setAsk("")).catch((x) => onError(String(x))); }}>
+          <form className="row" onSubmit={(e) => { e.preventDefault(); const a = ask.trim(); if (a) askOnce(async () => { setAsk(""); try { await invoke("session_write", { id: run.term, data: a + "\r" }); } catch (x) { setAsk((y) => (y.trim() ? `${a} ${y}` : a)); onError(String(x)); } }); }}>
             <input className="input" style={{ flex: 1 }} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("Ask for a change, e.g. “also add the performance label”")} />
             <button className="btn btn--secondary">{t("Send")}</button>
           </form>

@@ -7,6 +7,7 @@ import { Avatar } from "./face";
 import { Md } from "./Markdown";
 import { Confirm } from "./Roster";
 import { BotInfo, botStatus, Channel, ChannelView, dayOf, timeOf } from "./types";
+import { oneAtATime } from "./send";
 import { t } from "../../i18n";
 
 export function ChannelForm({ bots, channel, onDone, onCancel, onError }: { bots: BotInfo[]; channel?: Channel; onDone: (slug: string) => void; onCancel: () => void; onError: (m: string) => void }) {
@@ -38,6 +39,7 @@ export function ChannelPage({ slug, bots, onChanged, onGone, onError }: { slug: 
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef(true);
+  const once = useRef(oneAtATime()).current;
   const load = () => invoke<ChannelView>("channel_open", { slug }).then(setV).catch((e) => onError(failed(t("open the channel"), e)));
   useEffect(() => { load(); const t = setInterval(load, 2000); return () => clearInterval(t); }, [slug]);
   useEffect(() => { if (bottom.current) box.current?.scrollTo({ top: box.current.scrollHeight }); }, [v?.messages.length, v?.running?.bot]);
@@ -46,10 +48,12 @@ export function ChannelPage({ slug, bots, onChanged, onGone, onError }: { slug: 
   const bot = (s: string) => bots.find((b) => b.slug === s);
   const name = (s: string) => bot(s)?.name ?? s;
   const mention = (s: string) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${s} `); area.current?.focus(); };
-  async function send() {
+  // One post at a time; the box empties at once and gets the words back if it fails.
+  const send = () => once(async () => {
     const t = text.trim(); if (!t) return;
-    try { await invoke("channel_post", { slug, text: t }); setText(""); bottom.current = true; load(); } catch (e) { onError(failed("post", e)); }
-  }
+    setText(""); bottom.current = true;
+    try { await invoke("channel_post", { slug, text: t }); load(); } catch (e) { setText((x) => (x.trim() ? `${t}\n${x}` : t)); onError(failed("post", e)); }
+  });
   const running = v.running && bot(v.running.bot);
   const stuck = running && botStatus(running, false) === "needs";
   let last = "";
