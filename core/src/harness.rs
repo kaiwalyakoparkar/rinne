@@ -159,6 +159,8 @@ pub struct Learned {
     pub reason: String,
     pub predicted: String,
     pub diff: String,
+    /// You skipped the idea (Ask me): it was never tried. Its verdict stays "undone" for older screens.
+    pub skipped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,6 +176,11 @@ pub struct Final {
     pub right: usize,
     pub of: usize,
     pub before_right: usize,
+    /// 0–100, for checks that give partial credit (worded by Check::binary). None in a final.json from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_pct: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1208,7 +1215,7 @@ impl Story {
                     lines.push(line(at_ms, "result", "done", serde_json::json!({"right": right_of(s.final_score, of), "of": of, "pct": pct(s.final_score), "before_right": right_of(s.baseline, of), "before_pct": pct(s.baseline)}), None));
                 }
                 if let Some(f) = final_of(s) {
-                    lines.push(line(at_ms, "final", "final", serde_json::json!({"right": f.right, "of": f.of, "before_right": f.before_right}), None));
+                    lines.push(line(at_ms, "final", "final", serde_json::json!({"right": f.right, "of": f.of, "before_right": f.before_right, "pct": f.pct, "before_pct": f.before_pct}), None));
                 } else if !s.rounds.is_empty() && !s.rounds.iter().any(|r| r.verdict == "kept") {
                     lines.push(line(at_ms, "final", "final_skipped", serde_json::json!({}), None));
                 }
@@ -1220,7 +1227,7 @@ impl Story {
 
 pub fn final_of(s: &LoopSummary) -> Option<Final> {
     let (p, a, b) = (s.holdout?, s.holdout_start?, s.holdout_tuned?);
-    Some(Final { right: right_of(b, p.n), of: p.n, before_right: right_of(a, p.n) })
+    Some(Final { right: right_of(b, p.n), of: p.n, before_right: right_of(a, p.n), pct: Some(pct(b)), before_pct: Some(pct(a)) })
 }
 
 fn final_path(wf: &Workflow) -> PathBuf {
@@ -1339,7 +1346,7 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
                 history.push(HistoryPoint { round: *round, pct: p, verdict: word.into(), of: measured_of });
                 last = Some((p, measured_of));
                 if verdict != "no proposal" {
-                    learned.push(Learned { round: *round, verdict: word.into(), reason: reason.clone(), predicted: predict.clone(), diff: diff.clone() });
+                    learned.push(Learned { round: *round, verdict: word.into(), reason: reason.clone(), predicted: predict.clone(), diff: diff.clone(), skipped: verdict == "vetoed" });
                 }
             }
             LogEntry::Undo { .. } => {}
@@ -1757,7 +1764,9 @@ mod tests {
         assert_eq!(o.before.as_ref().map(|b| b.right), Some(6));
         assert_eq!(o.history.iter().map(|h| h.verdict.as_str()).collect::<Vec<_>>(), ["start", "kept"]);
         assert_eq!(o.learned[0].reason, "idea 1");
-        assert_eq!(o.final_, Some(Final { right: 2, of: 2, before_right: 1 }));
+        assert_eq!(o.final_, Some(Final { right: 2, of: 2, before_right: 1, pct: Some(100.0), before_pct: Some(50.0) }));
+        let old: Final = serde_json::from_str(r#"{"right": 3, "of": 4, "before_right": 1}"#).unwrap();
+        assert_eq!((old.pct, old.before_pct), (None, None), "a final.json from before still reads");
         assert_eq!(o.misses.len(), 2);
         assert!(!o.binary, "tags give partial credit: a percentage, even when every score came out 0 or 1");
 
@@ -1773,6 +1782,15 @@ mod tests {
         assert!(undo(&wf, 2).is_err());
         assert_eq!(overview(&wf, &key, false).unwrap().learned[0].verdict, "undone");
         assert_eq!(Story::new(&wf, 8, 2).offset, 1, "the next practice numbers on from 2");
+
+        // Ask me, Skip this idea: listed as skipped (never tried), its verdict still "undone" for older screens.
+        let ev = LoopEvent::RoundDone(RoundResult { old: None, new: None, ..rr(1, "vetoed", 0.0, 0.0) });
+        let (l, log) = Story::new(&wf, 8, 2).on(&ev, 7);
+        record(&wf, &ev, &l, log).unwrap();
+        let o = overview(&wf, &key, false).unwrap();
+        let s = o.learned.last().unwrap();
+        assert_eq!((s.round, s.verdict.as_str(), s.skipped), (2, "undone", true));
+        assert!(!o.learned[0].skipped, "an undone kept change was tried");
     }
 
     #[test]

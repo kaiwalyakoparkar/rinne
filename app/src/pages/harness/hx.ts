@@ -1,6 +1,7 @@
 // The Harness screens' side of the contract with the backend (spec4: names and shapes fixed). Plain helpers below it.
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../i18n";
+import type { FinalCheck } from "./words";
 
 export type AnswerKind = "labels" | "choice" | "fields" | "text" | "yesno";
 export type Answer = string | string[] | Record<string, string> | null;
@@ -21,9 +22,10 @@ export type Overview = {
   name: string;
   job: string; answer_kind: AnswerKind; choices?: string[] | null; binary: boolean; now: Tally; before: Tally | null;
   history: { round: number; pct: number; verdict: string; of: number }[];
-  learned: { round: number; verdict: Verdict; reason: string; predicted: string; diff: string }[];
+  /** skipped: you skipped the idea (Ask me), so it was never tried; its verdict stays "undone". */
+  learned: { round: number; verdict: Verdict; reason: string; predicted: string; diff: string; skipped?: boolean }[];
   misses: { id: string; input: string; said: string; expected: Answer }[];
-  examples: Example[]; aside_count: number; check: Check; final: { right: number; of: number; before_right: number } | null; running: boolean;
+  examples: Example[]; aside_count: number; check: Check; final: FinalCheck | null; running: boolean;
   /** Not in the contract yet: when it last practised. Shown when the backend sends it. */
   last_ms?: number;
   /** The practice chosen at setup or for the last practice: Start practising / Practise more use it again. */

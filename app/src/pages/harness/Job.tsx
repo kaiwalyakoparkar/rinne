@@ -10,6 +10,7 @@ import { useLive } from "../loopStore";
 import { WorkflowDetails } from "../Harness";
 import { Answer, answerText, Check, Example, GithubPick, hx, newId, Overview, practiceOf, readSaid, tallyText } from "./hx";
 import { AnswerView, CheckSummary, Diff, Switch, TryCheck } from "./parts";
+import { finalText } from "./words";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
 import { AnswerCell, GithubPanel } from "./Examples";
 import { ScheduleDialog } from "../Schedule";
@@ -74,11 +75,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
           <button type="button" className="btn btn--secondary" onClick={() => go_(exRef)}>{t("Add examples")}</button>
         </div>
       </header>
-      {o.final && (
-        <p className="hx-final">{icons.check}{o.binary
-          ? t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).", { of: o.final.of, right: o.final.right, before: o.final.before_right })
-          : t("Checked on the set-aside examples: {pct} % (it was {before} % before).", { pct: Math.round((100 * o.final.right) / Math.max(1, o.final.of)), before: Math.round((100 * o.final.before_right) / Math.max(1, o.final.of)) })}</p>
-      )}
+      {o.final && <p className="hx-final">{icons.check}{finalText(o.final, o.binary)}</p>}
       <Story name={name} binary={o.binary} running={running} onChanged={load} onError={onError} />
       <Learned name={name} o={o} instructions={instr} onChanged={load} onError={onError} />
       <Misses name={name} o={o} onChanged={load} onError={onError} />
@@ -115,7 +112,7 @@ function Learned({ name, o, instructions, onChanged, onError }: { name: string; 
           {[...o.learned].reverse().map((l) => (
             <li key={l.round}>
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                <span className={`chip ${VERDICT[l.verdict]?.[0] ?? "chip--neutral"}`}>{VERDICT[l.verdict]?.[1] ?? l.verdict}</span>
+                {l.skipped ? <span className="chip chip--neutral">{t("You skipped it")}</span> : <span className={`chip ${VERDICT[l.verdict]?.[0] ?? "chip--neutral"}`}>{VERDICT[l.verdict]?.[1] ?? l.verdict}</span>}
                 <b style={{ flex: 1, minWidth: 200 }}>{l.reason}</b>
                 {l.verdict === "kept" && <button type="button" className="btn btn--ghost btn--sm" disabled={busy === l.round} onClick={() => undo(l.round)}>{busy === l.round ? t("Undoing and checking again…") : t("Undo this change")}</button>}
               </div>

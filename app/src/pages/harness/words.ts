@@ -73,7 +73,6 @@ const STORY: Record<string, string> = {
   blocked: t("It broke one of the coach's safety rules, so the change was undone."),
   final_check: t("Checking on the {aside} set-aside examples…"),
   done: t("Finished practising: {right} of {of} right (it was {before_right} of {of} at the start)."),
-  final: t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before)."),
   final_skipped: t("Nothing changed, so there was nothing new to check on the set-aside examples."),
   undo: t("You undid the change from practice {round}. Checking again…"),
   stopped: t("Stopped. The instructions stay as the last kept change left them."),
@@ -88,9 +87,20 @@ const STORY_PCT: Record<string, string> = {
 };
 const IDEA_SHORT = t("The coach suggests: {reason}");
 
+export type FinalCheck = { right: number; of: number; before_right: number; pct?: number | null; before_pct?: number | null };
+/** The check on the set-aside examples, worded by the same rule as every result (Check::binary): "3 of 4 right" for
+ * right/wrong checks, else a percentage (a final check from before percentages were kept: right of n). The job page's
+ * result and the story both say it with this. */
+export function finalText(f: FinalCheck, binary: boolean): string {
+  if (binary) return t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before} of {of} before).", { of: f.of, right: f.right, before: f.before_right });
+  const pct = (p: number | null | undefined, right: number) => Math.round(p ?? (100 * right) / Math.max(1, f.of));
+  return t("Checked on the set-aside examples: {pct} % (it was {before} % before).", { pct: pct(f.pct, f.right), before: pct(f.before_pct, f.before_right) });
+}
+
 /** A story line in words. Percents are rounded; a missing {name} stays empty. */
 export function storyText(key: string, vars: Record<string, string | number>, binary: boolean): string {
   let k = key.replace(/^harness\.story\./, "");
+  if (k === "final") return finalText(vars as unknown as FinalCheck, binary);
   if (k === "blocked" && STORY[`blocked.${vars.why_key}`]) k = `blocked.${vars.why_key}`; // which safety rule, by why_key
   const text = (k === "idea" && !String(vars.predicted ?? "").trim()) ? IDEA_SHORT : (!binary && STORY_PCT[k]) || STORY[k];
   if (!text) return key;
