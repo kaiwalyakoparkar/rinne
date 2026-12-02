@@ -14,6 +14,7 @@ import { Confirm, Menu } from "./Roster";
 import { duration, Item, rowsOf } from "./rows";
 import { BotInfo, ChatRow, ChatView, dayOf, pref, timeOf } from "./types";
 import { hush, speak, useSpeaking, voicePref } from "./voice";
+import { AttachChip, pasteFiles, useDrop } from "./attach";
 
 const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔"];
 /** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
@@ -142,6 +143,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const folder = live && b.folder_ask;
   const working = live && b.activity === "working";
   const current = v?.current ?? true;
+  const addFiles = (l: string[]) => setFiles((f) => [...f, ...l.filter((x) => !f.includes(x))]);
 
   const load = useRef(() => {});
   useEffect(() => {
@@ -217,6 +219,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const blocked = trust || !!folder || !!asking;
   const limit = current && live && v?.limit;
   const ended = !live && items.length > 0;
+  const over = useDrop(b.slug, current && live && !blocked, addFiles, onError);
   let lastDay = "";
 
   return (
@@ -288,12 +291,12 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
           ? <form key={q.id} className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); run("bot_queue_set", { id: q.id, text: qEdit.text }, "change the message").then(() => setQEdit(null)); }}><textarea className="textarea" rows={2} autoFocus aria-label="Waiting message" value={qEdit.text} onChange={(e) => setQEdit({ id: q.id, text: e.target.value })} /><button className="btn btn--primary btn--sm">Save</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setQEdit(null)}>Cancel</button></form>
           : <div key={q.id} className="bt-mem"><span className="bt-clamp" style={{ flex: 1, minWidth: 0 }}>{q.schedule && <span className="bt-pin">{q.schedule.startsWith("flow ") ? "From a flow" : "From a schedule"}{q.separate ? " · in a new chat" : ""}</span>}{q.text.replace(SCHED, "")}</span>{live && !blocked && <button className="btn btn--ghost btn--sm" title={working ? "Stops what it is doing and sends this" : "Send this now"} onClick={() => run("bot_queue_now", { id: q.id }, "send the message")}>Send now</button>}<button className="btn btn--ghost btn--sm" onClick={() => setQEdit({ ...q })}>Edit</button><button className="btn btn--ghost btn--sm" onClick={() => run("bot_queue_set", { id: q.id, text: null }, "remove the message")}>Remove</button></div>)}
       </section>}
-      {current && <form className="bt-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {files.length > 0 && <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>{files.map((f) => <span key={f} className="chip chip--neutral">{f.split("/").pop()}<button type="button" className="bt-x" aria-label={`Do not send ${f.split("/").pop()}`} onClick={() => setFiles(files.filter((x) => x !== f))}>✕</button></span>)}</div>}
+      {current && <form className="bt-composer" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); send(); }}>
+        {files.length > 0 && <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>{files.map((f) => <AttachChip key={f} slug={b.slug} path={f} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}</div>}
         <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
-          <button type="button" className="btn--icon" style={{ height: 40 }} aria-label="Attach files" title="Attach files" disabled={!live || blocked} onClick={() => invoke<string[]>("bot_attach", { slug: b.slug }).then((l) => setFiles((f) => [...f, ...l]), (e) => onError(failed("attach", e)))}>{icons.files}</button>
+          <button type="button" className="btn--icon" style={{ height: 40 }} aria-label="Attach files" title="Attach files (or drop them here, or paste)" disabled={!live || blocked} onClick={() => invoke<string[]>("bot_attach", { slug: b.slug }).then(addFiles, (e) => onError(failed("attach", e)))}>{icons.files}</button>
           <button type="button" className="btn--icon" style={{ height: 40 }} aria-label="Dictate" title="Dictate with macOS (it types into the box; nothing is sent until you press Send)" disabled={!live || blocked} onClick={() => { area.current?.focus(); invoke("bot_dictate").catch((e) => onError(failed("start dictation", e))); }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" strokeLinecap="round" /></svg></button>
-          <textarea ref={area} className="textarea" rows={Math.min(8, text.split("\n").length)} aria-label={`Message ${b.name}`} title="Enter to send · Shift+Enter for a new line" placeholder={trust ? "Answer the trust question above first" : folder ? "Answer the folder question above first" : asking ? "Answer or skip its question first" : live ? `Message ${b.name}` : `${ended || b.state ? "Restart" : "Start"} ${b.name} to message it`} disabled={!live || blocked} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea ref={area} className="textarea" rows={Math.min(8, text.split("\n").length)} aria-label={`Message ${b.name}`} title="Enter to send · Shift+Enter for a new line" placeholder={trust ? "Answer the trust question above first" : folder ? "Answer the folder question above first" : asking ? "Answer or skip its question first" : live ? `Message ${b.name}` : `${ended || b.state ? "Restart" : "Start"} ${b.name} to message it`} disabled={!live || blocked} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => pasteFiles(b.slug, e, addFiles, onError)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || !e.shiftKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           {working && !text.trim() && !files.length
             ? <button type="button" className="btn btn--secondary btn--sm" style={{ minHeight: 40 }} title="Interrupt what it is doing now. It keeps its chat; type to carry on." onClick={() => run("bot_pause", {}, "interrupt the bot")}>Interrupt</button>

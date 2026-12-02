@@ -423,9 +423,26 @@ pub fn attach(home: &Path, slug: &str, src: &Path) -> Result<PathBuf> {
     if m.len() > 100 * 1024 * 1024 {
         bail!("{} is over 100 MB.", src.display());
     }
+    let (p, mut out) = new_attachment(home, slug, &src.file_name().unwrap_or_default().to_string_lossy())?;
+    std::io::copy(&mut fs::File::open(&src)?, &mut out)?;
+    Ok(p)
+}
+
+/// A pasted file (an image from the clipboard): its bytes into the bot's attachments/. Returns the new path.
+pub fn attach_bytes(home: &Path, slug: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    read(home, slug)?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        bail!("{name} is over 20 MB.");
+    }
+    let (p, mut out) = new_attachment(home, slug, name)?;
+    std::io::Write::write_all(&mut out, bytes)?;
+    Ok(p)
+}
+
+/// A new, empty file in the bot's attachments/ under a plain, unused name made from `raw`.
+fn new_attachment(home: &Path, slug: &str, raw: &str) -> Result<(PathBuf, fs::File)> {
     let d = dir(home, slug).join("attachments");
     fs::create_dir_all(&d)?;
-    let raw = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let name: String = raw.chars().map(|c| if c.is_alphanumeric() || "._- ".contains(c) { c } else { '-' }).collect::<String>().trim_start_matches('.').to_owned();
     let name = if name.trim().is_empty() { "file".to_owned() } else { name };
     let (stem, ext) = match name.rsplit_once('.') { Some((s, x)) => (s.to_owned(), format!(".{x}")), None => (name.clone(), String::new()) };
@@ -433,10 +450,7 @@ pub fn attach(home: &Path, slug: &str, src: &Path) -> Result<PathBuf> {
         let p = d.join(if i == 1 { name.clone() } else { format!("{stem}-{i}{ext}") });
         // create_new: never writes over an earlier attachment, nor through a planted symlink.
         match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut out) => {
-                std::io::copy(&mut fs::File::open(&src)?, &mut out)?;
-                return Ok(p);
-            }
+            Ok(out) => return Ok((p, out)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
@@ -689,6 +703,9 @@ Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() }
         assert!(attachment(t.path(), "a", "my- file.txt").is_ok());
         std::os::unix::fs::symlink(&src, a.with_file_name("out")).unwrap();
         for bad in ["", "..", "../bot.md", ".x", "out", "none"] { assert!(attachment(t.path(), "a", bad).is_err(), "{bad}"); }
+        let pasted = attach_bytes(t.path(), "a", "../../Screen Shot.png", b"png").unwrap();
+        assert_eq!(pasted.file_name().unwrap().to_str(), Some("-..-Screen Shot.png"), "a pasted name stays a plain name inside attachments/");
+        assert!(attach_bytes(t.path(), "a", "big", &vec![0; 20 * 1024 * 1024 + 1]).is_err());
     }
 
     #[test]

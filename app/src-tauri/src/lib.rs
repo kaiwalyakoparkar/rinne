@@ -264,6 +264,10 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
+            // Files dropped on the window: kept for bot_attach_dropped, so their paths never come from the page.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = ev {
+                bots::dropped(paths);
+            }
             // A closed window stops its streams; the sessions keep running.
             if let tauri::WindowEvent::Destroyed = ev {
                 let st = w.state::<AppState>();
@@ -517,7 +521,10 @@ pub fn run() {
             tables::table_delete,
             tables::table_import_csv,
             tables::table_export_csv,
-            bots::bot_dictate
+            bots::bot_dictate,
+            bots::bot_attach_dropped,
+            bots::bot_attach_bytes,
+            bots::bot_attachment_thumb
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -503,3 +503,7 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .tb-cols { max-width: 640px; }
 .tb-colrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px repeat(3, 32px); gap: 6px; align-items: center; }
 .tb-choices { grid-column: 1 / -1; }
+.bt-att { gap: 6px; padding-left: 4px; max-width: 100%; }
+.bt-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; flex: none; }
+.bt-composer[data-over] { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 12px; }
+.bt-composer[data-over]::before { content: "Drop to attach"; font-size: 12px; font-weight: 600; color: var(--ink-2); }

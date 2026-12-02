@@ -133,7 +133,7 @@ export const botHandlers: Record<string, (a: Any) => unknown> = {
   bot_skills: () => [["changelog", "Yours"], ["code-review", "Yours"], ["deploy", "This repo"], ["docs:style", "Plugin docs"], ["pdf", "Yours"], ["qa:smoke", "Plugin qa"]],
   bot_files: () => ({ copy: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", changes: ["src/upload/chunk.ts"], attachments: [["crash log.txt", 8400], ["screenshot.png", 420000]], chats: 3, chat_bytes: 1770000 }),
   bot_attach: () => ["/Users/you/Rinne/bots/triage-bot/attachments/crash log.txt"],
-  bot_attachment_remove: () => null, bot_reveal: () => null, bot_open_link: () => null, bot_dictate: () => null,
+  bot_attachment_remove: () => null, bot_reveal: () => null, bot_open_link: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: () => null,
   bot_history_delete: () => { for (const k in earlier) delete earlier[k]; return 2; },
   channel_list: () => channels.map((c) => c.channel),
   channel_save: ({ channel: c }) => { const slug = c.slug || slugOf(c.name); if (c.slug) ch(slug).channel = c; else channels.push({ channel: { ...c, slug }, memory: "", max_hops: 6, running: null, messages: [] }); return slug; },

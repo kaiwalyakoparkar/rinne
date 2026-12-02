@@ -1165,6 +1165,60 @@ pub fn bot_attach(slug: String, app: tauri::AppHandle) -> Result<Vec<String>, St
     Ok(out)
 }
 
+/// Files dropped on Rinne's window, as macOS gave them (lib.rs, window event), and when.
+static DROPPED: Mutex<Option<(std::time::Instant, Vec<PathBuf>)>> = Mutex::new(None);
+
+pub(crate) fn dropped(paths: &[PathBuf]) {
+    *DROPPED.lock().unwrap_or_else(|p| p.into_inner()) = Some((std::time::Instant::now(), paths.to_vec()));
+}
+
+/// H4: the files just dropped on the window, copied to the bot's attachments. The paths come from macOS's drop event,
+/// never from the page; a drop counts once and for 30 s. Folders are skipped and named.
+#[tauri::command(async)]
+pub fn bot_attach_dropped(slug: String) -> Result<Vec<String>, String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    let Some((at, paths)) = DROPPED.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(vec![]) };
+    if at.elapsed() > Duration::from_secs(30) {
+        return Ok(vec![]);
+    }
+    let (mut out, mut bad) = (vec![], vec![]);
+    for p in paths.iter().take(20) {
+        match bots::attach(&home(), &slug, p) {
+            Ok(x) => out.push(x.to_string_lossy().into_owned()),
+            Err(x) => bad.push(format!("{x:#}")),
+        }
+    }
+    if out.is_empty() && !bad.is_empty() {
+        return Err(bad.join(" "));
+    }
+    Ok(out)
+}
+
+/// H4: a pasted file (base64 from the clipboard) into the bot's attachments.
+#[tauri::command(async)]
+pub fn bot_attach_bytes(slug: String, name: String, b64: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).map_err(|_| "That pasted file could not be read.")?;
+    bots::attach_bytes(&home(), &slug, if name.trim().is_empty() { "pasted" } else { &name }, &bytes).map(|p| p.to_string_lossy().into_owned()).map_err(e)
+}
+
+/// A small picture of an attached image for the message box: a data URL, only for images in this bot's attachments.
+#[tauri::command(async)]
+pub fn bot_attachment_thumb(slug: String, path: String) -> Result<Option<String>, String> {
+    use base64::Engine;
+    let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let p = bots::attachment(&home(), &slug, &name).map_err(e)?;
+    if bots::dir(&home(), &slug).join("attachments").join(&name) != Path::new(&path) {
+        return Err(format!("{path} is not one of this bot's attachments."));
+    }
+    let ext = name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
+    let mime = match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return Ok(None) };
+    if std::fs::metadata(&p).map_err(e)?.len() > 8 * 1024 * 1024 {
+        return Ok(None);
+    }
+    Ok(Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(&p).map_err(e)?))))
+}
+
 #[tauri::command(async)]
 pub fn bot_attachment_remove(slug: String, name: String) -> Result<(), String> {
     trash(&bots::attachment(&home(), &slug, &name).map_err(e)?)
