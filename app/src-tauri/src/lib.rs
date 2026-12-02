@@ -17,6 +17,7 @@ mod insight;
 mod keep;
 mod loops;
 mod native;
+mod panel;
 mod project;
 mod schedule;
 mod selftest;
@@ -314,6 +315,7 @@ pub fn run() {
             app.manage(flow::Flows::default());
             app.manage(keep::Kept::default());
             native::keep_awake(app.handle().clone());
+            panel::run(app.handle().clone());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
                 flow::init();
@@ -321,7 +323,8 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
             sessions::workspace_list,
             sessions::workspace_add,
             sessions::session_new,
@@ -505,8 +508,19 @@ pub fn run() {
             project::task_stop,
             project::task_output,
             project::project_free_notes,
-            project::project_remove
-        ])
+            project::project_remove,
+            panel::dock_glance,
+            panel::dock_open
+        ];
+            // Windows other than the main one get only their own commands (panel::may_invoke).
+            move |inv: tauri::ipc::Invoke| {
+                if !panel::may_invoke(inv.message.webview_ref().label(), inv.message.command()) {
+                    inv.resolver.reject("Not allowed from this window.");
+                    return true;
+                }
+                handler(inv)
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, ev| {

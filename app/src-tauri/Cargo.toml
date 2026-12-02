@@ -17,7 +17,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# tray-icon: the menu bar icon (panel.rs). unstable: child webviews for the browser window's tabs (browser.rs).
+tauri = { version = "2", features = ["tray-icon", "unstable"] }
 rinne-engine = { path = "../../engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -139,7 +139,13 @@ export default function App() {
     else if (id === "settings") { setSheet(null); go({ page: "settings" }); }
     else if (id === "welcome") { setSheet(null); go({ page: "onboarding" }); }
     else if (id === "theme") flipTheme();
+    else if (id.startsWith("open-term:")) { // the menu bar icon or the panel
+      const term = id.slice(10), b = botsRef.current.find((x) => x.terminal === term);
+      setSheet(null); go(b ? { page: "bots", bot: b.slug } : { page: "sessions", session: term });
+    }
   };
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
   useEffect(() => {
     if (!isTauri()) return;
     const un = listen<string>("menu", (e) => onMenu.current(e.payload));

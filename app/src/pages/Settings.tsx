@@ -7,7 +7,8 @@ import { ACTIONS, FIXED, keyLabel, loadPrefs, Prefs, pressed, SessionDefaults, s
 import { TestNotice } from "./Setup";
 import { MODELS, MODES } from "./sessions/NewSession";
 
-const ACCENTS: [string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
+const PLACES: [string, string][] = [["top-left", "Top left"], ["top-center", "Top centre"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["left-center", "Left edge"], ["right-center", "Right edge"]];
+const ACCENTS:[string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
 
 function Switch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }) {
   return <button role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="st-switch" onClick={() => onChange(!on)}><span /></button>;
@@ -54,6 +55,12 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         <LoginItem onError={onError} />
         <Line title="Keep the Mac awake while agents work" sub="The screen can still turn off. Closing the lid still sleeps."><Switch on={p.keep_awake === true} label="Keep awake" onChange={(v) => set("keep_awake", v)} /></Line>
         <Line title="Shell" sub="For plain terminal sessions. Claude Code itself always starts from zsh.">{pick1(p.shell ?? "/bin/zsh", shells.map((x) => [x, x]), "Shell", (v) => set("shell", v))}</Line>
+      </Section>
+      <Section title="At a glance" sub="What works, what needs you and what just finished, while Rinne is open.">
+        <Line title="Menu bar icon" sub="Shows how many need you. Its menu opens each one, Rinne, or quits."><Switch on={p.menu_bar === true} label="Menu bar icon" onChange={(v) => set("menu_bar", v)} /></Line>
+        <Line title="Floating panel" sub="A small window that stays on top of other apps. Click a row to open it."><Switch on={p.dock_panel === true} label="Floating panel" onChange={(v) => set("dock_panel", v)} /></Line>
+        <Line title="Panel place">{pick1(p.dock_place ?? "top-center", PLACES, "Panel place", (v) => set("dock_place", v))}</Line>
+        <Line title="Hide the panel when nothing is going on"><Switch on={p.dock_hide_idle !== false} label="Hide the panel when idle" onChange={(v) => set("dock_hide_idle", v)} /></Line>
       </Section>
       <Limits onError={onError} />
       <Defaults onError={onError} />
