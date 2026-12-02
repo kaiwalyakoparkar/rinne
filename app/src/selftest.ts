@@ -94,7 +94,7 @@ export async function selftest() {
     await shot("02-connect-ai");
     return "Signed in · Ready";
   });
-  await step("onboarding: GitHub status; the example is the 20 sample issues, not practised yet", async () => {
+  await step("onboarding: GitHub status; the example is the 20 sample issues, not practised yet; Start practising asks how much", async () => {
     await click("Continue");
     await waitFor("GitHub row", () => text().includes("GitHub CLI") && !text().includes("Checking…"), 30000);
     const gh = text().includes("Logged in") ? "GitHub signed in" : text().includes("Not installed") ? "gh not installed" : "gh not signed in";
@@ -107,7 +107,18 @@ export async function selftest() {
     await waitFor("its job page", () => document.querySelector(".hx-hero h1")?.textContent === "Tag issues");
     if (!text().includes("Not practised yet") || !button("Start practising")) throw new Error("a job that never practised should say so and offer Start practising");
     if (/\b0 %/.test(document.querySelector(".hx-hero")!.textContent ?? "")) throw new Error("shows 0 % for a job that never practised");
-    return `${gh}; Tag issues: not practised yet, Start practising offered`;
+    // Start practising asks how much first, with the cost; Escape closes it and nothing starts.
+    await click("Start practising");
+    const dlg = await waitFor("How much should it practise? dialog", () => document.querySelector<HTMLElement>('[role=dialog][aria-labelledby="hx-pd-h"]'));
+    const cost = await waitFor("its cost", () => dlg.textContent?.match(/About \d+ Claude runs[^.]*\./)?.[0], 15000);
+    const picked = [...dlg.querySelectorAll<HTMLLabelElement>("label.hx-pick")].find((l) => l.querySelector<HTMLInputElement>("input[type=radio]")?.checked)?.querySelector("b")?.textContent;
+    if (picked !== "Normal") throw new Error(`the job's own choice (Normal) is not picked: ${picked}`);
+    if (!dlg.contains(document.activeElement)) throw new Error("focus is not in the dialog");
+    await shot("03b-hx-how-much");
+    dlg.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await waitFor("Escape closes it", () => !document.querySelector('[role=dialog][aria-labelledby="hx-pd-h"]'), 3000);
+    if ((await invoke<{ running: boolean }[]>("workflow_list")).some((w) => w.running)) throw new Error("Escape started a practice");
+    return `${gh}; Tag issues: not practised yet; Start practising asks first: ${picked}, ${cost} Escape closed it`;
   });
   await step("harness: Details' tabs open; the right-answers tab decrypts them", async () => {
     await openDetails();

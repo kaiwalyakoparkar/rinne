@@ -5,8 +5,9 @@ import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
-import { DraftInfo, hx, Overview, practiceOf, tallyText } from "./hx";
+import { DraftInfo, hx, Overview, tallyText } from "./hx";
 import { Spark } from "./Job";
+import { PracticeDialog } from "./Setup";
 
 
 /** Examples → Try & check → Keep what helps, drawn simply. */
@@ -35,6 +36,7 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
   const [list, setList] = useState<WorkflowInfo[] | null>(null);
   const [views, setViews] = useState<Record<string, Overview | null>>({});
   const [drafts, setDrafts] = useState<DraftInfo[]>([]);
+  const [picking, setPicking] = useState("");
   useEffect(() => {
     api.workflowList().then((l) => {
       setList(l);
@@ -76,7 +78,7 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
           {list.map((w) => {
             const o = views[w.name], title = o?.name || w.title || w.name, running = w.running || o?.running, tried = !!o?.now.of;
             const state = running ? t("Practising now") : !w.has_cases ? t("Needs examples") : o?.last_ms && tried ? t("practised {when} ago", { when: since(o.last_ms) }) : null;
-            const start = () => o && hx.practise(w.name, practiceOf(o)).then(() => go({ page: "workflow", name: w.name })).catch((e) => onError(failed(t("start practising"), e)));
+            const start = () => setPicking(w.name);
             return (
               <li key={w.name} className="card hx-card">
                 <a href="#" className="hx-cardname" onClick={(e) => { e.preventDefault(); go({ page: "workflow", name: w.name }); }}>{title}</a>
@@ -96,6 +98,7 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
           })}
         </ul>
       )}
+      {picking && views[picking] && <PracticeDialog name={picking} o={views[picking]!} onClose={() => setPicking("")} onStarted={() => go({ page: "workflow", name: picking })} onError={onError} />}
     </div>
   );
 }

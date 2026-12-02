@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { api, failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { listWorkspaces, WsInfo } from "../Sessions";
-import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Preset, Template, uniqueName, withAside } from "./hx";
+import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Overview, practiceOf, Preset, Template, uniqueName, withAside } from "./hx";
 import { ANSWER_WORDS, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
 import { ExamplesStep } from "./Examples";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
@@ -165,6 +165,43 @@ function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p
         <textarea className="textarea" rows={6} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} />
         <span className="small hx-plain">{t("You can leave this as it is; it will improve them.")}</span>
       </label>
+    </div>
+  );
+}
+
+/** Start practising / Practise more on a job's page: question 4 (how much, what it costs, Ask me, More options) with
+ * the job's last choice picked, then it starts. Escape or Cancel closes it without starting. */
+export function PracticeDialog({ name, o, onClose, onStarted, onError }: { name: string; o: Overview; onClose: () => void; onStarted: () => void; onError: (m: string) => void }) {
+  // The estimate needs the job as a draft: its examples (set-aside ones marked) and its check.
+  const [d, setD] = useState<Draft>(() => ({ name: o.name || name, job: o.job, template: "", instructions: "", answer_kind: o.answer_kind, examples: o.examples, check: o.check, practice: practiceOf(o) }));
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLElement>("input:checked")?.focus();
+    return () => back?.focus();
+  }, []);
+  async function start() {
+    setBusy(true);
+    try { await hx.practise(name, d.practice); onStarted(); } catch (e) { onError(failed(t("start practising"), e)); setBusy(false); }
+  }
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="hx-pd-h" className="hx-overlay" onKeyDown={(e) => {
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+      if (e.key === "Tab" && box.current) { // keep Tab inside the dialog
+        const f = [...box.current.querySelectorAll<HTMLElement>("button:not(:disabled),input,select,summary")];
+        const edge = e.shiftKey ? f[0] : f[f.length - 1];
+        if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
+      }
+    }}>
+      <div ref={box} className="card card--pad hx-dialog">
+        <div className="row"><h2 id="hx-pd-h">{t("How much should it practise?")}</h2><button type="button" className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label={t("Close")}>✕</button></div>
+        <PracticeStep d={d} set={(p) => setD((x) => ({ ...x, ...p }))} onError={onError} />
+        <div className="row">
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>{busy ? t("Starting…") : t("Start practising")}</button>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>{t("Cancel")}</button>
+        </div>
+      </div>
     </div>
   );
 }

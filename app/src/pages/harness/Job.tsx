@@ -8,13 +8,14 @@ import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { useLive } from "../loopStore";
 import { WorkflowDetails } from "../Harness";
-import { Answer, answerText, Check, Example, GithubPick, hx, newId, Overview, practiceOf, readSaid, tallyText } from "./hx";
+import { Answer, answerText, Check, Example, GithubPick, hx, newId, Overview, readSaid, tallyText } from "./hx";
 import { AnswerView, CheckSummary, Diff, Switch, TryCheck } from "./parts";
 import { finalText } from "./words";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
 import { AnswerCell, GithubPanel } from "./Examples";
 import { ScheduleDialog } from "../Schedule";
 import { Story } from "./Story";
+import { PracticeDialog } from "./Setup";
 
 /** A tiny line of how often it was right, practice by practice. */
 export function Spark({ points, label }: { points: number[]; label: string }) /* points: 0–100 */ {
@@ -35,6 +36,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
   const [o, setO] = useState<Overview | null>(null);
   const [instr, setInstr] = useState("");
   const [gone, setGone] = useState("");
+  const [picking, setPicking] = useState(false);
   const live = useLive(name);
   const useRef_ = useRef<HTMLElement>(null);
   const exRef = useRef<HTMLElement>(null);
@@ -50,7 +52,8 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
   const running = o.running || (!!live && !live.summary && !live.error);
   const points = o.history.map((h) => h.pct);
   const tried = o.now.of > 0;
-  const practise = () => hx.practise(name, practiceOf(o)).then(load).catch((e) => onError(failed(t("start practising"), e)));
+  // How much, at what cost, then start: the same choice as setup's question 4.
+  const practise = () => setPicking(true);
   const go_ = (r: React.RefObject<HTMLElement | null>) => { r.current?.scrollIntoView({ block: "start" }); r.current?.querySelector<HTMLElement>("h2")?.focus(); };
   return (
     <div className="main hx-job">
@@ -76,6 +79,7 @@ export function JobPage({ name, tab, onError }: { name: string; tab?: string; on
         </div>
       </header>
       {o.final && <p className="hx-final">{icons.check}{finalText(o.final, o.binary)}</p>}
+      {picking && <PracticeDialog name={name} o={o} onClose={() => setPicking(false)} onStarted={() => { setPicking(false); load(); }} onError={onError} />}
       <Story name={name} binary={o.binary} running={running} onChanged={load} onError={onError} />
       <Learned name={name} o={o} instructions={instr} onChanged={load} onError={onError} />
       <Misses name={name} o={o} onChanged={load} onError={onError} />
