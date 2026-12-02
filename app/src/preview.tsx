@@ -70,10 +70,10 @@ const handlers: Record<string, (a: any) => unknown> = {
   ...botHandlers,
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => servers.map((x) => ({ ...x })),
-  connections_save: ({ server }) => { if (!/^[A-Za-z0-9_-]+$/.test(server.name)) throw "Name: letters, digits, - or _, like github."; if (server.token_env && !/^[A-Z0-9_]+$/.test(server.token_env)) throw "Token env var: capitals, digits and _, like GITHUB_TOKEN."; servers = [...servers.filter((x) => x.name !== server.name), server]; return null; },
+  connections_save: ({ server }) => { if (!/^[A-Za-z0-9_-]+$/.test(server.name)) throw "Name: letters, digits, - or _, like github."; if (server.token_env && !/^[A-Z0-9_]+$/.test(server.token_env)) throw "The key's name uses capitals, digits and _ only, like GITHUB_TOKEN."; servers = [...servers.filter((x) => x.name !== server.name), server]; return null; },
   connections_remove: ({ name }) => { servers = servers.filter((x) => x.name !== name); return null; },
   // ~3 s like a (cached) real answer; ?noclaude: Claude Code missing; ?claudefail: it did not answer.
-  connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Check again later.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
+  connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Press Check again in a minute.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
   github_login: () => "rinne--github-login",
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
   project_context: () => [{ workspace: "lantern", repo: "~/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"] }, { workspace: "harbor", repo: "~/code/harbor", files: [] }],

@@ -131,26 +131,30 @@ pub fn connections_save(server: Server) -> Result<(), String> {
         return Err("Name: letters, digits, - or _, like github.".into());
     }
     if server.name == "sessions" {
-        return Err("sessions is Rinne's own server; pick another name.".into());
+        return Err("Name: sessions is Rinne's own tool; pick another name.".into());
     }
     if server.target.trim().is_empty() {
-        return Err("Command or URL is empty.".into());
+        return Err("How to start it is empty. Give a command or a web address.".into());
     }
     let mut all = servers();
     all.retain(|s| s.name != server.name);
     if !server.token_env.is_empty() && !server.token_env.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
-        return Err("Token env var: capitals, digits and _, like GITHUB_TOKEN.".into());
+        return Err("The key's name uses capitals, digits and _ only, like GITHUB_TOKEN.".into());
     }
     all.push(server.clone());
-    fs::create_dir_all(home()).map_err(e)?;
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)
+    fs::create_dir_all(home()).map_err(unsaved)?;
+    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
+}
+
+fn unsaved(x: std::io::Error) -> String {
+    format!("Could not save the list of tools ({x}). Check that Rinne's folder can be written, then try again.")
 }
 
 #[tauri::command(async)]
 pub fn connections_remove(name: String) -> Result<(), String> {
     let mut all = servers();
     all.retain(|s| s.name != name);
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(e)
+    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
 }
 
 /// Enabled servers as mcp.json entries. A token is only ever a `${VAR}` reference that Claude Code expands from the
@@ -252,7 +256,7 @@ pub async fn connections_claude(fresh: bool) -> Result<ClaudeTools, String> {
         cmd.env_remove(k);
     }
     cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(45), cmd.output()).await.map_err(|_| "Claude Code did not answer within 45 seconds. Check again later.")?.map_err(e)?;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(45), cmd.output()).await.map_err(|_| "Claude Code did not answer within 45 seconds. Press Check again in a minute.")?.map_err(|x| format!("Could not start Claude Code ({x}). Check that claude runs in a terminal, then press Check again."))?;
     if !out.status.success() {
         return Err("Claude Code could not list its tools. Run claude mcp list in a terminal to see why.".into());
     }

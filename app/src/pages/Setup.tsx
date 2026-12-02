@@ -204,7 +204,7 @@ function ToolForm({ was, taken, onSave, onClose }: { was: Server | null; taken: 
     if (!f) return;
     const s = { name: f.name.trim(), target: f.target.trim(), enabled: was?.enabled ?? true, token_env: remote ? "" : f.token_env.trim() };
     if (s.name !== was?.name && taken.includes(s.name) && !clash) return setClash(true);
-    try { await onSave(s); } catch (e) { const m = String(e).replace(/^Error:\s*/, ""); setBad({ at: /^Token/.test(m) ? "key" : /^Command/.test(m) ? "target" : "name", m }); }
+    try { await onSave(s); } catch (e) { const m = String(e).replace(/^Error:\s*/, ""); setBad({ at: /^The key/.test(m) ? "key" : /^How to start/.test(m) ? "target" : /^Name/.test(m) ? "name" : "other", m }); }
   };
   const field = (at: "name" | "target" | "key", label: string, value: string, on: (v: string) => void, eg: string, help?: string) => (
     <div className="cn-field">
@@ -226,6 +226,7 @@ function ToolForm({ was, taken, onSave, onClose }: { was: Server | null; taken: 
         {field("name", t("Name"), f.name, (v) => set({ name: v }), t("e.g. playwright"), t("Letters, digits, - or _."))}
         {field("target", t("How to start it"), f.target, (v) => set({ target: v }), t("e.g. npx -y @playwright/mcp@latest"), t("A command like npx -y @playwright/mcp@latest, or a web address like https://mcp.context7.com/mcp."))}
         {!remote && field("key", t("Key from your shell (optional)"), f.token_env, (v) => set({ token_env: v }), t("e.g. GITHUB_TOKEN"), t("The name of a setting in your shell that holds the key, like GITHUB_TOKEN. Rinne passes the name on, never the key."))}
+        {bad?.at === "other" && <p className="small cn-err" role="alert">{bad.m}</p>}
         {clash && <p className="cn-clash" role="alert">{t("Replace the tool named {name}? The one you have now goes.", { name: f.name.trim() })}</p>}
         <div className="row"><button className="btn btn--primary btn--sm" disabled={!f.name.trim() || !f.target.trim()}>{clash ? t("Replace") : was ? t("Save") : t("Add tool")}</button><button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>{t("Cancel")}</button></div>
       </form>}
