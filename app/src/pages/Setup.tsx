@@ -164,7 +164,7 @@ export function Connections({ onError }: { onError: (m: string) => void }) {
       <section className="stack"><div className="row"><h2>{t("Tools")}</h2><span className="small">{t("Turn on what your agents can use. Applies to sessions started after the change.")}</span></div><ServerList onError={onError} /></section>
       <ContextCard />
       <WorkflowSwitches wfs={wfs} onError={onError} />
-      <p className="small">{t("Notifications, theme and shortcuts are in")}{" "}<a onClick={() => go({ page: "settings" })}>{t("Settings")}</a>. New here? <a onClick={() => go({ page: "onboarding" })}>{t("Show the welcome again")}</a> · <kbd>{t("⌘K")}</kbd> {" "}{t("jumps anywhere ·")}{" "}<kbd>⌘/</kbd> lists the shortcuts</p>
+      <p className="small">{t("Notifications, theme and shortcuts are in")}{" "}<a onClick={() => go({ page: "settings" })}>{t("Settings")}</a>{t(". New here?")}{" "}<a onClick={() => go({ page: "onboarding" })}>{t("Show the welcome again")}</a> · <kbd>{t("⌘K")}</kbd> {" "}{t("jumps anywhere ·")}{" "}<kbd>⌘/</kbd> {" "}{t("lists the shortcuts")}</p>
       <section className="stack"><h2>{t("Catalog")}</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
           {[[t("Agent CLIs"), [t("Claude Code"), t("Codex · planned")]], [t("MCP servers"), [t("Sessions (bundled)")]], [t("Workflows"), wfs.map((w) => w.name)]].map(([n, items]) => (
@@ -200,7 +200,7 @@ export function Home({ asks, onError }: { asks: Ask[]; onError: (m: string) => v
       <section className="stack" style={{ gap: 16 }}>
         <h1>{t("What do you need?")}</h1>
         <form className="card card--pad" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); start(); }} onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") start(); }}>
-          <label className="field">{t("Describe what you need")}<textarea className="textarea" rows={3} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Summarize issue #452 and suggest labels" /></label>
+          <label className="field">{t("Describe what you need")}<textarea className="textarea" rows={3} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("Summarize issue #452 and suggest labels")} /></label>
           <div role="radiogroup" aria-label={t("What to start")} className="row" style={{ flexWrap: "wrap" }}>
             {wfs.length > 0 && <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "workflow"} onChange={() => setRoute("workflow")} />{t("Workflow:")}<select className="input" style={{ minHeight: 32 }} value={wf} onChange={(e) => { setWf(e.target.value); setRoute("workflow"); }}>{wfs.map((w) => <option key={w.name}>{w.name}</option>)}</select></label>}
             <label className="row" style={{ gap: 6 }}><input type="radio" checked={route === "quick"} onChange={() => setRoute("quick")} />{t("Quick task")}{" "}<span className="small">{t("just an answer")}</span></label>

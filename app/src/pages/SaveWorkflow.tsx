@@ -20,7 +20,7 @@ export function SaveWorkflow({ slug, session, onClose, onError }: { slug: string
   }, [slug, session]);
   if (!d) return null;
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
-  const missing = !d.name.trim() ? t("Name") : d.inputs.some((i) => i.was && !i.name.trim()) ? t("a name for each input") : d.inputs.some((i) => i.was && !d.task.includes(i.was)) ? "inputs that appear in the task" : null;
+  const missing = !d.name.trim() ? t("Name") : d.inputs.some((i) => i.was && !i.name.trim()) ? t("a name for each input") : d.inputs.some((i) => i.was && !d.task.includes(i.was)) ? t("inputs that appear in the task") : null;
   async function save() {
     setBusy(true);
     try {

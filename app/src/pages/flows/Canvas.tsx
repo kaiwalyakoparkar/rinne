@@ -103,7 +103,7 @@ export function Canvas({ steps, notes, kindOf, onSteps, onNotes, onOpen }: { ste
             <div key={i} className="fc-box" role="group" tabIndex={0} aria-label={t("Step {x}: {name}. Arrow keys move it.", { x: i + 1, name: s.name })} data-linking={linking === i || undefined}
               style={{ left: at[i][0], top: at[i][1], width: W, height: H }} onPointerDown={(e) => down(e, "step", i)} onKeyDown={(e) => keys(e, i)}>
               <b className="fc-name">{i + 1}. {s.name || t("No name")}</b>
-              <span className="small fc-kind">{kindOf(s)}{s.when ? t(" · only if step {step} {x} “{text}”", { step: s.when.step, x: s.when.has ? "has" : "lacks", text: s.when.text }) : ""}</span>
+              <span className="small fc-kind">{kindOf(s)}{s.when ? (s.when.has ? t(" · only if step {step} has “{text}”", { step: s.when.step, text: s.when.text }) : t(" · only if step {step} lacks “{text}”", { step: s.when.step, text: s.when.text })) : ""}</span>
               <span className="fc-acts">
                 {linking === null && <button className="btn btn--ghost btn--sm" title={t("Choose a step that runs after this one")} onClick={() => { setSay(""); setLinking(i); }}>{t("Connect")}</button>}
                 {linking !== null && linking !== i && <button className="btn btn--secondary btn--sm" onClick={() => link(linking, i)}>{t("Runs after")}{" "}{linking + 1}</button>}

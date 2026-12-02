@@ -73,7 +73,7 @@ function Bars({ bars, label, fmt }: { bars: Bar[]; label: string; fmt: (n: numbe
   return (
     <div ref={ref} className="in-plot" style={{ height: H }}>
       {w > 0 && (
-        <svg width={w} height={H} role="img" tabIndex={0} aria-label={b ? `${dayText(b.at)}: ${b.lines.map((l) => l.join(" ")).join(", ")}` : `${label}. Use the left and right arrow keys to read each day.`}
+        <svg width={w} height={H} role="img" tabIndex={0} aria-label={b ? `${dayText(b.at)}: ${b.lines.map((l) => l.join(" ")).join(", ")}` : t("{label}. Use the left and right arrow keys to read each day.", { label: label })}
           onKeyDown={key} onBlur={() => setOn(null)} onMouseLeave={() => setOn(null)}>
           {[0, 0.5, 1].map((f) => (
             <g key={f}>

@@ -39,7 +39,7 @@ export function Teach({ slug, chat, botName, onClose, onError }: { slug: string;
 export function TaughtList({ slug, onError }: { slug: string; onError: (m: string) => void }) {
   const [list, setList] = useState<{ name: string; text: string }[] | null>(null);
   const [edit, setEdit] = useState<{ name: string; text: string } | null>(null);
-  const load = () => invoke<{ name: string; text: string }[]>("bot_taught", { slug }).then(setList).catch((e) => onError(failed("list taught skills", e)));
+  const load = () => invoke<{ name: string; text: string }[]>("bot_taught", { slug }).then(setList).catch((e) => onError(failed(t("list taught skills"), e)));
   useEffect(() => { load(); }, [slug]);
   if (!list) return null;
   return (

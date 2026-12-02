@@ -35,12 +35,12 @@ function Steps({ steps, working }: { steps: Item[]; working: boolean }) {
   return (
     <div className="bt-steps">
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn btn--ghost btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▾" : "▸"} {count(steps.length, "step")} · {working && steps.some((s) => s.step?.ms == null) ? "working" : duration(ms)}{bad > 0 && <span style={{ color: "var(--danger)" }}> · {bad} failed</span>}</button>
+        <button className="btn btn--ghost btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▾" : "▸"} {count(steps.length, "step")} · {working && steps.some((s) => s.step?.ms == null) ? "working" : duration(ms)}{bad > 0 && <span style={{ color: "var(--danger)" }}>{" "}{t("· {bad} failed", { bad: bad })}</span>}</button>
         {open && steps.length > 1 && <button className="btn btn--ghost btn--sm" aria-pressed={at != null} onClick={() => setAt(at == null ? 0 : null)}>{at == null ? t("Replay") : t("Show list")}</button>}
       </div>
       {open && cur && (
         <div className="bt-replay" tabIndex={0} role="group" aria-label={t("Replay")} onKeyDown={(e) => { if (e.key === "ArrowRight") setAt(Math.min(steps.length - 1, at! + 1)); if (e.key === "ArrowLeft") setAt(Math.max(0, at! - 1)); }}>
-          <div className="row" style={{ gap: 8 }}><button className="btn btn--secondary btn--sm" disabled={at === 0} onClick={() => setAt(at! - 1)}>{t("Back")}</button><button className="btn btn--secondary btn--sm" disabled={at === steps.length - 1} onClick={() => setAt(at! + 1)}>{t("Next")}</button><span className="small">{t("Step")}{" "}{at! + 1} of {steps.length}</span><span className="small" style={{ marginLeft: "auto" }}>{timeOf(cur.at)}{cur.step?.ms != null ? ` · ${duration(cur.step.ms)}` : ""}</span></div>
+          <div className="row" style={{ gap: 8 }}><button className="btn btn--secondary btn--sm" disabled={at === 0} onClick={() => setAt(at! - 1)}>{t("Back")}</button><button className="btn btn--secondary btn--sm" disabled={at === steps.length - 1} onClick={() => setAt(at! + 1)}>{t("Next")}</button><span className="small">{t("Step {n} of {total}", { n: at! + 1, total: steps.length })}</span><span className="small" style={{ marginLeft: "auto" }}>{timeOf(cur.at)}{cur.step?.ms != null ? ` · ${duration(cur.step.ms)}` : ""}</span></div>
           <b>{cur.text}{cur.step?.failed && <span style={{ color: "var(--danger)" }}> {" "}{t("· failed")}</span>}</b>
           {body(cur)}
         </div>
@@ -71,14 +71,14 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
   if (it.kind === "user") {
     return (
       <div className="bt-msg bt-msg--you" id={`m-${it.id}`} data-hit={hit || undefined}>
-        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>pinned</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{it.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">{t("From a schedule")}</span>{it.text.replace(SCHED, "")}</> : it.text}<span className="bt-time">{timeOf(it.at)}</span></div>
+        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{it.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">{t("From a schedule")}</span>{it.text.replace(SCHED, "")}</> : it.text}<span className="bt-time">{timeOf(it.at)}</span></div>
         {foot}{tools}
       </div>
     );
   }
   return (
     <div className="bt-msg" id={`m-${it.id}`} data-hit={hit || undefined}>
-      <div className="bt-them"><Avatar b={b} size={28} /><div style={{ flex: 1, minWidth: 0 }}>{pinned && <span className="bt-pin" title={t("Pinned")}>pinned</span>}<Md text={it.text} /><span className="bt-time">{timeOf(it.at)}</span>{foot}</div></div>
+      <div className="bt-them"><Avatar b={b} size={28} /><div style={{ flex: 1, minWidth: 0 }}>{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}<Md text={it.text} /><span className="bt-time">{timeOf(it.at)}</span>{foot}</div></div>
       {tools}
     </div>
   );
@@ -91,18 +91,18 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
   const [arch, setArch] = useState(false);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const [past, setPast] = useState<Past[] | null>(null);
-  const load = () => invoke<ChatRow[]>("bot_chats", { slug: b.slug, q }).then(setRows).catch((e) => onError(failed("list the chats", e)));
+  const load = () => invoke<ChatRow[]>("bot_chats", { slug: b.slug, q }).then(setRows).catch((e) => onError(failed(t("list the chats"), e)));
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [b.slug, q]);
   const name = (r: ChatRow, n: string, archived: boolean) => invoke("bot_chat_name", { slug: b.slug, id: r.id, name: n, archived }).then(() => { setEdit(null); load(); }, (e) => onError(failed(t("change the chat"), e)));
   const shown = (rows ?? []).filter((r) => q || r.archived === arch);
   return (
     <div className="bt-chats card" role="dialog" aria-label={t("Chats")}>
       <div className="row" style={{ gap: 8 }}><input className="input sx-search" type="search" autoFocus aria-label={t("Search all chats")} placeholder={t("Search all chats")} value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn btn--secondary btn--sm" onClick={onNew}>{t("New chat")}</button></div>
-      <div className="row" style={{ gap: 8 }}><div className="seg sx-seg" role="tablist"><button role="tab" aria-selected={!arch && !past} onClick={() => { setPast(null); setArch(false); }}>{t("Chats")}</button><button role="tab" aria-selected={arch && !past} onClick={() => { setPast(null); setArch(true); }}>{t("Archived")}</button><button role="tab" aria-selected={!!past} onClick={() => invoke<Past[]>("bot_past_chats", { slug: b.slug }).then(setPast, (e) => onError(failed("list past conversations", e)))}>{t("Past")}</button></div></div>
+      <div className="row" style={{ gap: 8 }}><div className="seg sx-seg" role="tablist"><button role="tab" aria-selected={!arch && !past} onClick={() => { setPast(null); setArch(false); }}>{t("Chats")}</button><button role="tab" aria-selected={arch && !past} onClick={() => { setPast(null); setArch(true); }}>{t("Archived")}</button><button role="tab" aria-selected={!!past} onClick={() => invoke<Past[]>("bot_past_chats", { slug: b.slug }).then(setPast, (e) => onError(failed(t("list past conversations"), e)))}>{t("Past")}</button></div></div>
       {past && <div style={{ overflow: "auto", minHeight: 0 }}>
         <p className="small" style={{ padding: "0 8px" }}>{t("Conversations you had with Claude Code in {pop}. Importing one copies it here as a read-only chat; the bot does not continue it.", { pop: b.repo.split("/").pop() })}</p>
         {!past.length && <p className="small" style={{ padding: 8 }}>{t("No Claude Code conversations in this repo yet.")}</p>}
-        {past.map((p) => <div key={p.id} className="bt-row"><span className="sx-text" style={{ flex: 1, padding: "6px 8px" }}><span className="sx-trunc" style={{ fontWeight: 500 }}>{p.title}</span><span className="small">{since(p.at_ms)} ago</span></span>
+        {past.map((p) => <div key={p.id} className="bt-row"><span className="sx-text" style={{ flex: 1, padding: "6px 8px" }}><span className="sx-trunc" style={{ fontWeight: 500 }}>{p.title}</span><span className="small">{t("{since} ago", { since: since(p.at_ms) })}</span></span>
           {p.imported ? <span className="small" style={{ padding: 8 }}>{t("Imported")}</span> : <button className="btn btn--ghost btn--sm" onClick={() => invoke("bot_past_import", { slug: b.slug, id: p.id }).then(() => { setPast(past.map((x) => (x.id === p.id ? { ...x, imported: true } : x))); load(); }, (e) => onError(failed(t("import the conversation"), e)))}>{t("Import")}</button>}</div>)}
       </div>}
       {!past && <div style={{ overflow: "auto", minHeight: 0 }}>
@@ -110,7 +110,7 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
         {shown.map((r) => (
           <div key={r.id} className="bt-row" aria-current={r.id === view?.id ? "true" : undefined}>
             {edit?.id === r.id ? <input className="input sx-search" autoFocus aria-label={t("Chat name")} maxLength={80} value={edit.name} onChange={(e) => setEdit({ id: r.id, name: e.target.value })} onBlur={() => name(r, edit.name, r.archived)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLElement).blur(); if (e.key === "Escape") setEdit(null); }} /> : <>
-              <button className="bt-rowbtn" onClick={() => onOpen(r)}><span className="sx-text"><span className="sx-trunc" style={{ fontWeight: 500 }}>{r.title}</span><span className="small">{r.current ? t("Running chat · ") : ""}{since(r.at_ms)} ago{r.archived ? t(" · archived") : ""}{r.resumable ? "" : t(" · earlier copy, read only")}</span></span></button>
+              <button className="bt-rowbtn" onClick={() => onOpen(r)}><span className="sx-text"><span className="sx-trunc" style={{ fontWeight: 500 }}>{r.title}</span><span className="small">{r.current ? t("Running chat · ") : ""}{since(r.at_ms)} {" "}{t("ago")}{r.archived ? t(" · archived") : ""}{r.resumable ? "" : t(" · earlier copy, read only")}</span></span></button>
               <Menu label={t("{title}: more", { title: r.title })} icon={icons.more}>{(close) => <>
                 <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setEdit({ id: r.id, name: r.title }); }}>{t("Rename")}</button>
                 <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); name(r, r.title, !r.archived); }}>{r.archived ? t("Take out of archive") : t("Archive")}</button>
@@ -208,7 +208,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const mark = (kind: string, id: string, value?: string) => { run("bot_mark", { kind, id, value }, t("change the message")); };
   const quote = (t: string) => { setText((x) => `${t.trim().split("\n").slice(0, 12).map((l) => `> ${l}`).join("\n")}\n\n${x}`); area.current?.focus(); };
   async function send() {
-    const body = [text.trim(), ...(files.length ? [`Attached files:\n${files.join("\n")}`] : [])].filter(Boolean).join("\n\n");
+    const body = [text.trim(), ...(files.length ? [`Attached files:\n${files.join("\n")}`] : [])].filter(Boolean).join("\n\n"); // i18n: English (sent to the bot)
     if (!body) return;
     try {
       const r = await invoke<string>("bot_post", { slug: b.slug, text: body });
@@ -287,7 +287,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
                 </Fragment>
               );
             })}
-            {current && local.map((m) => <div key={m.at} className="bt-msg bt-msg--you"><div className="bt-you" style={{ opacity: 0.7 }}>{m.text}<span className="bt-time">sending</span></div></div>)}
+            {current && local.map((m) => <div key={m.at} className="bt-msg bt-msg--you"><div className="bt-you" style={{ opacity: 0.7 }}>{m.text}<span className="bt-time">{t("sending")}</span></div></div>)}
             {trust && b.terminal && <TrustCard id={b.terminal} copy={b.copy ?? ""} onError={onError} />}
             {folder && <FolderCard slug={b.slug} folder={folder} onDone={onRefresh} onError={onError} />}
             {working && current && items.length > 0 && !asking && <div className="small row" style={{ gap: 8 }}><span className="dot live-dot" style={{ background: "var(--accent)" }} />{t("Working…")}</div>}

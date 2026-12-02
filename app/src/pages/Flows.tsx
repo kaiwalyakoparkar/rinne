@@ -164,7 +164,7 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
             <h2 style={{ marginBottom: 12 }}>{t("In short")}</h2>
             <ol className="fl-diagram">
               <li><span className="fl-node fl-node--start">{t("By hand, schedule or webhook")}</span></li>
-              {f.steps.map((s, i) => <li key={i}><span className="fl-node"><b>{i + 1}. {s.name || t("No name")}</b><span className="small">{kindOf(s)}</span>{s.after != null && <span className="small">{s.after.length ? `after ${s.after.map((d) => d + 1).join(", ")}` : t("at the start")}</span>}{s.when && <span className="small">{t("only if step")}{" "}{s.when.step} {s.when.has ? "has" : "lacks"} “{s.when.text}”</span>}{uses(s.text).length > 0 && <span className="small">uses {uses(s.text).join(", ")}</span>}</span></li>)}
+              {f.steps.map((s, i) => <li key={i}><span className="fl-node"><b>{i + 1}. {s.name || t("No name")}</b><span className="small">{kindOf(s)}</span>{s.after != null && <span className="small">{s.after.length ? `after ${s.after.map((d) => d + 1).join(", ")}` : t("at the start")}</span>}{s.when && <span className="small">{s.when.has ? t("only if step {step} has “{text}”", { step: s.when.step, text: s.when.text }) : t("only if step {step} lacks “{text}”", { step: s.when.step, text: s.when.text })}</span>}{uses(s.text).length > 0 && <span className="small">{t("uses {join}", { join: uses(s.text).join(", ") })}</span>}</span></li>)}
             </ol>
           </section>
           {f.id && <section className="stack" aria-label={t("Schedules and webhooks")}><h2>{t("Schedules and webhooks")}</h2><RoutineList target={{ kind: "flow", slug: f.id }} onError={onError} /></section>}
@@ -208,7 +208,7 @@ function StepOrder({ i, steps, onChange }: { i: number; steps: Step[]; onChange:
   const w = steps[i].when;
   return (
     <details className="small" open={steps[i].after != null || !!w}>
-      <summary style={{ cursor: "pointer" }}>{t("Runs")}{" "}{mine.length ? `after ${mine.map((d) => `step ${d + 1}`).join(" and ")}` : t("at the start")}{w ? t(", only if step {step} {x} “{text}”", { step: w.step, x: w.has ? "has" : "lacks", text: w.text }) : ""}</summary>
+      <summary style={{ cursor: "pointer" }}>{t("Runs")}{" "}{mine.length ? t("after {steps}", { steps: mine.map((d) => t("step {n}", { n: d + 1 })).join(t(" and ")) }) : t("at the start")}{w ? (w.has ? t(", only if step {step} has “{text}”", { step: w.step, text: w.text }) : t(", only if step {step} lacks “{text}”", { step: w.step, text: w.text })) : ""}</summary>
       <div className="stack" style={{ gap: 8, paddingTop: 8 }}>
         <div className="row" role="group" aria-label={t("Step {x} runs after", { x: i + 1 })} style={{ gap: 12, flexWrap: "wrap" }}>
           {others.map(([k, o]) => {
@@ -222,7 +222,7 @@ function StepOrder({ i, steps, onChange }: { i: number; steps: Step[]; onChange:
             <option value="">{t("Always")}</option>
             {looks.map((k) => <option key={k} value={k + 1}>{t("Only if step")}{" "}{k + 1}{t("’s answer")}</option>)}
           </select>
-          {w && <select className="input" aria-label={t("Has or lacks")} value={w.has ? "has" : "lacks"} onChange={(e) => onChange({ when: { ...w, has: e.target.value === "has" } })}><option value="has">contains</option><option value="lacks">{t("does not contain")}</option></select>}
+          {w && <select className="input" aria-label={t("Has or lacks")} value={w.has ? "has" : "lacks"} onChange={(e) => onChange({ when: { ...w, has: e.target.value === "has" } })}><option value="has">{t("contains")}</option><option value="lacks">{t("does not contain")}</option></select>}
           {w && <input className="input" aria-label={t("Text to look for")} maxLength={200} value={w.text} placeholder="bug" onChange={(e) => onChange({ when: { ...w, text: e.target.value } })} />}
         </div>
         {!looks.length && <span>{t("To run only on some answers, make it run after a step that answers.")}</span>}
@@ -253,7 +253,7 @@ function RunCard({ r }: { r: Run }) {
   const [open, setOpen] = useState(r.state === "running");
   return (
     <section className="card card--list">
-      <button className="li fl-runhead" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden="true">{open ? "▾" : "▸"}</span><Chip s={r.state} /><span>{when(r.at_ms)}</span><span className="small">{TRIGGER[r.trigger] ?? r.trigger}</span><span className="small" style={{ marginLeft: "auto" }}>{r.steps.filter((s) => s.state === "done").length} of {count(r.steps.length, "step")} done</span></button>
+      <button className="li fl-runhead" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden="true">{open ? "▾" : "▸"}</span><Chip s={r.state} /><span>{when(r.at_ms)}</span><span className="small">{TRIGGER[r.trigger] ?? r.trigger}</span><span className="small" style={{ marginLeft: "auto" }}>{t("{length} of {count} done", { length: r.steps.filter((s) => s.state === "done").length, count: count(r.steps.length, "step") })}</span></button>
       {open && (r.input.text || r.input.data) && <div className="li small" style={{ overflowWrap: "anywhere" }}>{t("Input:")}{" "}{r.input.text}{r.input.data && <span>{" "}{t("(webhook data, {length} characters)", { length: r.input.data.length })}</span>}</div>}
       {open && r.steps.map((s, i) => {
         const to = stepRoute(s);

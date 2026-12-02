@@ -183,7 +183,7 @@ function Row({ s, act, onEdit }: { s: ScheduleInfo; act: (what: string, cmd: str
       {ran && <p role="status" className="small" style={{ color: ran.result === "failed" ? "var(--danger)" : undefined }}>{RESULT[ran.result][0]}. {ran.reason} {route && <a role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go(route)} onClick={() => go(route)}>{t("Open")}</a>}</p>}
       {deleting && (
         <div role="alert" className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <span className="small" style={{ flex: 1, minWidth: 200 }}>{t("Delete")}{" "}{s.name}{t("? It stops running")}{s.webhook ? t(" and its webhook address stops working") : ""}. Sessions it started stay, and so does its history in the calendar.</span>
+          <span className="small" style={{ flex: 1, minWidth: 200 }}>{t("Delete")}{" "}{s.name}{t("? It stops running")}{s.webhook ? t(" and its webhook address stops working") : ""}{t(". Sessions it started stay, and so does its history in the calendar.")}</span>
           <button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => act(`delete ${s.name}`, "schedule_delete", { id: s.id })}>{t("Delete schedule")}</button>
           <button className="btn btn--ghost btn--sm" onClick={() => setDeleting(false)}>{t("Keep it")}</button>
         </div>
@@ -282,7 +282,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
           {(kind === "daily" || kind === "weekdays" || kind === "weekly") && <label className="field">{t("Time")}<input className="input" type="time" value={hhmm(time)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!isNaN(h) && !isNaN(m)) setTime(h * 60 + m); }} /></label>}
         </div>
         {kind === "weekly" && <div className="row" role="group" aria-label={t("Days")} style={{ gap: 4, flexWrap: "wrap" }}>{DAYS.map((d, i) => <button key={d} type="button" className={`btn btn--sm ${days.includes(i) ? "btn--primary" : "btn--secondary"}`} aria-pressed={days.includes(i)} aria-label={d} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d.slice(0, 3)}</button>)}</div>}
-        <p className="small" role="status">{whenWords(when)}{kind === "manual" ? "" : t(", your Mac’s local time")}. If the last run is still working, that run is skipped.</p>
+        <p className="small" role="status">{whenWords(when)}{kind === "manual" ? "" : t(", your Mac’s local time")}{t(". If the last run is still working, that run is skipped.")}</p>
         {to?.kind === "project" && <div className="sc-two">
           <label className="field">{t("Model")}<select className="input" value={model} onChange={(e) => setModel(e.target.value)}>{[["", t("Default")], ["opus", t("Opus")], ["sonnet", t("Sonnet")], ["haiku", t("Haiku")]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className="field">{t("Effort")}<select className="input" value={effort} onChange={(e) => setEffort(e.target.value)}>{["", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v} value={v}>{v || t("Default")}</option>)}</select></label>
@@ -316,7 +316,7 @@ function GitHubWatch({ id, watch, onError }: { id: string; watch: GhWatch | null
       <span className="small">{t("Starts it when something new appears in a repository, looked up with your GitHub CLI (read only). Each item once; its text is added as untrusted data.")}</span>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <input className="input mono" aria-label={t("Repository")} placeholder="owner/name" value={w.repo} style={{ flex: "1 1 180px" }} onChange={(e) => setW({ ...w, repo: e.target.value.trim() })} />
-        <label className="row small" style={{ gap: 6 }}>every<select className="input" aria-label={t("Look every")} value={w.every} onChange={(e) => setW({ ...w, every: Number(e.target.value) })}>{[5, 15, 30, 60, 240, 1440].map((m) => <option key={m} value={m}>{m < 60 ? `${m} min` : m === 1440 ? "day" : `${m / 60} h`}</option>)}</select></label>
+        <label className="row small" style={{ gap: 6 }}>{t("every")}<select className="input" aria-label={t("Look every")} value={w.every} onChange={(e) => setW({ ...w, every: Number(e.target.value) })}>{[5, 15, 30, 60, 240, 1440].map((m) => <option key={m} value={m}>{m < 60 ? `${m} min` : m === 1440 ? "day" : `${m / 60} h`}</option>)}</select></label>
       </div>
       <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>{box("issues", t("New issues"))}{box("prs", t("New pull requests"))}{box("comments", t("Review comments"))}{on && <button className="btn btn--secondary btn--sm" onClick={() => save(w)}>{t("Save watch")}</button>}</div>
       {note && <span className="small" role="status">{note}</span>}

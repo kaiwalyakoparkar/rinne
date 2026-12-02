@@ -36,7 +36,7 @@ export async function pasteFiles(slug: string, e: React.ClipboardEvent, add: (pa
   for (const f of files.slice(0, 10)) {
     if (f.size > 20 * 1024 * 1024) { onError(t("{x} is over 20 MB.", { x: f.name || t("The pasted file") })); continue; }
     const ext = f.type.split("/")[1]?.replace("jpeg", "jpg") ?? "bin";
-    const name = f.name && f.name !== "image.png" ? f.name : `Pasted ${new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".")}.${ext}`;
+    const name = f.name && f.name !== "image.png" ? f.name : `Pasted ${new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".")}.${ext}`; // i18n: English (a file name)
     try { add([await invoke<string>("bot_attach_bytes", { slug, name, b64: await b64(f) })]); } catch (x) { onError(failed(t("attach the pasted file"), x)); }
   }
 }

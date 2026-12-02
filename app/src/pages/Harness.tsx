@@ -123,7 +123,7 @@ export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
         <textarea className="textarea mono" rows={9} value={f.scorePy} onChange={up("scorePy")} spellCheck={false} />
         <span className="small">{t("Plain Python 3.10+, no AI. Each finished run is scored once.")}</span>
       </section>
-      <p className="small">{t("Labels, holdout cases and score code stay sealed in ~/Rinne/vault/")}{f.name.trim() || t("<name>")}/. The worker never sees them.</p>
+      <p className="small">{t("Labels, holdout cases and score code stay sealed in ~/Rinne/vault/")}{f.name.trim() || t("<name>")}{t("/. The worker never sees them.")}</p>
     </div></div>
   );
 }
@@ -530,7 +530,7 @@ function LabelsTab({ name, onError }: { name: string; onError: (m: string) => vo
       </section>
       <section className="card card--pad">
         <div className="row"><h2>{t("Holdout")}</h2><span className="chip chip--lock">{icons.lock}{l.holdout_used ? t("Used") : t("Sealed")}</span></div>
-        <span className="small">{l.holdout_count} {" "}{t("newest cases, sealed until the final check")}{l.holdout_used ? t(" — already opened once and now used up.") : ". Their labels can’t be seen or changed."}</span>
+        <span className="small">{l.holdout_count} {" "}{t("newest cases, sealed until the final check")}{l.holdout_used ? t(" — already opened once and now used up.") : t(". Their labels can’t be seen or changed.")}</span>
       </section>
       <section className="card card--pad">
         <h2>{t("Label more cases")}</h2>
@@ -554,7 +554,7 @@ function ScoreTab({ name, onError }: { name: string; onError: (m: string) => voi
       <section className="card card--pad">
         <div className="row"><h2>score.py</h2><span className="chip chip--lock">{t("{lock}Sealed in the vault", { lock: icons.lock })}</span></div>
         <textarea className="textarea mono" rows={18} value={code ?? "Loading…"} onChange={(e) => setCode(e.target.value)} spellCheck={false} />
-        <span className="small">{t("Return")}{" "}{"{"}"score": 0–1, "failed": [check names]{"}"}. Weights live here, e.g. 0.8 × labels + 0.2 × no invented labels.</span>
+        <span className="small">{t("Return")}{" "}{"{"}"score": 0–1, "failed": [check names]{"}"}{t(". Weights live here, e.g. 0.8 × labels + 0.2 × no invented labels.")}</span>
       </section>
       <section className="card card--pad">
         <h2>{t("Keep rule")}</h2>
@@ -625,7 +625,7 @@ function Running({ name, run, onBack, onError }: { name: string; run: { slug: st
           {saved ? <p className="small" style={{ color: "var(--ok)" }}>{saved}</p> : notRight ? (
             <section className="card card--pad">
               <h2>{t("What’s not right?")}</h2>
-              <textarea className="textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. #401 is a duplicate; it shows the same error" />
+              <textarea className="textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("e.g. #401 is a duplicate; it shows the same error")} />
               <span className="small">{t("Your note also improves the rules: it is logged as a failure the tuner must address.")}</span>
               <div className="row"><button className="btn btn--ghost" onClick={() => setNotRight(false)}>{t("Back")}</button><button className="btn btn--primary" disabled={!note.trim()} onClick={() => feedback(false)}>{t("Log it")}</button></div>
             </section>

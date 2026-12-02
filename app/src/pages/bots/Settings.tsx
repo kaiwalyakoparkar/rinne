@@ -87,7 +87,7 @@ function VoiceSec() {
 type Files = { copy: string | null; changes: string[]; attachments: [string, number][]; chats: number; chat_bytes: number };
 function FilesSec({ b, onError }: { b: BotInfo; onError: (m: string) => void }) {
   const [f, setF] = useState<Files | null>(null);
-  const load = () => invoke<Files>("bot_files", { slug: b.slug }).then(setF).catch((e) => onError(failed("list its files", e)));
+  const load = () => invoke<Files>("bot_files", { slug: b.slug }).then(setF).catch((e) => onError(failed(t("list its files"), e)));
   useEffect(() => { load(); }, [b.slug, b.last_at]);
   const reveal = (what: string) => invoke("bot_reveal", { slug: b.slug, what }).catch((e) => onError(failed(t("open Finder"), e)));
   if (!f) return <p className="small">{t("Loading…")}</p>;
@@ -106,7 +106,7 @@ function FilesSec({ b, onError }: { b: BotInfo; onError: (m: string) => void }) 
 function Skills({ b, f, set, onError }: { b: BotInfo; f: Bot; set: (b: Bot) => void; onError: (m: string) => void }) {
   const [list, setList] = useState<[string, string][] | null>(null);
   const [q, setQ] = useState("");
-  useEffect(() => { invoke<[string, string][]>("bot_skills", { slug: b.slug }).then(setList).catch((e) => onError(failed("list skills", e))); }, [b.slug]);
+  useEffect(() => { invoke<[string, string][]>("bot_skills", { slug: b.slug }).then(setList).catch((e) => onError(failed(t("list skills"), e))); }, [b.slug]);
   if (!list) return <p className="small">{t("Loading…")}</p>;
   if (!list.length) return <p className="small">{t("No Claude Code skills are installed.")}</p>;
   const shown = list.filter(([n, w]) => (n + w).toLowerCase().includes(q.trim().toLowerCase()));

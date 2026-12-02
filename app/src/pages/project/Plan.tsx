@@ -22,13 +22,13 @@ export function ProjectPlan({ ws, onError, onOpenSession, onNewSession, waiting:
     if (!w) return;
     const made = ws.sessions.find((s) => !w.before.includes(s.name));
     if (made || Date.now() > w.until) waiting.delete(slug);
-    if (made && Date.now() <= w.until) act("link the session to its phase", () => proj.link(slug, made.name, w.phase));
+    if (made && Date.now() <= w.until) act(t("link the session to its phase"), () => proj.link(slug, made.name, w.phase));
   }, [ws.sessions.length, slug]);
   async function start(p: Phase) {
     waiting.set(slug, { phase: p.title, before: ws.sessions.map((s) => s.name), until: Date.now() + 10 * 60e3 });
     const term = await onNewSession({ prompt: phasePrompt(p) });
     if (term === null) waiting.delete(slug); // the form was closed
-    if (typeof term === "string" && term.startsWith(`${slug}--`)) { waiting.delete(slug); act("link the session to its phase", () => proj.link(slug, term.slice(slug.length + 2), p.title)); }
+    if (typeof term === "string" && term.startsWith(`${slug}--`)) { waiting.delete(slug); act(t("link the session to its phase"), () => proj.link(slug, term.slice(slug.length + 2), p.title)); }
   }
   if (!info) return <div className="scroll"><div className="main"><p className="small">{t("Loading…")}</p></div></div>;
   const [n, m] = progress(info);

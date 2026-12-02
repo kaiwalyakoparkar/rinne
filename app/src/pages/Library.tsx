@@ -28,7 +28,7 @@ function Thumb({ f, row }: { f: LibFile; row?: boolean }) {
     const o = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return;
       o.disconnect();
-      insight.preview(f.path).then((p) => { if (on && p.kind === "image") setSrc(t("data:{mime};base64,{data}", { mime: p.mime, data: p.data })); }).catch(() => {});
+      insight.preview(f.path).then((p) => { if (on && p.kind === "image") setSrc(`data:${p.mime};base64,${p.data}`); }).catch(() => {}); // i18n: English (a data URL)
     });
     o.observe(ref.current);
     return () => { on = false; o.disconnect(); };
@@ -186,7 +186,7 @@ export function Plans({ path, onError }: { path?: string; onError: (m: string) =
   /** Unsaved edits by file, with the text they started from, so switching files never loses one. */
   const [drafts, setDrafts] = useState<Record<string, { base: string; text: string }>>({});
   const [note, setNote] = useState("");
-  useEffect(() => { insight.docs().then((l) => { setList(l); setSel((s) => s ?? l.find((d) => d.group === "project")?.path ?? l[0]?.path ?? null); }).catch((e) => { setList([]); onError(failed("list plans and agent files", e)); }); }, []);
+  useEffect(() => { insight.docs().then((l) => { setList(l); setSel((s) => s ?? l.find((d) => d.group === "project")?.path ?? l[0]?.path ?? null); }).catch((e) => { setList([]); onError(failed(t("list plans and agent files"), e)); }); }, []);
   const d = list?.find((x) => x.path === sel);
   const read = (p: string) => insight.docRead(p).then((t) => setText((x) => ({ ...x, [p]: t }))).catch((e) => onError(failed(t("open the file"), e)));
   useEffect(() => { setNote(""); if (sel) read(sel); }, [sel]);

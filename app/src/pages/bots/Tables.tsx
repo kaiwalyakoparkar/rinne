@@ -11,14 +11,14 @@ import { t, t as tr } from "../../i18n";
 export function TableList({ bot, onOpen, onError }: { bot: string; onOpen: (r: TableRef) => void; onError: (m: string) => void }) {
   const [list, setList] = useState<TableSummary[] | null>(null);
   const [name, setName] = useState<string | null>(null);
-  const load = () => invoke<TableSummary[]>("table_list", { bot }).then(setList).catch((e) => onError(failed("list the tables", e)));
+  const load = () => invoke<TableSummary[]>("table_list", { bot }).then(setList).catch((e) => onError(failed(t("list the tables"), e)));
   useEffect(() => { load(); }, [bot]);
   const open = (id: string | null | undefined) => { load(); if (id) onOpen({ bot, id }); };
   const create = () => { const n = (name ?? "").trim(); if (!n) return; setName(null); invoke<string>("table_create", { bot, name: n, columns: [] }).then(open, (e) => onError(failed(t("make the table"), e))); };
   return (
     <div className="stack" style={{ gap: 8 }}>
       {list && !list.length && <span className="small">{t("No tables yet.")}{" "}{bot ? t("This bot can read and change its tables with Rinne’s table tools; changes wait for your OK.") : t("Every bot can read shared tables; changes wait for your OK.")}</span>}
-      {list?.map((t) => <button key={t.id} className="bt-mem tb-item" onClick={() => onOpen({ bot, id: t.id })}><span className="sx-trunc" style={{ flex: 1, textAlign: "left" }}>{t.name}</span><span className="small">{t.rows} row{t.rows === 1 ? "" : "s"}{t.free.length ? tr(" · changes freely") : ""}</span></button>)}
+      {list?.map((t) => <button key={t.id} className="bt-mem tb-item" onClick={() => onOpen({ bot, id: t.id })}><span className="sx-trunc" style={{ flex: 1, textAlign: "left" }}>{t.name}</span><span className="small">{t.rows} {" "}{tr("row")}{t.rows === 1 ? "" : "s"}{t.free.length ? tr(" · changes freely") : ""}</span></button>)}
       {name != null ? <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); create(); }}><input className="input sx-search" autoFocus aria-label={t("Table name")} placeholder={t("Table name")} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setName(null); }} /><button className="btn btn--primary btn--sm" disabled={!name.trim()}>{t("Make")}</button></form>
         : <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn--secondary btn--sm" onClick={() => setName("")}>{t("New table")}</button>
@@ -115,7 +115,7 @@ export function TablePage({ at, bots, onClose, onError }: { at: TableRef; bots: 
     <div className="tb" aria-label={tr("Table {name}", { name: t.name })}>
       <header className="bt-head">
         <button className="btn--icon" aria-label={tr("Back")} onClick={onClose}>{icons.back}</button>
-        <div className="sx-text" style={{ flex: 1 }}><b className="sx-trunc" style={{ fontSize: 16 }}>{t.name}</b><span className="small">{owner ? tr("{name}’s table", { name: owner.name }) : tr("Shared table")} · {t.rows.length} row{t.rows.length === 1 ? "" : "s"}</span></div>
+        <div className="sx-text" style={{ flex: 1 }}><b className="sx-trunc" style={{ fontSize: 16 }}>{t.name}</b><span className="small">{owner ? tr("{name}’s table", { name: owner.name }) : tr("Shared table")} · {t.rows.length} {" "}{tr("row")}{t.rows.length === 1 ? "" : "s"}</span></div>
         <button className="btn btn--primary btn--sm" disabled={t.rows.length >= 5000} onClick={() => put("", {})}>{tr("Add row")}</button>
         <button className="btn btn--secondary btn--sm" onClick={() => setCols(true)}>{tr("Columns…")}</button>
         <Menu label={tr("More")} icon={icons.more}>{(close) => <>
@@ -173,7 +173,7 @@ export function TablePage({ at, bots, onClose, onError }: { at: TableRef; bots: 
         {undo && <div className="row tb-undo" role="status"><span className="small">{tr("Row “{title}” deleted.", { title: title(undo) })}</span><button className="btn btn--secondary btn--sm" onClick={() => { const r = undo; setUndo(null); put(r.id, r.cells); }}>{tr("Undo")}</button><button className="btn--icon" aria-label={tr("Dismiss")} onClick={() => setUndo(null)}>{icons.close}</button></div>}
       </footer>
       {cols && <Columns t={t} onClose={() => setCols(false)} onSave={(c) => save({ columns: c }, tr("save the columns"))?.then((ok) => ok && setCols(false))} />}
-      {sure && <Confirm title={tr("Delete {name}?", { name: t.name })} action={tr("Move to Trash")} onNo={() => setSure(false)} onYes={() => { setSure(false); invoke("table_delete", args).then(onClose, (e) => onError(failed(tr("delete the table"), e))); }} body={<span>{tr("The table and its")}{" "}{t.rows.length} row{t.rows.length === 1 ? "" : "s"} {" "}{tr("go to the Trash. Finder can put the file back.")}</span>} />}
+      {sure && <Confirm title={tr("Delete {name}?", { name: t.name })} action={tr("Move to Trash")} onNo={() => setSure(false)} onYes={() => { setSure(false); invoke("table_delete", args).then(onClose, (e) => onError(failed(tr("delete the table"), e))); }} body={<span>{tr("The table and its")}{" "}{t.rows.length} {" "}{tr("row")}{t.rows.length === 1 ? "" : "s"} {" "}{tr("go to the Trash. Finder can put the file back.")}</span>} />}
     </div>
   );
 }

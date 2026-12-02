@@ -71,7 +71,7 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + asks.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} finished</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + asks.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} {" "}{t("finished")}</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
           <div className="li"><h2>{t("Approvals · {length}", { length: items.length })}</h2><span className="small">{t("Nothing leaves your own copy until you approve")}</span></div>

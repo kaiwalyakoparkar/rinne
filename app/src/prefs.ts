@@ -48,7 +48,7 @@ export function pressed(e: { code: string; ctrlKey: boolean; altKey: boolean; sh
   const named: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`" };
   const k = /^Key[A-Z]$/.test(e.code) ? e.code[3] : /^Digit\d$/.test(e.code) ? e.code[5] : named[e.code];
   if (!k) return null;
-  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd", k].filter(Boolean).join("+");
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd", k].filter(Boolean).join("+"); // i18n: English (a shortcut as settings.json spells it)
 }
 
 const TERM: Record<string, { bg: string; theme: Record<string, string>; contrast: number }> = {

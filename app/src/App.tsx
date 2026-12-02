@@ -97,14 +97,14 @@ export default function App() {
   // Bots that wait on a question, a plan or a folder: the same list, so the Inbox, the footer and the Dock agree.
   for (const b of bots) {
     if (b.terminal && b.state === "live" && (b.asking || b.folder_ask) && !waiting.includes(b.terminal) && !asks.some((a) => a.term === b.terminal))
-      asks.push({ term: b.terminal, name: b.name, route: { page: "bots", bot: b.slug }, what: b.asking ? "asks you something" : "asks to add a folder" });
+      asks.push({ term: b.terminal, name: b.name, route: { page: "bots", bot: b.slug }, what: b.asking ? t("asks you something") : t("asks to add a folder") });
   }
   const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
 
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
   // `kind` goes on to Settings' own choice; a bot's choice and mute come first.
   const notify = (term: string, body: string, kind = "") => { if (isTauri() && !document.hasFocus() && mayNotify(bots.find((b) => b.terminal === term), kind === "needs")) invoke("app_notify", { title: nameOf(term), body, kind }).catch(() => {}); };
-  const needs = [...waiting.map((s) => t("Needs your approval|{s}", { s: s })), ...asks.map((a) => `${askWhat(a)[0].toUpperCase()}${askWhat(a).slice(1)}|${a.term}`)];
+  const needs = [...waiting.map((s) => `${t("Needs your approval")}|${s}`), ...asks.map((a) => `${askWhat(a)[0].toUpperCase()}${askWhat(a).slice(1)}|${a.term}`)];
   const seenNeeds = useRef<string[] | null>(null);
   useEffect(() => {
     if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
@@ -237,7 +237,7 @@ export default function App() {
           <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div>
           <Attention
             items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> {" "}{t("wants your approval")}</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> {askWhat(a)}</>, route: a.route })))}
-            summary={running.length ? { text: t("{length} loop{x} running", { length: running.length, x: running.length > 1 ? "s" : "" }), route: { page: "workflow", name: running[0] } } : undefined}
+            summary={running.length ? { text: (running.length > 1 ? t("{n} loops running", { n: running.length }) : t("1 loop running")), route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
         {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}

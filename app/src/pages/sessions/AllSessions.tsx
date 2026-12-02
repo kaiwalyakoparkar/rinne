@@ -6,7 +6,7 @@ import { usePending } from "../Inbox";
 import { Over } from "../Search";
 import { listWorkspaces, sessStatus, sessTitle, WsInfo } from "../Sessions";
 import { StatusChip } from "../../status";
-import { t } from "../../i18n";
+import { t, t as tr } from "../../i18n";
 
 /** ⌘⇧G anywhere: every live session of every project, with the end of its screen. */
 export function AllSessions({ off, onError }: { off?: boolean; onError: (m: string) => void }) {
@@ -37,7 +37,7 @@ function Grid({ onClose, onError }: { onClose: () => void; onError: (m: string) 
     let on = true;
     const load = (first: boolean) => Promise.all([listWorkspaces(), invoke<[string, string[]][]>("session_screens")])
       .then(([l, s]) => { if (on) { setList(l); setScreens(Object.fromEntries(s ?? [])); } })
-      .catch((e) => { if (on && first) { onError(failed("list the sessions", e)); onClose(); } });
+      .catch((e) => { if (on && first) { onError(failed(tr("list the sessions"), e)); onClose(); } });
     load(true);
     const t = setInterval(() => load(false), 3000);
     return () => { on = false; clearInterval(t); };

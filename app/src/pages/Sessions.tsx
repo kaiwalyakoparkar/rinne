@@ -8,7 +8,7 @@ import { SaveWorkflow } from "./SaveWorkflow";
 import { ScheduleDialog, ScheduleMark } from "./Schedule";
 import { pick } from "../pick";
 import { agentStatus, byStatus, RANK, since, Status, STATUS, StatusChip } from "../status";
-import { api, failed, Hit, insight, WorkflowInfo } from "../api";
+import { api, count, failed, Hit, insight, WorkflowInfo } from "../api";
 import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
@@ -33,7 +33,6 @@ const DOT: Record<Status, string> = { needs: "var(--warn-dot)", working: "var(--
 const lastMs = (s: SessInfo) => s.last_ms ?? s.created_ms;
 export const sessTitle = (s: SessInfo) => s.title || s.task || s.name;
 const title = sessTitle;
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export const sessStatus = (s: SessInfo, waiting: boolean): Status => (s.status === "merged" ? "merged" : agentStatus(s.state, s.activity, waiting));
 export function stateChip(s: SessInfo, waiting: boolean) {
@@ -331,7 +330,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     const tracks = new Set(w.sessions.map((s) => s.track).filter(Boolean)).size;
     const last = Math.max(0, ...w.sessions.map(lastMs));
     const on = w.slug === sel;
-    const flag = needs ? <span className="sx-count" style={{ color: "var(--warn)" }} title={t("{plural} need you", { plural: plural(needs, "session") })}><span className="dot" style={{ background: "var(--warn-dot)" }} />{needs}</span>
+    const flag = needs ? <span className="sx-count" style={{ color: "var(--warn)" }} title={t("{plural} need you", { plural: count(needs, "session") })}><span className="dot" style={{ background: "var(--warn-dot)" }} />{needs}</span>
       : working ? <span className="sx-count" title={`${working} working`}><span className="dot live-dot" style={{ background: "var(--accent)" }} />{working}</span> : null;
     return folded ? (
       <button key={w.slug} className="sx-proj sx-proj--icon" aria-current={on ? "true" : undefined} aria-label={label(w.slug)} title={label(w.slug)} onClick={() => { setSel(w.slug); setView("sessions"); }}>
@@ -340,7 +339,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     ) : (
       <button key={w.slug} className="sx-proj" aria-current={on ? "true" : undefined} onClick={() => { setSel(w.slug); setView("sessions"); }}>
         <Badge slug={w.slug} />
-        <span className="sx-text"><b className="sx-trunc" title={label(w.slug) === w.slug ? undefined : w.slug}>{label(w.slug)}</b><span className="sx-meta sx-trunc">{tracks ? `${plural(tracks, "track")} · ` : ""}{plural(w.sessions.length, "session")}</span></span>
+        <span className="sx-text"><b className="sx-trunc" title={label(w.slug) === w.slug ? undefined : w.slug}>{label(w.slug)}</b><span className="sx-meta sx-trunc">{tracks ? `${count(tracks, "track")} · ` : ""}{count(w.sessions.length, "session")}</span></span>
         <span className="sx-side">{flag}{last > 0 && <span className="sx-meta" title={t("Since the last activity in this project")}>{since(last)}</span>}</span>
       </button>
     );

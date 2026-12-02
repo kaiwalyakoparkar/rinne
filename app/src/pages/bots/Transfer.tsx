@@ -19,11 +19,11 @@ export function ExportBot({ b, onError }: { b: BotInfo; onError: (m: string) => 
   const [list, setList] = useState<TableSummary[] | null>(null);
   const [pick, setPick] = useState<string[]>([]);
   const [done, setDone] = useState(false);
-  if (!list) return <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke<TableSummary[]>("table_list", { bot: b.slug }).then(setList, (e) => onError(failed("list its tables", e)))}>{t("Export bot…")}</button>;
+  if (!list) return <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke<TableSummary[]>("table_list", { bot: b.slug }).then(setList, (e) => onError(failed(t("list its tables"), e)))}>{t("Export bot…")}</button>;
   return (
     <div className="stack" style={{ gap: 8 }}>
       <span className="small">{t("One file with its name, look, instructions, memories, routines and taught skills. Never its chats, attachments or this Mac’s folders.")}</span>
-      {list.length > 0 && <fieldset className="field stack bt-fieldset"><legend>{t("Tables to include")}</legend>{list.map((t) => <label key={t.id} className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={pick.includes(t.id)} onChange={(e) => setPick(e.target.checked ? [...pick, t.id] : pick.filter((x) => x !== t.id))} />{t.name} <span className="small">({t.rows} rows)</span></label>)}</fieldset>}
+      {list.length > 0 && <fieldset className="field stack bt-fieldset"><legend>{t("Tables to include")}</legend>{list.map((t) => <label key={t.id} className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={pick.includes(t.id)} onChange={(e) => setPick(e.target.checked ? [...pick, t.id] : pick.filter((x) => x !== t.id))} />{t.name} <span className="small">{tr("({rows} rows)", { rows: t.rows })}</span></label>)}</fieldset>}
       <div className="row"><button className="btn btn--primary btn--sm" onClick={() => invoke<boolean>("bot_export", { slug: b.slug, tables: pick }).then((ok) => { if (ok) setDone(true); }, (e) => onError(failed(t("export the bot"), e)))}>{t("Save file…")}</button><button className="btn btn--ghost btn--sm" onClick={() => { setList(null); setDone(false); }}>{t("Close")}</button>{done && <span className="small" role="status">{t("Saved.")}</span>}</div>
     </div>
   );
@@ -70,7 +70,7 @@ export function ImportBot({ onClose, onDone, onError }: { onClose: () => void; o
         <ul className="small bt-import-list">
           <li>{t("Instructions:")}{" "}{k.bot.job.slice(0, 160)}{k.bot.job.length > 160 ? "…" : ""}</li>
           <li>{t("Model:")}{" "}{modelName(k.bot.model)}{k.bot.effort ? t(", effort {effort}", { effort: k.bot.effort }) : ""}</li>
-          <li>{memories.length} memor{memories.length === 1 ? "y" : "ies"}{memories.length ? `: ${memories.slice(0, 3).map((m) => m.replace(/^- /, "")).join(" · ")}${memories.length > 3 ? " …" : ""}` : ""}</li>
+          <li>{memories.length === 1 ? t("1 memory") : t("{n} memories", { n: memories.length })}{memories.length ? `: ${memories.slice(0, 3).map((m) => m.replace(/^- /, "")).join(" · ")}${memories.length > 3 ? " …" : ""}` : ""}</li>
           <li>{k.tables.length ? t("Tables: {join}", { join: k.tables.map((t) => tr("{name} ({length} rows)", { name: t.name, length: t.rows.length })).join(", ") }) : t("No tables")}</li>
           <li>{k.routines.length ? t("Routines, switched off: {join}", { join: k.routines.map((r) => `${r.name} (${WHEN[r.when.kind] ?? r.when.kind})`).join(", ") }) : t("No routines")}</li>
           <li>{k.skills.length ? t("Taught skills: {join}", { join: k.skills.map((s) => s[0]).join(", ") }) : t("No taught skills")}</li>

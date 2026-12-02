@@ -38,7 +38,7 @@ export function TableWrite({ session, input, max }: { session: string; input: Re
             </tr>
           ))}</tbody></table>
       </div>
-      {p.changes.length > shown.length && <span className="small">and {count(p.changes.length - shown.length, "more row")}.</span>}
+      {p.changes.length > shown.length && <span className="small">{t("and {count}.", { count: count(p.changes.length - shown.length, "more row") })}</span>}
     </div>
   );
 }
