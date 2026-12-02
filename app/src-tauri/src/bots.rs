@@ -1342,15 +1342,6 @@ pub async fn bot_history_delete(slug: String, st: State<'_, AppState>) -> Result
     }).await.map_err(e)?
 }
 
-/// Open a link from a reply in the browser: only http(s), only on a click.
-#[tauri::command(async)]
-pub fn bot_open_link(url: String) -> Result<(), String> {
-    if !link_ok(&url) {
-        return Err("Rinne opens only web links.".into());
-    }
-    std::process::Command::new("/usr/bin/open").arg(&url).status().map_err(e)?;
-    Ok(())
-}
 
 // ---- defaults for new bots, past conversations (H7) ----
 
@@ -1484,9 +1475,6 @@ pub fn bot_dictate(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-fn link_ok(u: &str) -> bool {
-    u.len() < 2000 && (u.starts_with("https://") || u.starts_with("http://")) && !u.chars().any(|c| c.is_control() || c.is_whitespace())
-}
 
 #[cfg(test)]
 mod tests {
@@ -1540,10 +1528,9 @@ mod tests {
     }
 
     #[test]
-    fn search_hits_and_links() {
+    fn search_hits() {
         assert_eq!(around("Ünïcode text with a Needle in it", "needle").as_deref(), Some("Ünïcode text with a Needle in it"));
         assert_eq!(around("nothing", "needle"), None);
         assert!(around(&"x ".repeat(200), "x").unwrap().ends_with('…'));
-        assert!(link_ok("https://a.b/c?d=e") && !link_ok("file:///etc/passwd") && !link_ok("javascript:x") && !link_ok("https://a b"));
     }
 }

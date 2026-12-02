@@ -548,3 +548,12 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .bt-import-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .bt-teach { width: min(640px, calc(100% - 32px)); overflow: auto; }
 .bt-emojis { display: grid; grid-template-columns: repeat(6, 32px); gap: 2px; }
+.tb-mini { overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 10px; }
+.tb-mini table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.tb-mini th, .tb-mini td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.tb-mini thead th { background: var(--surface-2); color: var(--ink-2); position: sticky; top: 0; }
+.tb-mini tbody th { font-weight: 600; }
+.tb-mini tr[data-action="add"] > th { color: var(--ok); }
+.tb-mini tr[data-action="delete"] > th, .tb-mini tr[data-action="delete"] td { color: var(--danger); text-decoration: line-through; }
+.tb-mini td[data-changed] { font-weight: 700; background: var(--warn-bg); }
+.tb-problem { color: var(--danger); font-weight: 400; }

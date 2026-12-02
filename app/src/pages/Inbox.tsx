@@ -6,6 +6,7 @@ import { icons } from "../shell/Shell";
 import { Ask, askWhat, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
+import { TABLE_WRITE, TableWrite, tableWriteSummary } from "./bots/TableWrite";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
 
@@ -31,6 +32,7 @@ export function describe(p: Pending): { kind: string; title: string; body: strin
     case "Edit": case "MultiEdit": return { kind: "Edit", title: `Edit ${i.file_path}`, body: i.old_string != null ? `- ${i.old_string}\n+ ${i.new_string}` : JSON.stringify(i, null, 2) };
     case "WebFetch": return { kind: "Web", title: `Fetch ${i.url}`, body: String(i.prompt ?? "") };
     case "WebSearch": return { kind: "Web", title: `Search the web`, body: String(i.query ?? "") };
+    case TABLE_WRITE: return { kind: "Table", title: `Change table ${String(i.table ?? "")}: ${tableWriteSummary(p.tool_input)}`, body: "" };
     default: {
       const m = p.tool_name.match(/^mcp__([^_]+)__(.+)$/);
       return { kind: m ? m[1] : p.tool_name, title: m ? m[2].replace(/_/g, " ") : p.tool_name, body: JSON.stringify(p.tool_input, null, 2) };
@@ -183,7 +185,7 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
                 </>
               ) : (
                 <>
-                  <div className="trace" style={{ maxHeight: 260 }}>{d.body || "(empty)"}</div>
+                  {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} /> : <div className="trace" style={{ maxHeight: 260 }}>{d.body || "(empty)"}</div>}
                   <button className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => { setEditing(p.id); setDraft(p.tool_name === "Bash" ? String((p.tool_input as { command?: string }).command ?? "") : JSON.stringify(p.tool_input, null, 2)); }}>Edit</button>
                 </>
               )}

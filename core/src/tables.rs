@@ -335,6 +335,56 @@ pub fn find(home: &Path, bot: &str, id: &str) -> Result<(String, Table)> {
     read(home, "", id).map(|t| (String::new(), t)).map_err(|_| anyhow::anyhow!("No table {id:?}. Call table_list to see the tables you can use."))
 }
 
+// ---- what a table_write call would do, for its Inbox card ----
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Change {
+    /// "add" | "edit" | "delete"
+    pub action: String,
+    /// One per column, in column order: a new row's values, an edited row as it would be, a deleted row as it is.
+    pub cells: Vec<String>,
+    /// Columns this change sets (edit: what differs from now).
+    pub changed: Vec<usize>,
+    /// Why this part would fail (no such row or column): the card says so instead of hiding it.
+    pub problem: String,
+}
+
+fn text(v: &serde_json::Value) -> String {
+    match v { serde_json::Value::String(s) => s.clone(), serde_json::Value::Null => String::new(), v => v.to_string() }
+}
+
+/// The rows of a table_write input ({add, update, delete}) as the table's columns would show them. Nothing is written.
+pub fn preview(t: &Table, input: &serde_json::Value) -> Vec<Change> {
+    let at = |name: &str| t.columns.iter().position(|c| c.id == name || c.name.eq_ignore_ascii_case(name.trim()));
+    let mut out = vec![];
+    let mut fill = |action: &str, base: Option<&Row>, set: Option<&serde_json::Value>, problem: String| {
+        let mut cells: Vec<String> = t.columns.iter().map(|c| base.and_then(|r| r.cells.get(&c.id)).cloned().unwrap_or_default()).collect();
+        let (mut changed, mut problem) = (vec![], problem);
+        for (k, v) in set.and_then(|s| s.as_object()).into_iter().flatten() {
+            match at(k) {
+                Some(i) => { let v = text(v); if cells[i] != v { changed.push(i); } cells[i] = v; }
+                None if problem.is_empty() => problem = format!("No column named {k:?}."),
+                None => {}
+            }
+        }
+        out.push(Change { action: action.into(), cells, changed, problem });
+    };
+    for r in input["add"].as_array().into_iter().flatten() {
+        fill("add", None, Some(r), String::new());
+    }
+    for u in input["update"].as_array().into_iter().flatten() {
+        let id = u["row"].as_str().unwrap_or("");
+        let row = t.rows.iter().find(|r| r.id == id);
+        fill("edit", row, Some(&u["set"]), if row.is_some() { String::new() } else { format!("No row {id:?}.") });
+    }
+    for d in input["delete"].as_array().into_iter().flatten() {
+        let id = d.as_str().unwrap_or("");
+        let row = t.rows.iter().find(|r| r.id == id);
+        fill("delete", row, None, if row.is_some() { String::new() } else { format!("No row {id:?}.") });
+    }
+    out
+}
+
 // ---- CSV (RFC 4180: quotes, doubled quotes, newlines in quotes) ----
 
 pub fn csv_parse(text: &str) -> Vec<Vec<String>> {
@@ -497,6 +547,21 @@ mod tests {
         assert_eq!(strip(&back)[0], strip(&t)[0], "the formula row comes back as text, on purpose");
         assert!(from_csv("x", "").is_err());
         assert_eq!(from_csv("x", "A,A,\n1,2,3\n").unwrap().columns.len(), 3, "duplicate and empty headers get names");
+    }
+
+    #[test]
+    fn a_write_reads_as_rows_before_it_happens() {
+        let mut t = t();
+        let id = t.put("", &BTreeMap::from([("Name".into(), "Ada".into()), ("Stage".into(), "New".into())])).unwrap();
+        let input = serde_json::json!({"add": [{"name": "Bob", "Size": 3}], "update": [{"row": id, "set": {"Stage": "Won"}}, {"row": "gone", "set": {}}], "delete": [id], "x": 1});
+        let p = preview(&t, &input);
+        assert_eq!(p.iter().map(|c| c.action.as_str()).collect::<Vec<_>>(), ["add", "edit", "edit", "delete"]);
+        assert_eq!((p[0].cells[0].as_str(), p[0].cells[1].as_str()), ("Bob", "3"));
+        assert_eq!((p[1].cells[0].as_str(), p[1].cells[3].as_str(), p[1].changed.clone()), ("Ada", "Won", vec![3]));
+        assert!(p[2].problem.contains("No row"));
+        assert_eq!(p[3].cells[0], "Ada");
+        assert!(preview(&t, &serde_json::json!({"add": [{"Nope": "x"}]}))[0].problem.contains("No column"));
+        assert!(t.rows.len() == 1, "nothing is written");
     }
 
     #[test]

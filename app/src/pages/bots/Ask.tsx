@@ -6,6 +6,7 @@ import { describe, Pending } from "../Inbox";
 import { STATUS } from "../../status";
 import { Asking } from "./types";
 import { Md } from "./Markdown";
+import { TABLE_WRITE, TableWrite } from "./TableWrite";
 
 export function ApprovalCard({ p, onError }: { p: Pending; onError: (m: string) => void }) {
   const go = useNav();
@@ -15,7 +16,7 @@ export function ApprovalCard({ p, onError }: { p: Pending; onError: (m: string) 
     <div className="card card--pad card--attn" style={{ gap: 8 }}>
       <span className="eyebrow">{STATUS.needs.label}</span>
       <b>{d.title}</b>
-      <div className="trace" style={{ maxHeight: 120 }}>{d.body}</div>
+      {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} max={5} /> : <div className="trace" style={{ maxHeight: 120 }}>{d.body}</div>}
       <div className="row"><button className="btn btn--primary btn--sm" onClick={() => decide("allow")}>Approve</button><button className="btn btn--secondary btn--sm" onClick={() => go({ page: "inbox", approve: p.session })}>Edit</button><button className="btn btn--ghost btn--sm" onClick={() => decide("deny")}>Deny</button></div>
     </div>
   );

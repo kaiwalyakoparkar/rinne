@@ -90,6 +90,10 @@ const tableHandlers: Record<string, (a: Any) => unknown> = {
   table_delete: ({ bot, id }) => { delete tables[tkey(bot, id)]; return null; },
   table_import_csv: ({ bot }) => tnew(bot, "Imported", [col("a", "Title"), col("b", "Owner")], [{ id: "i1", cells: { a: "From a CSV", b: "you" } }]),
   table_export_csv: () => true,
+  table_write_preview: () => ({ bot: "Triage bot", table: "People", columns: ["Name", "Company", "Status", "Next step date"], changes: [
+    { action: "add", cells: ["Linus Torvalds", "Kernel", "New", ""], changed: [0, 1, 2], problem: "" },
+    { action: "edit", cells: ["Ada Lovelace", "Analytical", "Customer", "2026-12-09"], changed: [2, 3], problem: "" },
+    { action: "delete", cells: ["Alan Turing", "", "New", ""], changed: [], problem: "" }] }),
 };
 
 export const botHandlers: Record<string, (a: Any) => unknown> = {
@@ -133,7 +137,7 @@ export const botHandlers: Record<string, (a: Any) => unknown> = {
   bot_skills: () => [["changelog", "Yours"], ["code-review", "Yours"], ["deploy", "This repo"], ["docs:style", "Plugin docs"], ["pdf", "Yours"], ["qa:smoke", "Plugin qa"]],
   bot_files: () => ({ copy: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", changes: ["src/upload/chunk.ts"], attachments: [["crash log.txt", 8400], ["screenshot.png", 420000]], chats: 3, chat_bytes: 1770000 }),
   bot_attach: () => ["/Users/you/Rinne/bots/triage-bot/attachments/crash log.txt"],
-  bot_attachment_remove: () => null, bot_reveal: () => null, bot_open_link: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: () => null,
+  bot_attachment_remove: () => null, bot_reveal: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: () => null,
   bot_export: () => true,
   bot_defaults_get: () => null, bot_defaults_set: () => null,
   bot_past_chats: () => [{ id: "61111111-2222-4333-8444-555555555555", title: "Why does the upload retry three times?", at_ms: now - 3 * 864e5, size: 52000, imported: false }, { id: "71111111-2222-4333-8444-555555555555", title: "Set up the release script", at_ms: now - 9 * 864e5, size: 18000, imported: true }],

@@ -83,6 +83,25 @@ pub fn table_row_delete(bot: String, id: String, row: String) -> Result<Table, S
     tables::update(&home(), &bot, &id, None, |t| t.remove(&row).map(|_| ())).map(|x| x.1).map_err(e)
 }
 
+#[derive(Serialize)]
+pub struct WritePreview {
+    /// The bot's name ("" = a session that is no bot).
+    bot: String,
+    table: String,
+    columns: Vec<String>,
+    changes: Vec<tables::Change>,
+}
+
+/// For an Inbox card: what a waiting table_write would do, in the table's own words. `session` is the gate's
+/// "<workspace>--<session>"; the table is found as the sessions server finds it (the bot's own first, then shared).
+#[tauri::command(async)]
+pub fn table_write_preview(session: String, input: serde_json::Value) -> Result<WritePreview, String> {
+    let bot = rinne_core::bots::list(&home()).into_iter().find(|b| crate::bots::bot_terminal(&b.slug).is_ok_and(|t| t == session));
+    let slug = bot.as_ref().map(|b| b.slug.clone()).unwrap_or_default();
+    let (_, t) = tables::find(&home(), &slug, input["table"].as_str().unwrap_or("")).map_err(e)?;
+    Ok(WritePreview { bot: bot.map(|b| b.name).unwrap_or_default(), table: t.name.clone(), columns: t.columns.iter().map(|c| c.name.clone()).collect(), changes: tables::preview(&t, &input) })
+}
+
 /// The table's file → Trash.
 #[tauri::command(async)]
 pub fn table_delete(bot: String, id: String) -> Result<(), String> {
