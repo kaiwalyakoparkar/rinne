@@ -101,6 +101,9 @@ export async function setPref<K extends keyof Prefs>(key: K, value: Prefs[K] | n
   await loadPrefs();
 }
 
+/** The settings now, outside React (i18n.ts). */
+export const prefsNow = () => prefs;
+
 export const usePrefs = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => prefs);
 
 apply();

@@ -23,6 +23,7 @@ import { Activity } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
 import { keyLabel, loadPrefs, pressed, setPref, shortcuts, themeNow, usePrefs } from "./prefs";
 import { Search, paletteFind } from "./pages/Search";
+import { language } from "./i18n";
 
 /** In rail order; the first nine are ⌘1–⌘9. */
 const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }, { page: "flows" }, { page: "activity" }];
@@ -62,6 +63,9 @@ export default function App() {
   const setError = (m: string) => setErrorText(m.replace(/\s*\(os error \d+\)/g, ""));
   const prefs = usePrefs();
   const theme = themeNow(prefs);
+  // A new language draws every page again: t() reads it while drawing.
+  const lang = language(prefs.language);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const keys = shortcuts(prefs);
   const flipTheme = () => setPref("theme", theme === "light" ? "dark" : "light").catch((e) => setError(String(e)));
   useEffect(() => { loadPrefs(); }, []);
@@ -210,7 +214,7 @@ export default function App() {
   if (route.page === "onboarding") {
     return (
       <NavContext.Provider value={go}>
-        <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
+        <div key={lang} className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
           <TitleBar title="Welcome to Rinne" />
           <div className="content">{banner}<div className="scroll"><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div></div>
         </div>
@@ -219,7 +223,7 @@ export default function App() {
   }
   return (
     <NavContext.Provider value={go}>
-      <div className="app" data-theme={theme} data-page={route.page}>
+      <div key={lang} className="app" data-theme={theme} data-page={route.page}>
         <TitleBar title={title} />
         <Rail
           active={route.page}

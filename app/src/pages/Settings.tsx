@@ -6,6 +6,7 @@ import { useNav } from "../shell/nav";
 import { ACTIONS, FIXED, keyLabel, loadPrefs, Prefs, pressed, SessionDefaults, setPref, shortcuts, themeNow, usePrefs } from "../prefs";
 import { TestNotice } from "./Setup";
 import { MODELS, MODES } from "./sessions/NewSession";
+import { LANGUAGES, t } from "../i18n";
 
 const PLACES: [string, string][] = [["top-left", "Top left"], ["top-center", "Top centre"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["left-center", "Left edge"], ["right-center", "Right edge"]];
 const ACCENTS:[string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
@@ -41,6 +42,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         <Line title="Accent">
           <span className="row" role="radiogroup" aria-label="Accent" style={{ gap: 8 }}>{ACCENTS.map(([id, name]) => <button key={id} role="radio" aria-checked={(p.accent ?? "gold") === id} aria-label={name} title={name} className="st-dot" data-accent={id} onClick={() => set("accent", id)}><span /></button>)}</span>
         </Line>
+        <Line title={t("Language")} sub="System follows macOS. Words not translated yet stay in English.">{pick1(p.language ?? "system", LANGUAGES, "Language", (v) => set("language", v))}</Line>
         <Line title="Text size" sub="The whole window, terminals included.">{pick1(p.text_size ?? 100, [90, 100, 110, 120, 130].map((n) => [n, n === 100 ? "Normal" : `${n} %`]), "Text size", (v) => set("text_size", Number(v)))}</Line>
         <Line title="Terminal colours">{pick1(p.term_theme ?? "dark", [["dark", "Dark"], ["light", "Light"], ["match", "Same as the app"], ["contrast", "High contrast"]], "Terminal colours", (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
         <Line title="Terminal text size">{pick1(p.term_font ?? 13, [10, 11, 12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), "Terminal text size", (v) => set("term_font", Number(v)))}</Line>
