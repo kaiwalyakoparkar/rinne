@@ -63,7 +63,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         <Line title="Floating panel" sub="A small window that stays on top of other apps. Click a row to open it."><Switch on={p.dock_panel === true} label="Floating panel" onChange={(v) => set("dock_panel", v)} /></Line>
         <Line title="Panel place">{pick1(p.dock_place ?? "top-center", PLACES, "Panel place", (v) => set("dock_place", v))}</Line>
         <Line title="Open links from chats in" sub="Rinne’s browser keeps its own cookies and data, apart from your browser’s.">{pick1(p.links_in ?? "browser", [["browser", "Your default browser"], ["rinne", "Rinne’s browser"]], "Open links in", (v) => set("links_in", v as "browser" | "rinne"))}</Line>
-        <Line title="Hide the panel when nothing is going on"><Switch on={p.dock_hide_idle !== false} label="Hide the panel when idle" onChange={(v) => set("dock_hide_idle", v)} /></Line>
+        <Line title="Hide the panel when nothing is going on"><Switch on={p.dock_hide_idle === true} label="Hide the panel when idle" onChange={(v) => set("dock_hide_idle", v)} /></Line>
       </Section>
       <Limits onError={onError} />
       <Defaults onError={onError} />

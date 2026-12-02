@@ -20,7 +20,7 @@ export function Dock() {
   return (
     <div className="dk" data-theme={theme} data-tauri-drag-region>
       <div className="dk-head" data-tauri-drag-region><b>Rinne</b><span className="small">{needs ? `${needs} need${needs === 1 ? "s" : ""} you` : "Nothing needs you"}</span></div>
-      {items?.length === 0 && <p className="small dk-empty">No session or bot is working right now.</p>}
+      {items?.length === 0 && <p className="small dk-empty">Nothing is working.</p>}
       <ul className="dk-list">{items?.map((i) => (
         <li key={i.term}><button className="dk-row" onClick={() => invoke("dock_open", { term: i.term }).catch(() => {})} title={`Open ${i.name}`}>
           <span className={`dot ${i.state === "working" ? "live-dot" : ""}`} style={{ background: DOT[i.state] }} />
