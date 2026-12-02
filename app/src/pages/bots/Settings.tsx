@@ -10,6 +10,7 @@ import { Confirm } from "./Roster";
 import { bytes } from "./rows";
 import { TableList } from "./Tables";
 import { TableRef } from "./table";
+import { canSpeak, hush, speak, useVoices, Voice, voicePref } from "./voice";
 
 const MODES: [string, string, string][] = [
   ["", "Claude Code’s default", "Whatever your own Claude Code uses."],
@@ -57,6 +58,26 @@ function Dirs({ label, hint, list, set, onError }: { label: string; hint: string
     <div className="stack" style={{ gap: 8 }}><b style={{ fontSize: 13 }}>{label}</b><span className="small">{hint}</span>
       {list.map((d) => <div key={d} className="bt-mem"><span className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{d}</span><button className="btn btn--ghost btn--sm" aria-label={`Remove ${d}`} onClick={() => set(list.filter((x) => x !== d))}>Remove</button></div>)}
       <button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => pick("folder", label).then((p) => { if (p && !list.includes(p)) set([...list, p]); }).catch((e) => onError(failed("choose a folder", e)))}>Add a folder…</button></div>
+  );
+}
+
+/** H3: read-aloud is a choice of this Mac's viewer, kept in the page (off by default); dictation is macOS's own. */
+function VoiceSec() {
+  const [v, setV] = useState<Voice>(voicePref);
+  const voices = useVoices();
+  const set = (n: Partial<Voice>) => setV(voicePref({ ...v, ...n }));
+  return (
+    <>
+      <span className="small">Dictate: the microphone button next to the message box starts macOS dictation. Your words are typed into the box, not sent.</span>
+      {!canSpeak() ? <span className="small">Reading aloud is not available here.</span> : <>
+        <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={v.on} onChange={(e) => set({ on: e.target.checked })} />Read replies aloud on request (adds Read aloud to each reply)</label>
+        {v.on && <>
+          <label className="field">Voice<select className="input" value={v.voice} onChange={(e) => set({ voice: e.target.value })}><option value="">System voice</option>{voices.map((x) => <option key={x.voiceURI} value={x.voiceURI}>{x.name} · {x.lang}</option>)}</select></label>
+          <label className="field">Speed {v.rate.toFixed(1)}×<input type="range" min={0.5} max={2} step={0.1} value={v.rate} onChange={(e) => set({ rate: Number(e.target.value) })} /></label>
+          <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => speak("This is how replies will sound.")}>Try it</button><button className="btn btn--ghost btn--sm" onClick={hush}>Stop</button></div>
+        </>}
+      </>}
+    </>
   );
 }
 
@@ -131,6 +152,7 @@ export function Settings({ b, onTable, onClose, onRefresh, onError }: { b: BotIn
           <Dirs label="Also allowed" hint="Claude Code may read and search these. Writing there still waits for you. It asks once when the bot starts." list={f.add_dirs} set={(l) => set({ ...f, add_dirs: l })} onError={onError} />
           <Dirs label="Excluded" hint="Its file tools are refused here. Shell commands can still name them, and wait for you as always." list={f.deny_dirs} set={(l) => set({ ...f, deny_dirs: l })} onError={onError} />
         </Sec>
+        <Sec title="Voice"><VoiceSec /></Sec>
         <Sec title="Notices">
           <label className="field">Notify me about<select className="input" value={f.notify} onChange={(e) => set({ ...f, notify: e.target.value })}><option value="">Everything</option><option value="needs">Only when it needs me</option><option value="none">Nothing</option></select></label>
           {b.muted && <span className="small">This bot is muted in the list, so it sends no notices now.</span>}

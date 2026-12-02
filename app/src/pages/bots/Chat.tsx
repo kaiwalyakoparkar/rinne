@@ -13,6 +13,7 @@ import { Md } from "./Markdown";
 import { Confirm, Menu } from "./Roster";
 import { duration, Item, rowsOf } from "./rows";
 import { BotInfo, ChatRow, ChatView, dayOf, pref, timeOf } from "./types";
+import { hush, speak, useSpeaking, voicePref } from "./voice";
 
 const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔"];
 /** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
@@ -60,6 +61,7 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
       <Menu label="React" icon={<span aria-hidden="true">☺</span>}>{(close) => <div className="row" style={{ gap: 2 }}>{EMOJI.map((m) => <button key={m} role="menuitemcheckbox" aria-checked={reactions.includes(m)} aria-label={`React ${m}`} className="bt-emoji" onClick={() => { close(); mark("react", it.id, m); }}>{m}</button>)}</div>}</Menu>
       <button title={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} onClick={() => mark("pin", it.id)}>{pinned ? "Unpin" : "Pin"}</button>
       <button title="Hide here; the bot still knows it" onClick={() => mark("hide", it.id)}>Hide</button>
+      {it.kind === "bot" && voicePref().on && <button title="Read this reply aloud" onClick={() => speak(it.text)}>Read aloud</button>}
     </div>
   );
   const foot = reactions.length > 0 && <div className="row" style={{ gap: 4, marginTop: 4 }}>{reactions.map((m) => <button key={m} className="bt-react" aria-label={`Remove ${m}`} title="Only you see reactions" onClick={() => mark("react", it.id, m)}>{m}</button>)}</div>;
@@ -133,6 +135,8 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const bottom = useRef(true);
   const seenCount = useRef(0);
   const stamp = useRef<string | null>(null);
+  const speaking = useSpeaking();
+  useEffect(() => hush, []);
   const live = b.state === "live";
   const trust = live && b.activity === "trust"; // Claude Code's folder-trust question is on screen
   const folder = live && b.folder_ask;
@@ -224,6 +228,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
         <div className="row bt-actions">
           {v && v.used > 0 && <span className="bt-meter" role="meter" aria-label="Context used" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} title={`${v.used.toLocaleString()} of about ${v.window.toLocaleString()} tokens of context used (${v.model}). When it fills, Claude Code shortens the chat by itself.`}><span className="bar"><span style={{ width: `${pct}%`, background: pct > 80 ? "var(--danger-dot)" : undefined }} /></span>{pct}%</span>}
           <span className="small bt-model" title="Model">{modelName(v?.model_now || b.model)}</span>
+          {speaking && <button className="btn btn--secondary btn--sm" onClick={hush}>Stop reading</button>}
           {pins.length > 0 && <button className="btn btn--ghost btn--sm" aria-expanded={pop === "pins"} onClick={() => setPop(pop === "pins" ? null : "pins")}>Pinned {pins.length}</button>}
           <button className="btn--icon" aria-label="Search in this chat" title="Search in this chat · ⌘F" aria-pressed={find != null} onClick={() => setFind(find == null ? "" : null)}>{icons.search}</button>
           <button className="btn--icon" aria-label="New chat" title="New chat" disabled={!!busy} onClick={newChat}>{icons.plus}</button>
@@ -287,6 +292,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
         {files.length > 0 && <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>{files.map((f) => <span key={f} className="chip chip--neutral">{f.split("/").pop()}<button type="button" className="bt-x" aria-label={`Do not send ${f.split("/").pop()}`} onClick={() => setFiles(files.filter((x) => x !== f))}>✕</button></span>)}</div>}
         <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
           <button type="button" className="btn--icon" style={{ height: 40 }} aria-label="Attach files" title="Attach files" disabled={!live || blocked} onClick={() => invoke<string[]>("bot_attach", { slug: b.slug }).then((l) => setFiles((f) => [...f, ...l]), (e) => onError(failed("attach", e)))}>{icons.files}</button>
+          <button type="button" className="btn--icon" style={{ height: 40 }} aria-label="Dictate" title="Dictate with macOS (it types into the box; nothing is sent until you press Send)" disabled={!live || blocked} onClick={() => { area.current?.focus(); invoke("bot_dictate").catch((e) => onError(failed("start dictation", e))); }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" strokeLinecap="round" /></svg></button>
           <textarea ref={area} className="textarea" rows={Math.min(8, text.split("\n").length)} aria-label={`Message ${b.name}`} title="Enter to send · Shift+Enter for a new line" placeholder={trust ? "Answer the trust question above first" : folder ? "Answer the folder question above first" : asking ? "Answer or skip its question first" : live ? `Message ${b.name}` : `${ended || b.state ? "Restart" : "Start"} ${b.name} to message it`} disabled={!live || blocked} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || !e.shiftKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           {working && !text.trim() && !files.length

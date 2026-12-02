@@ -1211,6 +1211,33 @@ pub fn bot_open_link(url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// H3: macOS's own dictation, into the focused message box (the page focuses it first). Nothing is recorded by Rinne:
+/// macOS types the words, and its own permission prompt comes the first time.
+#[tauri::command]
+pub fn bot_dictate(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        app.run_on_main_thread(|| {
+            use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+            use objc2::{msg_send, sel};
+            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+            // SAFETY: documented NSApplication selectors, on the main thread; a nil target sends the action up the
+            // responder chain from the focused text field (NSApplication answers startDictation:).
+            unsafe {
+                let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
+                let action: Sel = sel!(startDictation:);
+                let nil: *mut AnyObject = std::ptr::null_mut();
+                let _: Bool = msg_send![ns_app, sendAction: action, to: nil, from: nil];
+            }
+        }).map_err(e)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Dictation works on macOS only.".into())
+    }
+}
+
 fn link_ok(u: &str) -> bool {
     u.len() < 2000 && (u.starts_with("https://") || u.starts_with("http://")) && !u.chars().any(|c| c.is_control() || c.is_whitespace())
 }

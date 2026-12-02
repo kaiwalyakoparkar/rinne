@@ -516,7 +516,8 @@ pub fn run() {
             tables::table_row_delete,
             tables::table_delete,
             tables::table_import_csv,
-            tables::table_export_csv
+            tables::table_export_csv,
+            bots::bot_dictate
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
