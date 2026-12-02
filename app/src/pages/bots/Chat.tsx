@@ -17,7 +17,7 @@ import { hush, speak, useSpeaking, voicePref } from "./voice";
 import { AttachChip, pasteFiles, useDrop } from "./attach";
 import { Teach } from "./Teach";
 
-const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔"];
+const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔", "👎", "🙏", "🔥", "✅", "❌", "⚠️", "💡", "🚀", "😕", "😂", "💯", "⏳"];
 /** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
 const SCHED = /\n\n\(Started by a Rinne schedule\.[^)]*\)/;
 const CHANNEL = /^\[#([^\s\]]+) [0-9a-f]{8}\]/;
@@ -60,7 +60,7 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
     <div className="bt-tools" role="toolbar" aria-label="Message actions">
       <button title="Copy" onClick={() => navigator.clipboard.writeText(it.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>{copied ? "Copied" : "Copy"}</button>
       <button title="Quote in your reply" onClick={() => quote(it.text)}>Quote</button>
-      <Menu label="React" icon={<span aria-hidden="true">☺</span>}>{(close) => <div className="row" style={{ gap: 2 }}>{EMOJI.map((m) => <button key={m} role="menuitemcheckbox" aria-checked={reactions.includes(m)} aria-label={`React ${m}`} className="bt-emoji" onClick={() => { close(); mark("react", it.id, m); }}>{m}</button>)}</div>}</Menu>
+      <Menu label="React" icon={<span aria-hidden="true">☺</span>}>{(close) => <div className="bt-emojis">{EMOJI.map((m) => <button key={m} role="menuitemcheckbox" aria-checked={reactions.includes(m)} aria-label={`React ${m}`} className="bt-emoji" onClick={() => { close(); mark("react", it.id, m); }}>{m}</button>)}</div>}</Menu>
       <button title={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} onClick={() => mark("pin", it.id)}>{pinned ? "Unpin" : "Pin"}</button>
       <button title="Hide here; the bot still knows it" onClick={() => mark("hide", it.id)}>Hide</button>
       {it.kind === "bot" && voicePref().on && <button title="Read this reply aloud" onClick={() => speak(it.text)}>Read aloud</button>}
@@ -89,6 +89,7 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
   const [q, setQ] = useState("");
   const [arch, setArch] = useState(false);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const [past, setPast] = useState<Past[] | null>(null);
   const load = () => invoke<ChatRow[]>("bot_chats", { slug: b.slug, q }).then(setRows).catch((e) => onError(failed("list the chats", e)));
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [b.slug, q]);
   const name = (r: ChatRow, n: string, archived: boolean) => invoke("bot_chat_name", { slug: b.slug, id: r.id, name: n, archived }).then(() => { setEdit(null); load(); }, (e) => onError(failed("change the chat", e)));
@@ -96,8 +97,14 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
   return (
     <div className="bt-chats card" role="dialog" aria-label="Chats">
       <div className="row" style={{ gap: 8 }}><input className="input sx-search" type="search" autoFocus aria-label="Search all chats" placeholder="Search all chats" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn btn--secondary btn--sm" onClick={onNew}>New chat</button></div>
-      <div className="seg sx-seg" role="tablist"><button role="tab" aria-selected={!arch} onClick={() => setArch(false)}>Chats</button><button role="tab" aria-selected={arch} onClick={() => setArch(true)}>Archived</button></div>
-      <div style={{ overflow: "auto", minHeight: 0 }}>
+      <div className="row" style={{ gap: 8 }}><div className="seg sx-seg" role="tablist"><button role="tab" aria-selected={!arch && !past} onClick={() => { setPast(null); setArch(false); }}>Chats</button><button role="tab" aria-selected={arch && !past} onClick={() => { setPast(null); setArch(true); }}>Archived</button><button role="tab" aria-selected={!!past} onClick={() => invoke<Past[]>("bot_past_chats", { slug: b.slug }).then(setPast, (e) => onError(failed("list past conversations", e)))}>Past</button></div></div>
+      {past && <div style={{ overflow: "auto", minHeight: 0 }}>
+        <p className="small" style={{ padding: "0 8px" }}>Conversations you had with Claude Code in {b.repo.split("/").pop()}. Importing one copies it here as a read-only chat; the bot does not continue it.</p>
+        {!past.length && <p className="small" style={{ padding: 8 }}>No Claude Code conversations in this repo yet.</p>}
+        {past.map((p) => <div key={p.id} className="bt-row"><span className="sx-text" style={{ flex: 1, padding: "6px 8px" }}><span className="sx-trunc" style={{ fontWeight: 500 }}>{p.title}</span><span className="small">{since(p.at_ms)} ago</span></span>
+          {p.imported ? <span className="small" style={{ padding: 8 }}>Imported</span> : <button className="btn btn--ghost btn--sm" onClick={() => invoke("bot_past_import", { slug: b.slug, id: p.id }).then(() => { setPast(past.map((x) => (x.id === p.id ? { ...x, imported: true } : x))); load(); }, (e) => onError(failed("import the conversation", e)))}>Import</button>}</div>)}
+      </div>}
+      {!past && <div style={{ overflow: "auto", minHeight: 0 }}>
         {rows && !shown.length && <p className="small" style={{ padding: 8 }}>{q ? "No chat has these words." : arch ? "Nothing archived." : "No chats yet."}</p>}
         {shown.map((r) => (
           <div key={r.id} className="bt-row" aria-current={r.id === view?.id ? "true" : undefined}>
@@ -110,10 +117,12 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
             {r.hits.length > 0 && <div style={{ flexBasis: "100%" }}>{r.hits.map(([id, t]) => <button key={id} className="bt-hit small" onClick={() => onOpen(r, id)}>{t}</button>)}</div>}
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
+
+type Past = { id: string; title: string; at_ms: number; size: number; imported: boolean };
 
 export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }: { b: BotInfo; status: Status; waiting: Pending[]; panel: boolean; onPanel: () => void; onRefresh: () => void; onError: (m: string) => void }) {
   const go = useNav();

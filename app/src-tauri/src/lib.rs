@@ -531,7 +531,11 @@ pub fn run() {
             bots::bot_teach_draft,
             bots::bot_taught,
             bots::bot_teach_save,
-            bots::bot_taught_delete
+            bots::bot_taught_delete,
+            bots::bot_defaults_get,
+            bots::bot_defaults_set,
+            bots::bot_past_chats,
+            bots::bot_past_import
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -8,6 +8,7 @@ import { describe, Pending } from "../Inbox";
 import { Avatar } from "./face";
 import { TableList } from "./Tables";
 import { ImportBot } from "./Transfer";
+import { DefaultsDialog } from "./Defaults";
 import { TableRef } from "./table";
 import { BotInfo, botStatus, Channel, pref } from "./types";
 
@@ -67,6 +68,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
   const [editing, setEditing] = useState<{ old: string; name: string } | null>(null);
   const [del, setDel] = useState<BotInfo | null>(null);
   const [importing, setImporting] = useState(false);
+  const [defaults, setDefaults] = useState(false);
   const all = bots ?? [];
   const st = (b: BotInfo): Status => botStatus(b, waitingFor(b).length > 0);
   const call = (cmd: string, args: object, what: string) => invoke(cmd, args as Record<string, unknown>).then(() => onRefresh(), (e) => onError(failed(what, e)));
@@ -129,6 +131,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
           <Menu label="New" icon={icons.plus}>{(close) => <>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => go({ page: "newbot" })}>Create a bot</button>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setImporting(true); }}>Import a bot…</button>
+            <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setDefaults(true); }}>Defaults for new bots…</button>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); onChannel(""); }}>Create a channel</button>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setEditing({ old: "", name: "" }); }}>Create a folder</button>
           </>}</Menu>
@@ -166,6 +169,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
           {!closed.includes("\u0003") && <div style={{ padding: "0 4px" }}><TableList bot="" onOpen={onTable} onError={onError} /></div>}
         </section>
       </div>
+      {defaults && <DefaultsDialog onClose={() => setDefaults(false)} onError={onError} />}
       {importing && <ImportBot onClose={() => setImporting(false)} onDone={onRefresh} onError={onError} />}
       {del && <Confirm title={`Delete ${del.name}?`} action={`Delete ${del.name}`} onNo={() => setDel(null)} onYes={() => { const b = del; setDel(null); invoke("bot_delete", { slug: b.slug }).then(() => onDeleted(b.slug), (e) => onError(failed("delete the bot", e))); }} body={<>
         <span>Goes to the Trash: its settings, memories and attachments.</span>

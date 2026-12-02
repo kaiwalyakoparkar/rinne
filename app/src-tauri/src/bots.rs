@@ -335,7 +335,7 @@ fn system_prompt(b: &Bot, memory_path: &Path, memory: &str) -> String {
     if b.plan_first {
         s += "\nBefore you change anything, show a short plan and wait for the user to say go.\n";
     }
-    s + &bots::taught_note(&home(), &b.slug) + &format!("\nYour notes so far:\n{memory}")
+    s + &bots::Defaults::rules_note(&home()) + &bots::taught_note(&home(), &b.slug) + &format!("\nYour notes so far:\n{memory}")
 }
 
 // ---- start, stop ----
@@ -602,12 +602,21 @@ struct ChatFile {
 /// Every chat of this bot, newest first.
 fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     let b = bots::read(&home(), slug).map_err(e)?;
-    let Some(ws) = workspace_of(&b, &Workspace::list(&home())) else { return Ok(vec![]) };
-    let (cur, others) = (current_session(&ws, slug), slugs());
     let mut out = vec![];
-    for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| bots::owns(&ws.slug, slug, &others, &s.name)) {
-        let copy = ws.session(&s.name).copy;
-        out.extend(transcripts(&copy).into_iter().map(|(id, at_ms, size, path)| ChatFile { id, at_ms, size, path, copy: copy.clone(), here: cur.as_deref() == Some(&s.name) }));
+    if let Some(ws) = workspace_of(&b, &Workspace::list(&home())) {
+        let (cur, others) = (current_session(&ws, slug), slugs());
+        for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| bots::owns(&ws.slug, slug, &others, &s.name)) {
+            let copy = ws.session(&s.name).copy;
+            out.extend(transcripts(&copy).into_iter().map(|(id, at_ms, size, path)| ChatFile { id, at_ms, size, path, copy: copy.clone(), here: cur.as_deref() == Some(&s.name) }));
+        }
+    }
+    // Past Claude Code conversations you imported: read only.
+    for (id, path) in bots::imported(&home(), slug) {
+        let Ok(m) = std::fs::metadata(&path) else { continue };
+        let at_ms = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+        if !out.iter().any(|f| f.id == id) {
+            out.push(ChatFile { id, at_ms, size: m.len(), path, copy: PathBuf::from(&b.repo), here: false });
+        }
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.at_ms));
     Ok(out)
@@ -712,7 +721,7 @@ pub fn bot_chat_name(slug: String, id: String, name: String, archived: bool) -> 
     ChatStore::update(&home(), &slug, |c| { c.chats.insert(id, bots::ChatName { name, archived }); }).map_err(e)
 }
 
-const EMOJI: &[&str] = &["👍", "❤️", "🎉", "😄", "👀", "🤔"];
+const EMOJI: &[&str] = &["👍", "❤️", "🎉", "😄", "👀", "🤔", "👎", "🙏", "🔥", "✅", "❌", "⚠️", "💡", "🚀", "😕", "😂", "💯", "⏳"];
 
 /// Your own marks on a message: react | pin | hide. Each call toggles; nothing is sent to the bot.
 #[tauri::command(async)]
@@ -1341,6 +1350,47 @@ pub fn bot_open_link(url: String) -> Result<(), String> {
     }
     std::process::Command::new("/usr/bin/open").arg(&url).status().map_err(e)?;
     Ok(())
+}
+
+// ---- defaults for new bots, past conversations (H7) ----
+
+#[tauri::command(async)]
+pub fn bot_defaults_get() -> Option<bots::Defaults> {
+    bots::Defaults::saved(&home())
+}
+
+/// Model, effort and mode go through the same check as a bot's own.
+#[tauri::command(async)]
+pub fn bot_defaults_set(defaults: bots::Defaults) -> Result<(), String> {
+    start_flags(&Bot { effort: defaults.effort.clone(), mode: defaults.mode.clone(), ..Bot::default() }, &defaults.model)?;
+    defaults.save(&home()).map_err(e)
+}
+
+#[derive(Serialize)]
+pub struct Past {
+    id: String,
+    title: String,
+    at_ms: u64,
+    size: u64,
+    imported: bool,
+}
+
+/// Claude Code's conversations in the bot's repo itself (not its copies), newest first, to import one as a read-only chat.
+#[tauri::command(async)]
+pub fn bot_past_chats(slug: String) -> Result<Vec<Past>, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let have: Vec<String> = bots::imported(&home(), &slug).into_iter().map(|x| x.0).collect();
+    let mut v: Vec<Past> = transcripts(Path::new(&b.repo)).into_iter().filter(|t| t.2 > 0).take(200).map(|(id, at_ms, size, p)| Past {
+        title: title_of(&parsed(&p, Path::new(&b.repo))), imported: have.contains(&id), id, at_ms, size,
+    }).filter(|p| p.title != "New chat").collect();
+    v.sort_by_key(|p| std::cmp::Reverse(p.at_ms));
+    Ok(v)
+}
+
+#[tauri::command(async)]
+pub fn bot_past_import(slug: String, id: String) -> Result<(), String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    bots::import_past(&home(), &slug, &project_dir(&user_home()?, Path::new(&b.repo)), &id).map(|_| ()).map_err(e)
 }
 
 // ---- export, import (H5) ----

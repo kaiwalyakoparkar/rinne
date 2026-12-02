@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNav } from "../../shell/nav";
 import { ChooseButton } from "../../pick";
@@ -83,6 +83,8 @@ export function NewBot({ onError, onChanged }: { onError: (m: string) => void; o
   const [memory, setMemory] = useState("");
   const [busy, setBusy] = useState(false);
   const [notGit, setNotGit] = useState<string | null>(null);
+  // Your defaults for new bots, once you saved them (Bots, New, Defaults for new bots).
+  useEffect(() => { invoke<Partial<Bot> | null>("bot_defaults_get").then((d) => { if (d) setF((f) => ({ ...f, model: d.model ?? f.model, effort: d.effort ?? f.effort, mode: d.mode ?? f.mode, notify: d.notify ?? f.notify, when_busy: d.when_busy ?? f.when_busy })); }).catch(() => {}); }, []);
   async function create() {
     if (busy) return;
     setBusy(true);

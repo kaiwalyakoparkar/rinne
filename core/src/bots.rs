@@ -482,6 +482,78 @@ pub fn valid_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
+// ---- defaults for new bots, house rules (H7) ----
+
+/// What New bot starts with, and house rules every bot is told. bots/defaults.json.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Defaults {
+    pub model: String,
+    pub effort: String,
+    pub mode: String,
+    pub notify: String,
+    pub when_busy: String,
+    /// Told to every bot at the start of each chat.
+    pub rules: String,
+}
+
+impl Defaults {
+    fn path(home: &Path) -> PathBuf {
+        home.join("bots/defaults.json")
+    }
+    pub fn load(home: &Path) -> Defaults {
+        Self::saved(home).unwrap_or_default()
+    }
+    /// None until you saved defaults once: New bot then keeps its own starting values.
+    pub fn saved(home: &Path) -> Option<Defaults> {
+        fs::read(Self::path(home)).ok().and_then(|b| serde_json::from_slice(&b).ok())
+    }
+    /// The caller checks model, effort and mode against the same lists as a bot's own (bots.rs check_settings).
+    pub fn save(&self, home: &Path) -> Result<()> {
+        if self.rules.len() > 4000 {
+            bail!("Keep house rules under 4,000 characters.");
+        }
+        if !["", "needs", "none"].contains(&self.notify.as_str()) || !["", "interrupt"].contains(&self.when_busy.as_str()) {
+            bail!("Unknown setting.");
+        }
+        write_private(&Self::path(home), &serde_json::to_vec_pretty(self)?)
+    }
+    pub fn rules_note(home: &Path) -> String {
+        let r = Self::load(home).rules;
+        if r.trim().is_empty() { String::new() } else { format!("\nHouse rules from the user, for every bot:\n{}\n", r.trim()) }
+    }
+}
+
+// ---- past conversations (H7) ----
+
+/// A past Claude Code conversation of this bot's repo, copied into <bot>/imported/<id>.jsonl so it reads as a chat
+/// (read only). `src` must be a transcript (uuid.jsonl) in `projects` (Claude Code's folder for the repo).
+pub fn import_past(home: &Path, slug: &str, projects: &Path, id: &str) -> Result<PathBuf> {
+    read(home, slug)?;
+    if !valid_uuid(id) {
+        bail!("No such conversation.");
+    }
+    let src = projects.join(format!("{id}.jsonl"));
+    let m = fs::symlink_metadata(&src).map_err(|_| anyhow::anyhow!("That conversation is gone."))?;
+    if !m.is_file() {
+        bail!("No such conversation.");
+    }
+    if m.len() > 50 * 1024 * 1024 {
+        bail!("That conversation is over 50 MB, too big to read here.");
+    }
+    let to = dir(home, slug).join("imported").join(format!("{id}.jsonl"));
+    write_private(&to, &fs::read(&src)?)?;
+    Ok(to)
+}
+
+/// Conversations imported for this bot: (id, path).
+pub fn imported(home: &Path, slug: &str) -> Vec<(String, PathBuf)> {
+    fs::read_dir(dir(home, slug).join("imported")).into_iter().flatten().flatten().filter_map(|e| {
+        let id = e.file_name().into_string().ok()?.strip_suffix(".jsonl")?.to_owned();
+        valid_uuid(&id).then(|| (id, e.path()))
+    }).collect()
+}
+
 // ---- export, import (H5) ----
 
 pub const PACK_FORMAT: &str = "rinne-bot/1";
@@ -851,6 +923,31 @@ Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() }
         assert!(taught_note(h, &s).contains("weekly-report: How to write the weekly report"));
         assert!(open_pack(b"{}").is_err() && open_pack(b"not json").is_err());
         for bad in ["", "../x", "A", "a b", "-x"] { assert!(taught_path(h, &s, bad).is_err(), "{bad}"); }
+    }
+
+    #[test]
+    fn defaults_and_past_conversations() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        assert_eq!(Defaults::load(h), Defaults::default());
+        assert_eq!(Defaults::rules_note(h), "");
+        Defaults { model: "opus".into(), rules: "Answer in English.".into(), ..Defaults::default() }.save(h).unwrap();
+        assert_eq!(Defaults::load(h).model, "opus");
+        assert!(Defaults::rules_note(h).contains("Answer in English."));
+        assert!(Defaults { notify: "loud".into(), ..Defaults::default() }.save(h).is_err());
+        assert!(Defaults { rules: "x".repeat(4001), ..Defaults::default() }.save(h).is_err());
+
+        save(h, &Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), ..Bot::default() }, None, true).unwrap();
+        let projects = h.join("projects");
+        fs::create_dir_all(&projects).unwrap();
+        let id = uuid();
+        fs::write(projects.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        std::os::unix::fs::symlink(projects.join(format!("{id}.jsonl")), projects.join("0a1b2c3d-1111-4222-8333-444455556666.jsonl")).unwrap();
+        import_past(h, "a", &projects, &id).unwrap();
+        assert_eq!(imported(h, "a").len(), 1);
+        for bad in ["../x", "0a1b2c3d-1111-4222-8333-444455556666", &uuid()] {
+            assert!(import_past(h, "a", &projects, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

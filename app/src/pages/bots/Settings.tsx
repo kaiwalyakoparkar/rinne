@@ -14,7 +14,7 @@ import { TaughtList } from "./Teach";
 import { TableRef } from "./table";
 import { canSpeak, hush, speak, useVoices, Voice, voicePref } from "./voice";
 
-const MODES: [string, string, string][] = [
+export const MODES: [string, string, string][] = [
   ["", "Claude Code’s default", "Whatever your own Claude Code uses."],
   ["manual", "Ask", "Claude Code asks before edits and commands."],
   ["plan", "Plan only", "Reads and plans; you approve the plan before it edits."],
