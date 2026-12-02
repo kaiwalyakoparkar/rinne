@@ -495,3 +495,19 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .bw-row { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px; background: var(--surface); }
 .bw-addr { flex: 1; min-width: 0; min-height: 32px; }
 .bw-note { position: absolute; right: 8px; top: 6px; max-width: 60%; padding: 4px 8px; border-radius: 6px; background: var(--surface-3); font-size: 12px; }
+.fc-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fc-tools { gap: 6px; flex-wrap: wrap; }
+.fc { position: relative; height: 520px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 16px 16px; cursor: grab; touch-action: none; }
+.fc:active { cursor: grabbing; }
+.fc-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.fc-edges { position: absolute; left: 0; top: 0; overflow: visible; color: var(--ink-3); pointer-events: none; }
+.fc-box { position: absolute; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--elev); cursor: move; user-select: none; }
+.fc-box:focus-visible, .fc-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fc-box[data-linking] { border-color: var(--accent); }
+.fc-name, .fc-kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-acts { display: flex; gap: 4px; margin-top: auto; }
+.fc-acts .btn--sm { min-height: 22px; padding: 0 6px; font-size: 12px; }
+.fc-cut { position: absolute; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--ink-3); font-size: 12px; line-height: 1; cursor: pointer; }
+.fc-cut:hover, .fc-cut:focus-visible { color: var(--danger); border-color: var(--danger); }
+.fc-note { position: absolute; width: 180px; display: flex; gap: 2px; padding: 6px; border-radius: 8px; background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface); border: 1px solid var(--warn-dot); cursor: move; }
+.fc-note textarea { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; resize: vertical; }
