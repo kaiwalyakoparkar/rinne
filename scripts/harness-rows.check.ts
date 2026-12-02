@@ -1,6 +1,6 @@
-// node --experimental-strip-types app/src/pages/harness/rows.check.ts
+// node --experimental-strip-types scripts/harness-rows.check.ts   (the Harness screens' example/answer helpers)
 import assert from "node:assert/strict";
-import { answerText, asideCount, parseAnswer, parseRows, withAside } from "./rows.ts";
+import { answerText, asideCount, parseAnswer, parseRows, withAside } from "../app/src/pages/harness/rows.ts";
 
 assert.deepEqual(parseAnswer(" bug; docs ,", "labels"), ["bug", "docs"]);
 assert.deepEqual(parseAnswer("amount: 12 · date: 2026-11-03", "fields", ["amount", "date", "vendor"]), { amount: "12", date: "2026-11-03", vendor: "" });

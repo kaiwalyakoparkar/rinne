@@ -1,4 +1,4 @@
-// Pure helpers for examples and answers (no app imports, so rows.check.ts runs under plain node).
+// Pure helpers for examples and answers (no app imports, so scripts/harness-rows.check.ts runs under plain node).
 import type { Answer, AnswerKind, Example } from "./hx";
 
 export const MIN_EXAMPLES = 8;
