@@ -5,7 +5,7 @@ import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
-import { DraftInfo, hx, Overview, tallyText } from "./hx";
+import { DraftInfo, hx, Overview, practiceOf, tallyText } from "./hx";
 import { Spark } from "./Job";
 
 
@@ -74,19 +74,22 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
       {!!list?.length && (
         <ul className="hx-cards" aria-label={t("Your jobs")}>
           {list.map((w) => {
-            const o = views[w.name];
-            const state = w.running || o?.running ? t("Practising now") : !w.has_cases ? t("Needs examples") : !o?.now.of ? t("Not practised yet") : o.last_ms ? t("practised {when} ago", { when: since(o.last_ms) }) : null;
+            const o = views[w.name], title = o?.name || w.title || w.name, running = w.running || o?.running, tried = !!o?.now.of;
+            const state = running ? t("Practising now") : !w.has_cases ? t("Needs examples") : o?.last_ms && tried ? t("practised {when} ago", { when: since(o.last_ms) }) : null;
+            const start = () => o && hx.practise(w.name, practiceOf(o)).then(() => go({ page: "workflow", name: w.name })).catch((e) => onError(failed(t("start practising"), e)));
             return (
               <li key={w.name} className="card hx-card">
-                <a href="#" className="hx-cardname" onClick={(e) => { e.preventDefault(); go({ page: "workflow", name: w.name }); }}>{w.name}</a>
+                <a href="#" className="hx-cardname" onClick={(e) => { e.preventDefault(); go({ page: "workflow", name: w.name }); }}>{title}</a>
                 {o?.job && <span className="small hx-clip2">{o.job}</span>}
                 <div className="row" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
-                  <span className="hx-mid">{o?.now.of ? tallyText(o.now, o.binary) : "—"}</span>
+                  {tried ? <span className="hx-mid">{tallyText(o!.now, o!.binary)}</span> : o && w.has_cases && !running && <span className="small">{t("Not practised yet")}</span>}
                   {o && <Spark points={o.history.map((h) => h.pct)} label={t("How often it was right, from first to now")} />}
                 </div>
                 <div className="row" style={{ marginTop: "auto", gap: 8 }}>
-                  {state && <span className={`chip ${w.running || o?.running ? "chip--warn" : "chip--neutral"}`}>{state}</span>}
-                  <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} aria-label={t("Use {name}", { name: w.name })} onClick={() => go({ page: "workflow", name: w.name, tab: "use" })}>{t("Use it")}</button>
+                  {state && <span className={`chip ${running ? "chip--warn" : "chip--neutral"}`}>{state}</span>}
+                  {o && !tried && !running && w.has_cases
+                    ? <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} aria-label={t("Start practising {name}", { name: title })} onClick={start}>{t("Start practising")}</button>
+                    : <button className="btn btn--secondary btn--sm" style={{ marginLeft: "auto" }} aria-label={t("Use {name}", { name: title })} onClick={() => go({ page: "workflow", name: w.name, tab: "use" })}>{t("Use it")}</button>}
                 </div>
               </li>
             );

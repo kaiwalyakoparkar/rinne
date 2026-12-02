@@ -14,14 +14,20 @@ export type Template = { id: string; title: string; blurb: string; instructions:
 /** pct is 0–100. */
 export type Tally = { right: number; of: number; pct: number };
 export type Verdict = "kept" | "undone" | "blocked";
+/** now.of 0 = it has not tried the examples yet. A result's `of` is what it was measured on. `binary` comes from the
+ * check's kind (right/wrong only), never from the scores seen. */
 export type Overview = {
-  job: string; answer_kind: AnswerKind; binary: boolean; now: Tally; before: Tally | null;
-  history: { round: number; pct: number; verdict: string }[];
+  /** The name as typed ("Tag issues"); the route and commands use the job's slug. */
+  name: string;
+  job: string; answer_kind: AnswerKind; choices?: string[] | null; binary: boolean; now: Tally; before: Tally | null;
+  history: { round: number; pct: number; verdict: string; of: number }[];
   learned: { round: number; verdict: Verdict; reason: string; predicted: string; diff: string }[];
   misses: { id: string; input: string; said: string; expected: Answer }[];
   examples: Example[]; aside_count: number; check: Check; final: { right: number; of: number; before_right: number } | null; running: boolean;
   /** Not in the contract yet: when it last practised. Shown when the backend sends it. */
   last_ms?: number;
+  /** The practice chosen at setup or for the last practice: Start practising / Practise more use it again. */
+  practice?: Practice | null;
 };
 export type StoryKind = "trying" | "result" | "idea" | "ask" | "kept" | "undone" | "blocked" | "final" | "stopped" | "error";
 export type StoryLine = { at_ms: number; kind: StoryKind; text_key: string; vars: Record<string, string | number>; diff?: string };
@@ -56,6 +62,9 @@ export type ExamplesOp = { add: Example[] } | { delete: string[] } | { aside: { 
 export type DraftInfo = { name: string; job: string; step?: number; updated_ms: number };
 
 export * from "./rows";
+
+/** The job's own practice settings, else Normal with Ask me on. */
+export const practiceOf = (o: Overview): Practice => o.practice ?? { preset: "normal", ask_each: true };
 
 /** "14 of 16 right" when the check is right/wrong, else "88 %" (never 0.88). */
 export const tallyText = (x: Tally, binary: boolean) =>

@@ -60,8 +60,8 @@ const doneStory: StoryLine[] = [
 ];
 const jobs: Record<string, Overview & { story: StoryLine[]; started?: number; answered?: boolean }> = {
   "tag-issues": {
-    job: "Picks tags for each new GitHub issue.", answer_kind: "labels", binary: false, now: { right: 14, of: 16, pct: 87.5 }, before: { right: 12, of: 16, pct: 75 },
-    history: [{ round: 0, pct: 75, verdict: "start" }, { round: 1, pct: 87.5, verdict: "kept" }, { round: 2, pct: 87.5, verdict: "undone" }, { round: 3, pct: 87.5, verdict: "blocked" }],
+    name: "Tag issues", job: "Picks tags for each new GitHub issue.", answer_kind: "labels", choices: ["bug", "docs", "feature", "needs-repro"], binary: false, now: { right: 14, of: 16, pct: 87.5 }, before: { right: 12, of: 16, pct: 75 },
+    history: [{ round: 0, pct: 75, verdict: "start", of: 16 }, { round: 1, pct: 87.5, verdict: "kept", of: 16 }, { round: 2, pct: 87.5, verdict: "undone", of: 16 }, { round: 3, pct: 87.5, verdict: "blocked", of: 16 }], practice: { preset: "normal", ask_each: true },
     learned: [
       { round: 1, verdict: "kept", reason: "Add needs-repro only when there are no steps or logs.", predicted: "Fewer wrong needs-repro.", diff: diff1 },
       { round: 2, verdict: "undone", reason: "Prefer one tag per issue.", predicted: "Fewer extra tags.", diff: "+Prefer one tag per issue." },
@@ -74,12 +74,12 @@ const jobs: Record<string, Overview & { story: StoryLine[]; started?: number; an
     examples: sample.map((e, i) => (i >= 16 ? { ...e, answer: null, aside: true } : e)), aside_count: 4, check: CHECKS.labels, final: { right: 3, of: 4, before_right: 2 }, running: false, last_ms: now - 26 * 3600e3, story: doneStory,
   },
   "support-sort": {
-    job: "Puts each customer message into one category.", answer_kind: "choice", binary: true, now: { right: 9, of: 12, pct: 75 }, before: null,
-    history: [{ round: 0, pct: 75, verdict: "start" }], learned: [], misses: [{ id: "m3", input: "I was charged twice this month and cannot log in to check.", said: "ANSWER: account", expected: "billing" }],
+    name: "Sort support messages", job: "Puts each customer message into one category.", answer_kind: "choice", choices: ["billing", "bug", "account", "other"], binary: true, now: { right: 9, of: 12, pct: 75 }, before: null,
+    history: [{ round: 0, pct: 75, verdict: "start", of: 12 }], learned: [], practice: { preset: "quick", ask_each: true }, misses: [{ id: "m3", input: "I was charged twice this month and cannot log in to check.", said: "ANSWER: account", expected: "billing" }],
     examples: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, input: ["Refund please, charged twice", "The app crashes on start", "How do I change my email?", "Love the product!"][i % 4], answer: i >= 12 ? null : ["billing", "bug", "account", "other"][i % 4], aside: i >= 12 })),
     aside_count: 3, check: CHECKS.exact, final: null, running: true, story: [], started: Date.now(), last_ms: now - 2 * 3600e3,
   },
-  "release-notes": { job: "", answer_kind: "text", binary: false, now: { right: 0, of: 0, pct: 0 }, before: null, history: [], learned: [], misses: [], examples: [], aside_count: 0, check: CHECKS.exact, final: null, running: false, story: [] },
+  "release-notes": { name: "Release notes", job: "", answer_kind: "text", binary: false, now: { right: 0, of: 0, pct: 0 }, before: null, history: [], learned: [], misses: [], examples: [], aside_count: 0, check: CHECKS.exact, final: null, running: false, story: [] },
 };
 /** The running job's story moves with the clock: tries, scores, and stops at the coach's idea until you answer. */
 function liveStory(j: (typeof jobs)[string]): StoryLine[] {
@@ -123,7 +123,7 @@ const INSTR: Record<string, string> = {
 export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any) => unknown>): Record<string, (a: any) => unknown> {
   const read = base.workflow_read;
   if (!withDraft) delete drafts["Invoice fields"];
-  const list = () => (Object.entries(jobs).map(([name, j]) => ({ name, cases: j.examples.length, has_cases: j.examples.length > 0, running: j.running, summary: null })));
+  const list = () => (Object.entries(jobs).map(([name, j]) => ({ name, title: j.name, cases: j.examples.length, has_cases: j.examples.length > 0, running: j.running, summary: null })));
   return {
     workflow_list: list,
     workflow_read: (a: any) => ({ ...(read(a) as object), instructions: INSTR[a.name] ?? jobs[a.name]?.job ?? "" }),
@@ -149,7 +149,8 @@ export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any
     harness_create: ({ draft }: any) => {
       const name = draft.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       delete drafts[draft.name];
-      jobs[name] = { job: draft.job, answer_kind: draft.answer_kind, binary: draft.check.kind !== "claude", now: { right: 0, of: 0, pct: 0 }, before: null, history: [], learned: [], misses: [], examples: draft.examples.map((e: Example) => (e.aside ? { ...e, answer: null } : e)), aside_count: draft.examples.filter((e: Example) => e.aside).length, check: draft.check, final: null, running: true, story: [], started: Date.now() };
+      // Same rules as the backend: right/wrong only for exact and number checks; of 0 until it has tried.
+      jobs[name] = { name: draft.name.trim(), job: draft.job, answer_kind: draft.answer_kind, choices: draft.choices, practice: draft.practice, binary: ["exact", "number"].includes(draft.check.kind), now: { right: 0, of: 0, pct: 0 }, before: null, history: [], learned: [], misses: [], examples: draft.examples.map((e: Example) => (e.aside ? { ...e, answer: null } : e)), aside_count: draft.examples.filter((e: Example) => e.aside).length, check: draft.check, final: null, running: true, story: [], started: Date.now() };
       return name;
     },
     harness_overview: ({ name }: any) => { const j = jobs[name]; if (!j) throw `There is no job called ${name}.`; const { story: _, started: __, ...o } = j; return o; },
@@ -157,7 +158,7 @@ export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any
     harness_answer_idea: ({ name, keep }: any) => {
       const j = jobs[name];
       j.story.push(keep ? line(0, "kept", K("kept"), { round: 1, right: 11, of: 12, pct: 91.7, before_right: 9, before_pct: 75 }) : line(0, "undone", K("skipped"), { round: 1 }));
-      if (keep) { j.now = { right: 11, of: 12, pct: 91.7 }; j.before = { right: 9, of: 12, pct: 75 }; j.history.push({ round: 1, pct: 91.7, verdict: "kept" }); j.learned.push({ round: 1, verdict: "kept", reason: "Choose billing when a message mentions a charge or refund.", predicted: "Fewer billing messages sorted as account.", diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." }); }
+      if (keep) { j.now = { right: 11, of: 12, pct: 91.7 }; j.before = { right: 9, of: 12, pct: 75 }; j.history.push({ round: 1, pct: 91.7, verdict: "kept", of: 12 }); j.learned.push({ round: 1, verdict: "kept", reason: "Choose billing when a message mentions a charge or refund.", predicted: "Fewer billing messages sorted as account.", diff: "+When a message mentions a charge or refund, choose billing even if it also mentions logging in." }); }
       j.story.push(line(0, "final", K("final"), { of: 3, right: 3, before_right: 2 }));
       j.final = { right: 3, of: 3, before_right: 2 }; j.running = false; j.story = liveStory({ ...j, running: true });
       return null;

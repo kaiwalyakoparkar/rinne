@@ -12,7 +12,8 @@ export type LoopEvent =
   | ({ type: "Done" } & LoopSummary);
 export type RunScore = { n: number; score: number; failed: string[]; output: string };
 export type Batch = Record<string, RunScore[]>;
-export type WorkflowInfo = { name: string; cases: number; has_cases: boolean; running: boolean; summary: LoopSummary | null };
+/** `name` is the job's folder (slug) every command takes; `title` the name as typed ("Tag issues"), for people. */
+export type WorkflowInfo = { name: string; title: string; cases: number; has_cases: boolean; running: boolean; summary: LoopSummary | null };
 export type WorkflowFiles = {
   has_cases: boolean; workflow: string; instructions: string; failures: string; journal: string; proposals: string;
   summary: LoopSummary | null; baseline: Batch | null; rounds: { round: number; scores: { old: Batch; new: Batch } | null }[];

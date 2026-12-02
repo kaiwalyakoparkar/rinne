@@ -54,6 +54,13 @@ impl Check {
     pub fn new(kind: CheckKind) -> Check {
         Check { kind, ignore_case: None, allowed: None, words: None, must_not: None, tolerance: None, fields: None, rubric: None, code: None }
     }
+
+    /// Right or wrong only (0 or 1): results read "14 of 16 right". The others give partial credit (tags, words,
+    /// fields, Claude's grade) or may (your own Python): results read as a percentage. One rule for the story, the
+    /// result, the cards and the chart.
+    pub fn binary(&self) -> bool {
+        matches!(self.kind, CheckKind::Exact | CheckKind::Number)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,6 +147,8 @@ pub struct HistoryPoint {
     pub round: usize,
     pub pct: f64,
     pub verdict: String,
+    /// How many examples it was measured on.
+    pub of: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,8 +178,12 @@ pub struct Final {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Overview {
+    /// The name as typed ("Tag issues"); the job's folder and commands use its slug.
+    pub name: String,
     pub job: String,
     pub answer_kind: String,
+    /// The list a choice or tags answer picks from (setup's starting point), for the right-answer inputs.
+    pub choices: Option<Vec<String>>,
     pub binary: bool,
     pub now: Count,
     pub before: Option<Count>,
@@ -185,6 +198,8 @@ pub struct Overview {
     pub running: bool,
     /// When the last practice ended (ms), None before the first.
     pub last_ms: Option<u64>,
+    /// The practice settings chosen at setup or for the last practice.
+    pub practice: Option<Practice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -724,6 +739,12 @@ pub struct Meta {
 
 pub fn meta(wf: &Workflow) -> Meta {
     fs::read(wf.dir.join("harness.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| Meta { answer_kind: "text".into(), ..Meta::default() })
+}
+
+/// A job's name as typed: the heading of workflow.md ("# Tag issues", written at setup), else its folder name.
+pub fn title(wf: &Workflow) -> String {
+    let md = fs::read_to_string(wf.dir.join("workflow.md")).unwrap_or_default();
+    md.lines().next().and_then(|l| l.strip_prefix("# ")).map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&wf.name).to_owned()
 }
 
 pub fn save_meta(wf: &Workflow, m: &Meta) -> Result<()> {
@@ -1290,19 +1311,20 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
         log.extend(s.rounds.iter().map(|r| LogEntry::Round { round: r.round, loop_round: r.round, verdict: r.verdict.clone(), reason: r.reason.clone(), predict: r.predict.clone(), diff: r.diff.clone(), old: r.old, new: r.new, commit: None }));
     }
     let undone: BTreeSet<usize> = log.iter().filter_map(|e| if let LogEntry::Undo { round } = e { Some(*round) } else { None }).collect();
-    let (mut history, mut learned, mut last_pct, mut rounds_seen) = (vec![], vec![], None::<f64>, 0);
+    // Each result keeps the number of examples it was measured on: examples added later are not in it.
+    let (mut history, mut learned, mut last, mut rounds_seen, mut measured_of) = (vec![], vec![], None::<(f64, usize)>, 0, of);
     for e in &log {
         match e {
-            LogEntry::Start { pct, .. } => {
-                history.push(HistoryPoint { round: rounds_seen, pct: *pct, verdict: "start".into() });
-                last_pct = Some(*pct);
+            LogEntry::Start { pct, of } => {
+                history.push(HistoryPoint { round: rounds_seen, pct: *pct, verdict: "start".into(), of: *of });
+                (last, measured_of) = (Some((*pct, *of)), *of);
             }
             LogEntry::Round { round, verdict, reason, predict, diff, old, new, .. } => {
                 rounds_seen = *round;
-                let p = if verdict == "kept" { new.map(pct) } else { old.map(pct) }.or(last_pct).unwrap_or(0.0);
+                let p = if verdict == "kept" { new.map(pct) } else { old.map(pct) }.or(last.map(|l| l.0)).unwrap_or(0.0);
                 let word = if undone.contains(round) { "undone" } else { verdict_word(verdict) };
-                history.push(HistoryPoint { round: *round, pct: p, verdict: word.into() });
-                last_pct = Some(p);
+                history.push(HistoryPoint { round: *round, pct: p, verdict: word.into(), of: measured_of });
+                last = Some((p, measured_of));
                 if verdict != "no proposal" {
                     learned.push(Learned { round: *round, verdict: word.into(), reason: reason.clone(), predicted: predict.clone(), diff: diff.clone() });
                 }
@@ -1311,13 +1333,9 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
         }
     }
 
-    // Misses and "binary" from the newest scored batch.
+    // Misses from the newest scored batch.
     let latest = latest_batch(wf, &log);
     let means = latest.as_ref().map(batch_means).unwrap_or_default();
-    let binary = match &latest {
-        Some(b) => b.as_object().into_iter().flatten().flat_map(|(_, r)| r.as_array().into_iter().flatten()).filter_map(|r| r["score"].as_f64()).all(|s| s == 0.0 || s == 1.0),
-        None => matches!(check.kind, CheckKind::Exact | CheckKind::Number),
-    };
     let mut misses: Vec<(f64, Miss)> = means
         .iter()
         .filter(|(_, m)| **m < 0.999)
@@ -1330,15 +1348,18 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
         .collect();
     misses.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let now_pct = last_pct.or_else(|| (!means.is_empty()).then(|| pct(crate::stats::mean(&means.values().copied().collect::<Vec<_>>())))).unwrap_or(0.0);
-    let count = |p: f64| Count { right: right_of(p / 100.0, of), of, pct: p };
-    let before = history.first().filter(|_| history.len() > 1).map(|h| count(h.pct));
+    // Never tried: of 0 (the page says it has not practised yet, not "0 %").
+    let now = last.or_else(|| (!means.is_empty()).then(|| (pct(crate::stats::mean(&means.values().copied().collect::<Vec<_>>())), means.len())));
+    let count = |p: f64, of: usize| Count { right: right_of(p / 100.0, of), of, pct: p };
+    let before = history.first().filter(|_| history.len() > 1).map(|h| count(h.pct, h.of));
     let final_: Option<Final> = fs::read(final_path(wf)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     Ok(Overview {
+        name: title(wf),
         job: m.job,
         answer_kind: m.answer_kind,
-        binary,
-        now: count(now_pct),
+        choices: m.choices,
+        binary: check.binary(),
+        now: now.map_or(Count { right: 0, of: 0, pct: 0.0 }, |(p, n)| count(p, n)),
         before,
         history,
         learned,
@@ -1349,6 +1370,7 @@ pub fn overview(wf: &Workflow, key: &VaultKey, running: bool) -> Result<Overview
         final_,
         running,
         last_ms: fs::metadata(wf.dir.join("runs/summary.json")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64),
+        practice: m.practice,
     })
 }
 
@@ -1676,7 +1698,9 @@ mod tests {
         let key = crate::vault::new_key();
         let wf = Workflow::open(t.path(), &create(t.path(), &key, &draft(10)).unwrap()).unwrap();
         let o = overview(&wf, &key, false).unwrap();
-        assert_eq!((o.examples.len(), o.aside_count, o.now.of, o.final_.is_none()), (10, 2, 8, true));
+        assert_eq!((o.examples.len(), o.aside_count, o.now.of, o.final_.is_none()), (10, 2, 0, true), "never tried: of 0, not 0 of 8");
+        assert_eq!(o.name, "Label issues", "the name as typed, not the folder's");
+        assert_eq!(o.practice.as_ref().map(|p| p.preset.as_str()), Some("normal"));
         assert!(o.examples.iter().filter(|e| e.aside).all(|e| e.answer.is_null()), "set-aside answers never leave the vault");
         assert_eq!(o.check.kind, CheckKind::Labels);
         assert!(story(&wf).is_empty());
@@ -1716,7 +1740,13 @@ mod tests {
         assert_eq!(o.learned[0].reason, "idea 1");
         assert_eq!(o.final_, Some(Final { right: 2, of: 2, before_right: 1 }));
         assert_eq!(o.misses.len(), 2);
-        assert!(o.binary);
+        assert!(!o.binary, "tags give partial credit: a percentage, even when every score came out 0 or 1");
+
+        // One more example after the practice: the result still says what it was measured on (7 of 8, not 7 of 9).
+        add_examples(&wf, &key, &[Example { id: "new1".into(), input: "Crash".into(), answer: json!(["bug"]), aside: false }]).unwrap();
+        let o = overview(&wf, &key, false).unwrap();
+        assert_eq!((o.now.right, o.now.of, o.before.as_ref().map(|b| b.of)), (7, 8, Some(8)));
+        assert_eq!(o.examples.iter().filter(|e| !e.aside).count(), 9);
 
         undo(&wf, 1).unwrap();
         assert_eq!(fs::read_to_string(wf.dir.join("worker/CLAUDE.md")).unwrap(), "Pick labels.\nLABELS: a, b\n");
