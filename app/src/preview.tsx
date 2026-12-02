@@ -4,6 +4,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { Dock } from "./pages/Dock";
+import { webviewLabel } from "./shell/nav";
 import * as P from "./pages/Project";
 import { botHandlers } from "./pages/bots/preview";
 import "./styles/tokens.css";
@@ -75,6 +77,8 @@ handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
+handlers.dock_glance = () => [{ term: "lantern--docs-fix", name: "docs-fix · lantern", state: "needs", what: "wants your approval" }, { term: "lantern--upload-bug", name: "upload-bug · lantern", state: "working", what: "working" }, { term: "lantern--triage-1", name: "triage-1 · lantern", state: "finished", what: "finished" }];
+handlers.dock_open = () => null;
 const flowRun = (state: string, o = {}) => ({ id: `r${state}`, flow: "f1", name: "Issue to fix", at_ms: now - 3600e3, trigger: "manual", state, input: { text: "#452", data: null }, steps: [
   { name: "Sort", kind: "bot", state: "done", start_ms: now - 3600e3, end_ms: now - 3500e3, output: "bug, P2\nThe search index overflows past 2 GB.", reason: "", terminal: "lantern--bot-triage-bot", bot: "triage-bot" },
   { name: "Fix", kind: "session", state: state === "running" ? "running" : state, start_ms: now - 3500e3, end_ms: state === "running" ? 0 : now - 3000e3, output: null, reason: state === "failed" ? "Its session ended before it answered. Open it to see why." : "Waiting for your answer or approval.", terminal: "lantern--upload-bug", bot: null },
@@ -214,4 +218,4 @@ mockIPC((cmd, args) => {
   if (!h) { console.log("[preview] no mock for", cmd, args); return null; }
   return h(args);
 });
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : <App />}</React.StrictMode>);
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : webviewLabel() === "dock" ? <Dock /> : <App />}</React.StrictMode>);

@@ -475,3 +475,12 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 /* The icon rail is one button wide: its foot (settings, theme) stacks. */
 @media (max-width: 1100px) { .app .rail-foot { flex-direction: column; } }
 .app[data-page="sessions"] .rail-foot { flex-direction: column; }
+/* I: floating panel (Dock.tsx), browser bar (Browser.tsx), flow canvas (Flows.tsx). */
+.dk { height: 100vh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 13px; }
+.dk-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); cursor: default; }
+.dk-head > .small { margin-left: auto; }
+.dk-empty { padding: 10px 14px; margin: 0; }
+.dk-list { list-style: none; margin: 0; padding: 4px; overflow: auto; flex: 1; }
+.dk-row { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.dk-row:hover, .dk-row:focus-visible { background: var(--surface-2); }
+.dk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
