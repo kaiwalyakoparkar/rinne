@@ -435,8 +435,9 @@ export async function selftest() {
     await shot("12-connections");
     const group = [...document.querySelectorAll(".cn-group")].find((g) => g.textContent?.includes("From Claude Code"));
     let n = 0;
-    for (let r = group?.nextElementSibling; r && !r.classList.contains("cn-group"); r = r.nextElementSibling) if (r.querySelector(".chip")) n++;
-    return `${n} of Claude Code's own tools shown · ${document.querySelector(".cn-sum")?.textContent ?? ""}`;
+    for (let r = group?.nextElementSibling; r && !r.classList.contains("cn-group"); r = r.nextElementSibling) if (r.querySelector(".cn-st")) n++;
+    if (!document.querySelector(".cn-sum .cn-part")) throw new Error("no status line under the title");
+    return `${n} of Claude Code's own tools shown · ${[...document.querySelectorAll(".cn-sum .cn-part")].map((x) => x.textContent).join(" · ")}`;
   });
   await step("home", async () => { await click("Home"); await waitFor("home", () => text().includes("What do you need?")); await shot("13-home"); });
 
