@@ -484,3 +484,14 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .dk-row { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .dk-row:hover, .dk-row:focus-visible { background: var(--surface-2); }
 .dk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.bw { height: 84px; display: flex; flex-direction: column; background: var(--surface-2); color: var(--ink); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+.bw-tabs { display: flex; align-items: center; gap: 4px; height: 36px; padding: 4px 8px 0; overflow-x: auto; }
+.bw-tab { display: flex; align-items: center; min-width: 0; max-width: 220px; flex: 0 1 220px; height: 30px; border-radius: 8px 8px 0 0; }
+.bw-tab[data-on] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.bw-tab > button[role=tab] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
+.bw-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-x { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.bw-x svg { width: 14px; height: 14px; }
+.bw-row { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px; background: var(--surface); }
+.bw-addr { flex: 1; min-width: 0; min-height: 32px; }
+.bw-note { position: absolute; right: 8px; top: 6px; max-width: 60%; padding: 4px 8px; border-radius: 6px; background: var(--surface-3); font-size: 12px; }

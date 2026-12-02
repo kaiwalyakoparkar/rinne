@@ -10,6 +10,7 @@ use tauri::{Manager, State};
 mod activity;
 mod bots;
 mod botscreen;
+mod browser;
 mod channels;
 mod flow;
 mod gate;
@@ -316,6 +317,7 @@ pub fn run() {
             app.manage(keep::Kept::default());
             native::keep_awake(app.handle().clone());
             panel::run(app.handle().clone());
+            app.manage(browser::Browser::default());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
                 flow::init();
@@ -510,7 +512,16 @@ pub fn run() {
             project::project_free_notes,
             project::project_remove,
             panel::dock_glance,
-            panel::dock_open
+            panel::dock_open,
+            browser::browser_open,
+            browser::open_link,
+            browser::browser_state,
+            browser::browser_go,
+            browser::browser_nav,
+            browser::browser_select,
+            browser::browser_close,
+            browser::browser_external,
+            browser::browser_clear
         ];
             // Windows other than the main one get only their own commands (panel::may_invoke).
             move |inv: tauri::ipc::Invoke| {

@@ -172,6 +172,7 @@ export default function App() {
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
     { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
     { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: flipTheme },
+    { group: "Action", label: "Open a web page in Rinne’s browser", run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
     { group: "Action", label: "Keyboard shortcuts", run: () => setTimeout(() => setSheet("keys")) },
     { group: "Action", label: "Show the welcome again", run: () => go({ page: "onboarding" }) },
     ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: `Session · ${w.slug}`, label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
