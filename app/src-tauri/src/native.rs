@@ -159,12 +159,14 @@ mod login {
     }
 }
 
-/// A menu click: the UI acts on the "menu" event (App.tsx). Quit is handled here so it works even if the page is stuck.
+/// A menu click (the app menu or the menu bar icon's): the UI acts on the "menu" event (App.tsx). Quit is handled here
+/// so it works even if the page is stuck.
 pub fn on_menu(app: &AppHandle, id: &str) {
     if id == "quit" {
         return quit(app.clone());
     }
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show(); // hidden with the red button: the menu bar icon brings it back
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
@@ -186,6 +188,7 @@ pub fn route_terminate(app: &AppHandle) {
     extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
         // NSApplicationTerminateReply: 0 cancel, 1 now. Logout/restart/shutdown must never wait on a sheet.
         if system_quit(quit_reason()) {
+            crate::ide::quit(); // the editor-link file must not outlive Rinne, whatever path the quit takes
             return 1;
         }
         match APP.get() {

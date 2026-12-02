@@ -87,6 +87,9 @@ pub struct Record {
     pub last_term: Option<String>,
     #[serde(default)]
     pub last_start: i64,
+    /// GitHub watch (github.rs); None = off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<crate::github::Watch>,
 }
 
 /// One line of history.
@@ -99,7 +102,7 @@ pub struct Run {
     pub result: String,
     #[serde(default)]
     pub reason: String,
-    /// timer | late | manual | webhook
+    /// timer | late | manual | webhook | github
     pub trigger: String,
     #[serde(default)]
     pub terminal: Option<String>,
@@ -603,7 +606,7 @@ mod tests {
         assert!(st.load().unwrap().is_empty());
         let s = Schedule { id: "a1".into(), name: "n".into(), prompt: "p".into(), target: Target::Bot { slug: "b".into(), separate: true }, when: When::Weekly { days: vec![0, 4], time: 540 }, model: String::new(), effort: String::new(), on: true, missed: Missed::Run, keep: 0 };
         s.validate().unwrap();
-        st.save(&[Record { s: s.clone(), clock: c(5), token: Some("t".into()), last_term: None, last_start: 0 }]).unwrap();
+        st.save(&[Record { s: s.clone(), clock: c(5), token: Some("t".into()), last_term: None, last_start: 0, github: None }]).unwrap();
         let back = st.load().unwrap();
         assert_eq!((&back[0].s.when, &back[0].s.target, back[0].clock), (&s.when, &s.target, c(5)));
         for i in 0..3 {

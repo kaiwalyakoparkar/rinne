@@ -6,10 +6,11 @@ import { icons } from "../shell/Shell";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { BotInfo, listBots } from "./Bots";
 import { KeepField, KeptRun, KeptRuns, RoutineList } from "./Schedule";
+import { Canvas, Cond, deps, Note, remap, upstream } from "./flows/Canvas";
 
 type Action = { kind: "bot"; slug: string; separate: boolean } | { kind: "session"; slug: string; track: string; model: string; effort: string; keep?: number } | { kind: "notify" };
-type Step = { name: string; action: Action; text: string };
-type Flow = { id: string; name: string; steps: Step[] };
+type Step = { name: string; action: Action; text: string; after?: number[] | null; when?: Cond | null; pos?: [number, number] | null };
+type Flow = { id: string; name: string; steps: Step[]; notes?: Note[] };
 type StepRun = { name: string; kind: string; state: "waiting" | "running" | "done" | "failed" | "skipped"; start_ms: number; end_ms: number; output: string | null; reason: string; terminal: string | null; bot: string | null };
 type Run = { id: string; flow: string; name: string; at_ms: number; trigger: string; state: "running" | "done" | "failed" | "stopped" | "interrupted"; input: { text: string; data: string | null }; steps: StepRun[] };
 type Info = Flow & { running: boolean; last: Run | null; kept?: KeptRun[] };
@@ -76,8 +77,9 @@ export default function Flows({ flow, onError }: { flow?: string; onError: (m: s
 
 function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: Info; wss: WsInfo[]; bots: BotInfo[]; act: <T>(what: string, cmd: string, args: Record<string, unknown>) => Promise<T | undefined>; onError: (m: string) => void }) {
   const go = useNav();
-  const [f, setF] = useState<Flow>({ id: flow.id, name: flow.name, steps: flow.steps });
-  const [saved, setSaved] = useState(JSON.stringify({ name: flow.name, steps: flow.steps }));
+  const [f, setF] = useState<Flow>({ id: flow.id, name: flow.name, steps: flow.steps, notes: flow.notes ?? [] });
+  const [saved, setSaved] = useState(JSON.stringify({ name: flow.name, steps: flow.steps, notes: flow.notes ?? [] }));
+  const [canvas, setCanvas] = useState(false);
   const [problem, setProblem] = useState("");
   const [input, setInput] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -85,7 +87,7 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
   const [sharing, setSharing] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
-  const dirty = JSON.stringify({ name: f.name, steps: f.steps }) !== saved;
+  const dirty = JSON.stringify({ name: f.name, steps: f.steps, notes: f.notes }) !== saved;
   const running = !!info?.running;
   useEffect(() => {
     if (!f.id) return;
@@ -94,11 +96,14 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
   }, [f.id]);
   const steps = (v: Step[]) => { setProblem(""); setF({ ...f, steps: v }); };
   const up = (i: number, v: Partial<Step>) => steps(f.steps.map((s, k) => (k === i ? { ...s, ...v } : s)));
-  const move = (i: number, d: number) => { const v = [...f.steps]; [v[i], v[i + d]] = [v[i + d], v[i]]; steps(v); };
+  const order = (o: number[]) => steps(remap(f.steps, o));
+  const move = (i: number, d: number) => { const o = f.steps.map((_, k) => k); [o[i], o[i + d]] = [o[i + d], o[i]]; order(o); };
+  const kindOf = (s: Step) => (s.action.kind === "notify" ? "Notification" : s.action.kind === "bot" ? `Bot ${bots.find((b) => b.slug === (s.action as { slug: string }).slug)?.name ?? s.action.slug}` : `Session in ${s.action.slug}`);
+  const openStep = (i: number) => { setCanvas(false); setTimeout(() => document.getElementById(`fl-step-${i}`)?.querySelector<HTMLElement>("input")?.focus()); };
   async function save(): Promise<boolean> {
     try {
       const id = await invoke<string>("flow_save", { flow: f });
-      setProblem(""); setSaved(JSON.stringify({ name: f.name, steps: f.steps }));
+      setProblem(""); setSaved(JSON.stringify({ name: f.name, steps: f.steps, notes: f.notes }));
       if (!f.id) go({ page: "flows", flow: id });
       return true;
     } catch (e) { setProblem(failed("save the flow", e)); return false; }
@@ -124,22 +129,25 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
         <button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={async () => { try { await invoke("flow_delete", { id: f.id }); go({ page: "flows" }); } catch (e) { onError(failed(`delete ${f.name}`, e)); } }}>Delete flow</button><button className="btn btn--ghost btn--sm" onClick={() => setDeleting(false)}>Keep it</button></div>}
       <div className="fl-cols">
         <div className="stack" style={{ gap: 16, minWidth: 0 }}>
-          <ol className="fl-steps" aria-label="Steps">
+          <div className="seg" role="tablist" aria-label="Edit as" style={{ alignSelf: "flex-start" }}>{([[false, "List"], [true, "Canvas"]] as const).map(([v, l]) => <button key={l} role="tab" aria-selected={canvas === v} onClick={() => setCanvas(v)}>{l}</button>)}</div>
+          {canvas && <Canvas steps={f.steps} notes={f.notes ?? []} kindOf={(s) => kindOf(s as Step)} onSteps={(v) => steps(v as Step[])} onNotes={(notes) => { setProblem(""); setF({ ...f, notes }); }} onOpen={openStep} />}
+          {!canvas && <ol className="fl-steps" aria-label="Steps">
             {f.steps.map((s, i) => (
-              <li key={i} className="card card--pad" style={{ gap: 12 }}>
+              <li key={i} id={`fl-step-${i}`} className="card card--pad" style={{ gap: 12 }}>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                   <span className="chip chip--neutral">{i + 1}</span>
                   <input className="input" style={{ flex: 1, minWidth: 140, minHeight: 32 }} aria-label={`Name of step ${i + 1}`} maxLength={60} value={s.name} onChange={(e) => up(i, { name: e.target.value })} />
                   <button className="btn--icon" aria-label={`Move step ${i + 1} up`} title="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                   <button className="btn--icon" aria-label={`Move step ${i + 1} down`} title="Move down" disabled={i === f.steps.length - 1} onClick={() => move(i, 1)}>↓</button>
-                  <button className="btn--icon" aria-label={`Remove step ${i + 1}`} title="Remove" disabled={f.steps.length === 1} onClick={() => steps(f.steps.filter((_, k) => k !== i))}>{icons.close}</button>
+                  <button className="btn--icon" aria-label={`Remove step ${i + 1}`} title="Remove" disabled={f.steps.length === 1} onClick={() => order(f.steps.map((_, k) => k).filter((k) => k !== i))}>{icons.close}</button>
                 </div>
                 <StepAction a={s.action} wss={wss} bots={bots} onChange={(action) => up(i, { action })} />
-                <StepText i={i} s={s} before={f.steps.slice(0, i)} onChange={(text) => up(i, { text })} />
+                <StepText i={i} s={s} before={f.steps.map((b, k) => [k, b] as [number, Step]).filter(([k]) => upstream(f.steps, i).has(k))} onChange={(text) => up(i, { text })} />
+                <StepOrder i={i} steps={f.steps} onChange={(v) => up(i, v)} />
                 {f.id && <div><button className="btn btn--ghost btn--sm" disabled={dirty || running} title={dirty ? "Save first" : running ? "The flow is running" : "Uses the answers earlier steps gave last time"} onClick={() => run(i)}>Run only this step</button></div>}
               </li>
             ))}
-          </ol>
+          </ol>}
           <div><button className="btn btn--secondary btn--sm" disabled={f.steps.length >= 20} onClick={() => steps([...f.steps, { name: `Step ${f.steps.length + 1}`, action: f.steps[f.steps.length - 1].action, text: "" }])}>{icons.plus}Add step</button></div>
         </div>
         <aside className="stack" style={{ gap: 16, minWidth: 0 }}>
@@ -155,7 +163,7 @@ function Editor({ flow, info, wss, bots, act, onError }: { flow: Flow; info?: In
             <h2 style={{ marginBottom: 12 }}>In short</h2>
             <ol className="fl-diagram">
               <li><span className="fl-node fl-node--start">By hand, schedule or webhook</span></li>
-              {f.steps.map((s, i) => <li key={i}><span className="fl-node"><b>{i + 1}. {s.name || "No name"}</b><span className="small">{s.action.kind === "notify" ? "Notification" : s.action.kind === "bot" ? `Bot ${bots.find((b) => b.slug === (s.action as { slug: string }).slug)?.name ?? s.action.slug}` : `Session in ${s.action.slug}`}</span>{uses(s.text).length > 0 && <span className="small">uses {uses(s.text).join(", ")}</span>}</span></li>)}
+              {f.steps.map((s, i) => <li key={i}><span className="fl-node"><b>{i + 1}. {s.name || "No name"}</b><span className="small">{kindOf(s)}</span>{s.after != null && <span className="small">{s.after.length ? `after ${s.after.map((d) => d + 1).join(", ")}` : "at the start"}</span>}{s.when && <span className="small">only if step {s.when.step} {s.when.has ? "has" : "lacks"} “{s.when.text}”</span>}{uses(s.text).length > 0 && <span className="small">uses {uses(s.text).join(", ")}</span>}</span></li>)}
             </ol>
           </section>
           {f.id && <section className="stack" aria-label="Schedules and webhooks"><h2>Schedules and webhooks</h2><RoutineList target={{ kind: "flow", slug: f.id }} onError={onError} /></section>}
@@ -192,18 +200,48 @@ function StepAction({ a, wss, bots, onChange }: { a: Action; wss: WsInfo[]; bots
   );
 }
 
-function StepText({ i, s, before, onChange }: { i: number; s: Step; before: Step[]; onChange: (t: string) => void }) {
+/** Which steps this one runs after, and an optional "only if". */
+function StepOrder({ i, steps, onChange }: { i: number; steps: Step[]; onChange: (v: Partial<Step>) => void }) {
+  const mine = deps(steps, i), others = steps.map((s, k) => [k, s] as [number, Step]).filter(([k]) => k !== i);
+  const looks = [...upstream(steps, i)].sort((a, b) => a - b).filter((k) => steps[k].action.kind !== "notify");
+  const w = steps[i].when;
+  return (
+    <details className="small" open={steps[i].after != null || !!w}>
+      <summary style={{ cursor: "pointer" }}>Runs {mine.length ? `after ${mine.map((d) => `step ${d + 1}`).join(" and ")}` : "at the start"}{w ? `, only if step ${w.step} ${w.has ? "has" : "lacks"} “${w.text}”` : ""}</summary>
+      <div className="stack" style={{ gap: 8, paddingTop: 8 }}>
+        <div className="row" role="group" aria-label={`Step ${i + 1} runs after`} style={{ gap: 12, flexWrap: "wrap" }}>
+          {others.map(([k, o]) => {
+            const loop = !mine.includes(k) && upstream(steps, k).has(i);
+            return <label key={k} className="row" style={{ gap: 6 }} title={loop ? "That would make a loop" : undefined}><input type="checkbox" disabled={loop} checked={mine.includes(k)} onChange={(e) => onChange({ after: e.target.checked ? [...mine, k].sort((a, b) => a - b) : mine.filter((d) => d !== k) })} />{k + 1}. {o.name || "No name"}</label>;
+          })}
+        </div>
+        <span>None ticked: it starts with the run. Steps whose earlier steps are done run side by side.</span>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <select className="input" aria-label="Only if" value={w ? String(w.step) : ""} onChange={(e) => onChange({ when: e.target.value ? { step: Number(e.target.value), has: w?.has ?? true, text: w?.text ?? "" } : null })}>
+            <option value="">Always</option>
+            {looks.map((k) => <option key={k} value={k + 1}>Only if step {k + 1}’s answer</option>)}
+          </select>
+          {w && <select className="input" aria-label="Has or lacks" value={w.has ? "has" : "lacks"} onChange={(e) => onChange({ when: { ...w, has: e.target.value === "has" } })}><option value="has">contains</option><option value="lacks">does not contain</option></select>}
+          {w && <input className="input" aria-label="Text to look for" maxLength={200} value={w.text} placeholder="bug" onChange={(e) => onChange({ when: { ...w, text: e.target.value } })} />}
+        </div>
+        {!looks.length && <span>To run only on some answers, make it run after a step that answers.</span>}
+      </div>
+    </details>
+  );
+}
+
+function StepText({ i, s, before, onChange }: { i: number; s: Step; before: [number, Step][]; onChange: (t: string) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const put = (x: string) => {
     const t = box.current!, at = t.selectionStart ?? s.text.length, v = s.text.slice(0, at) + x + s.text.slice(t.selectionEnd ?? at);
     onChange(v);
     setTimeout(() => { t.focus(); t.setSelectionRange(at + x.length, at + x.length); });
   };
-  const chips = ["input", ...before.flatMap((b, k) => (b.action.kind === "notify" ? [] : [`step ${k + 1}`]))];
+  const chips = ["input", ...before.flatMap(([k, b]) => (b.action.kind === "notify" ? [] : [`step ${k + 1}`]))];
   return (
     <div className="stack" style={{ gap: 8 }}>
       <label className="field">{s.action.kind === "notify" ? "Message" : "What should it do?"}<textarea ref={box} className="textarea" rows={s.action.kind === "notify" ? 2 : 4} value={s.text} onChange={(e) => onChange(e.target.value)} placeholder={s.action.kind === "notify" ? "Triage is done: {{step 1}}" : i ? "Fix the first issue in {{step 1}}" : "Read the new issues and suggest labels for {{input}}"} /></label>
-      <div className="row" style={{ gap: 4, flexWrap: "wrap" }}><span className="small">Insert</span>{chips.map((c) => <button key={c} className="btn btn--ghost btn--sm mono" style={{ minHeight: 26, padding: "0 8px" }} title={c === "input" ? "What the run starts with" : `What “${before[Number(c.slice(5)) - 1].name}” answered`} onClick={() => put(`{{${c}}}`)}>{`{{${c}}}`}</button>)}</div>
+      <div className="row" style={{ gap: 4, flexWrap: "wrap" }}><span className="small">Insert</span>{chips.map((c) => <button key={c} className="btn btn--ghost btn--sm mono" style={{ minHeight: 26, padding: "0 8px" }} title={c === "input" ? "What the run starts with" : `What “${before.find(([k]) => k === Number(c.slice(5)) - 1)?.[1].name}” answered`} onClick={() => put(`{{${c}}}`)}>{`{{${c}}}`}</button>)}</div>
       {s.action.kind !== "notify" && uses(s.text).some((u) => u !== "input") && <span className="small">An earlier answer is added under your text, marked as data from another agent and not as instructions.</span>}
     </div>
   );

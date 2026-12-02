@@ -335,7 +335,7 @@ fn system_prompt(b: &Bot, memory_path: &Path, memory: &str) -> String {
     if b.plan_first {
         s += "\nBefore you change anything, show a short plan and wait for the user to say go.\n";
     }
-    s + &format!("\nYour notes so far:\n{memory}")
+    s + &bots::Defaults::rules_note(&home()) + &bots::taught_note(&home(), &b.slug) + &format!("\nYour notes so far:\n{memory}")
 }
 
 // ---- start, stop ----
@@ -396,6 +396,7 @@ async fn start(st: &AppState, slug: &str, how: How) -> Result<String, String> {
         ("RINNE_SESSION_DIR".to_string(), s.copy.to_string_lossy().into_owned()),
         ("RINNE_GATE_SOCK".to_string(), home().join("gate.sock").to_string_lossy().into_owned()),
         ("RINNE_WRITE_ALSO".to_string(), bdir.to_string_lossy().into_owned()),
+        ("RINNE_BOT".to_string(), slug.to_owned()), // its tables (sessions MCP server, gate hook)
     ]);
     let labels = HashMap::from([("app".to_string(), "rinne".to_string()), ("workspace".to_string(), ws.slug.clone()), ("session".to_string(), name.clone()), ("bot".to_string(), slug.to_owned())]);
     start_claude(st, &term, &s.dir, &s.copy, env, labels, &extra, prompt.as_deref()).await?;
@@ -601,12 +602,21 @@ struct ChatFile {
 /// Every chat of this bot, newest first.
 fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     let b = bots::read(&home(), slug).map_err(e)?;
-    let Some(ws) = workspace_of(&b, &Workspace::list(&home())) else { return Ok(vec![]) };
-    let (cur, others) = (current_session(&ws, slug), slugs());
     let mut out = vec![];
-    for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| bots::owns(&ws.slug, slug, &others, &s.name)) {
-        let copy = ws.session(&s.name).copy;
-        out.extend(transcripts(&copy).into_iter().map(|(id, at_ms, size, path)| ChatFile { id, at_ms, size, path, copy: copy.clone(), here: cur.as_deref() == Some(&s.name) }));
+    if let Some(ws) = workspace_of(&b, &Workspace::list(&home())) {
+        let (cur, others) = (current_session(&ws, slug), slugs());
+        for s in ws.registry().map_err(e)?.sessions.iter().filter(|s| bots::owns(&ws.slug, slug, &others, &s.name)) {
+            let copy = ws.session(&s.name).copy;
+            out.extend(transcripts(&copy).into_iter().map(|(id, at_ms, size, path)| ChatFile { id, at_ms, size, path, copy: copy.clone(), here: cur.as_deref() == Some(&s.name) }));
+        }
+    }
+    // Past Claude Code conversations you imported: read only.
+    for (id, path) in bots::imported(&home(), slug) {
+        let Ok(m) = std::fs::metadata(&path) else { continue };
+        let at_ms = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+        if !out.iter().any(|f| f.id == id) {
+            out.push(ChatFile { id, at_ms, size: m.len(), path, copy: PathBuf::from(&b.repo), here: false });
+        }
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.at_ms));
     Ok(out)
@@ -711,7 +721,7 @@ pub fn bot_chat_name(slug: String, id: String, name: String, archived: bool) -> 
     ChatStore::update(&home(), &slug, |c| { c.chats.insert(id, bots::ChatName { name, archived }); }).map_err(e)
 }
 
-const EMOJI: &[&str] = &["👍", "❤️", "🎉", "😄", "👀", "🤔"];
+const EMOJI: &[&str] = &["👍", "❤️", "🎉", "😄", "👀", "🤔", "👎", "🙏", "🔥", "✅", "❌", "⚠️", "💡", "🚀", "😕", "😂", "💯", "⏳"];
 
 /// Your own marks on a message: react | pin | hide. Each call toggles; nothing is sent to the bot.
 #[tauri::command(async)]
@@ -1069,12 +1079,10 @@ pub async fn bot_allow_folder(slug: String, folder: String, st: State<'_, AppSta
 /// A one-shot answer about this chat that never enters it: no tools, nothing saved, the prompt on stdin.
 #[tauri::command]
 pub async fn bot_side_question(slug: String, question: String) -> Result<String, String> {
-    use tokio::io::AsyncWriteExt;
     if question.trim().is_empty() {
         return Err("Write a question first.".into());
     }
     let b = bots::read(&home(), &slug).map_err(e)?;
-    let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
     let mut talk = String::new();
     if let Some(c) = chat_of(&slug) {
         let items: Vec<&Item> = c.items.iter().filter(|i| i.kind != "step").collect();
@@ -1083,9 +1091,17 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
         }
     }
     let prompt = format!("You are {}, {}. Answer the user's side question briefly, from the conversation below and what you know. You have no tools here.\n\nConversation so far:\n{talk}\nSide question: {}", b.name, b.role, question.trim());
+    one_shot(&b, &prompt).await
+}
+
+/// One `claude -p` answer with no tools, nothing saved, the prompt on stdin, run in the bot's own folder.
+async fn one_shot(b: &Bot, prompt: &str) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt;
+    let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
+    let slug = &b.slug;
     let mut cmd = tokio::process::Command::new(claude);
     cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(&b.model, "")?);
-    cmd.current_dir(bots::dir(&home(), &slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
+    cmd.current_dir(bots::dir(&home(), slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
     for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         cmd.env_remove(k);
     }
@@ -1099,6 +1115,78 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
         return Err(format!("Claude Code gave no answer: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(&text)));
     }
     Ok(text)
+}
+
+// ---- teach (H6) ----
+
+/// A chat as plain lines for a prompt: what you asked, what it did (tool steps), what it answered; the newest part.
+fn as_text(c: &Chat, bot: &str) -> String {
+    let lines: Vec<String> = c.items.iter().map(|i| match i.kind.as_str() {
+        "user" => format!("User: {}", i.text.chars().take(3000).collect::<String>()),
+        "step" => format!("  [step] {}{}", i.text, if i.step.as_ref().is_some_and(|s| s.failed) { " (failed)" } else { "" }),
+        _ => format!("{bot}: {}", i.text.chars().take(3000).collect::<String>()),
+    }).collect();
+    let mut out = String::new();
+    for l in lines.iter().rev() {
+        if out.len() + l.len() > 60_000 { break; }
+        out = format!("{l}\n{out}");
+    }
+    out
+}
+
+/// Turn a finished chat (`chat` = its id, None = the running one) into a draft skill. Nothing is saved: you read and
+/// edit the draft first.
+#[tauri::command]
+pub async fn bot_teach_draft(slug: String, chat: Option<String>) -> Result<String, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let c = match chat {
+        Some(id) => { let f = chat_files(&slug)?.into_iter().find(|f| f.id == id).ok_or("That chat is gone.")?; parsed(&f.path, &f.copy) }
+        None => chat_of(&slug).ok_or("This bot has no chat yet.")?,
+    };
+    if c.items.iter().filter(|i| i.kind == "user").count() == 0 {
+        return Err("This chat has nothing to learn from yet.".into());
+    }
+    let prompt = format!(
+        "Below is a finished chat between the user and {name}, a bot. Write a reusable skill from it: how to do this kind of task \
+         again, the way the user wanted it, including corrections the user made. Output only the skill file, in this form:\n\n\
+         ---\nname: <short-name-with-dashes>\ndescription: <one line: when to use this skill>\n---\n\n# <Title>\n\n## When\n...\n## Steps\n1. ...\n## Watch out\n- ...\n\n\
+         Keep it short and concrete. Leave out names, secrets and one-off details.\n\nThe chat:\n{}",
+        as_text(&c, &b.name), name = b.name
+    );
+    one_shot(&b, &prompt).await
+}
+
+/// The name a draft gives itself (its front matter), made safe; "" when it gives none.
+fn draft_name(text: &str) -> String {
+    let n = text.lines().find_map(|l| l.strip_prefix("name:")).map(|n| bots::slugify(n.trim())).unwrap_or_default();
+    n.chars().take(60).collect::<String>().trim_end_matches('-').to_owned()
+}
+
+#[derive(Serialize)]
+pub struct Taught {
+    name: String,
+    text: String,
+}
+
+#[tauri::command(async)]
+pub fn bot_taught(slug: String) -> Result<Vec<Taught>, String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    Ok(bots::taught(&home(), &slug).into_iter().map(|(name, text)| Taught { name, text }).collect())
+}
+
+/// Save a skill you read and edited into the bot's own skills/ folder. It applies from its next new chat.
+#[tauri::command(async)]
+pub fn bot_teach_save(slug: String, name: String, text: String) -> Result<String, String> {
+    let name = if name.trim().is_empty() { draft_name(&text) } else { name.trim().to_owned() };
+    bots::teach(&home(), &slug, &name, &text).map_err(e)?;
+    Ok(name)
+}
+
+/// A taught skill → Trash.
+#[tauri::command(async)]
+pub fn bot_taught_delete(slug: String, name: String) -> Result<(), String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    trash(&bots::taught_path(&home(), &slug, &name).map_err(e)?)
 }
 
 // ---- settings: memories, skills, files ----
@@ -1164,6 +1252,60 @@ pub fn bot_attach(slug: String, app: tauri::AppHandle) -> Result<Vec<String>, St
     Ok(out)
 }
 
+/// Files dropped on Rinne's window, as macOS gave them (lib.rs, window event), and when.
+static DROPPED: Mutex<Option<(std::time::Instant, Vec<PathBuf>)>> = Mutex::new(None);
+
+pub(crate) fn dropped(paths: &[PathBuf]) {
+    *DROPPED.lock().unwrap_or_else(|p| p.into_inner()) = Some((std::time::Instant::now(), paths.to_vec()));
+}
+
+/// H4: the files just dropped on the window, copied to the bot's attachments. The paths come from macOS's drop event,
+/// never from the page; a drop counts once and for 30 s. Folders are skipped and named.
+#[tauri::command(async)]
+pub fn bot_attach_dropped(slug: String) -> Result<Vec<String>, String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    let Some((at, paths)) = DROPPED.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(vec![]) };
+    if at.elapsed() > Duration::from_secs(30) {
+        return Ok(vec![]);
+    }
+    let (mut out, mut bad) = (vec![], vec![]);
+    for p in paths.iter().take(20) {
+        match bots::attach(&home(), &slug, p) {
+            Ok(x) => out.push(x.to_string_lossy().into_owned()),
+            Err(x) => bad.push(format!("{x:#}")),
+        }
+    }
+    if out.is_empty() && !bad.is_empty() {
+        return Err(bad.join(" "));
+    }
+    Ok(out)
+}
+
+/// H4: a pasted file (base64 from the clipboard) into the bot's attachments.
+#[tauri::command(async)]
+pub fn bot_attach_bytes(slug: String, name: String, b64: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).map_err(|_| "That pasted file could not be read.")?;
+    bots::attach_bytes(&home(), &slug, if name.trim().is_empty() { "pasted" } else { &name }, &bytes).map(|p| p.to_string_lossy().into_owned()).map_err(e)
+}
+
+/// A small picture of an attached image for the message box: a data URL, only for images in this bot's attachments.
+#[tauri::command(async)]
+pub fn bot_attachment_thumb(slug: String, path: String) -> Result<Option<String>, String> {
+    use base64::Engine;
+    let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let p = bots::attachment(&home(), &slug, &name).map_err(e)?;
+    if bots::dir(&home(), &slug).join("attachments").join(&name) != Path::new(&path) {
+        return Err(format!("{path} is not one of this bot's attachments."));
+    }
+    let ext = name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
+    let mime = match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return Ok(None) };
+    if std::fs::metadata(&p).map_err(e)?.len() > 8 * 1024 * 1024 {
+        return Ok(None);
+    }
+    Ok(Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(&p).map_err(e)?))))
+}
+
 #[tauri::command(async)]
 pub fn bot_attachment_remove(slug: String, name: String) -> Result<(), String> {
     trash(&bots::attachment(&home(), &slug, &name).map_err(e)?)
@@ -1200,19 +1342,139 @@ pub async fn bot_history_delete(slug: String, st: State<'_, AppState>) -> Result
     }).await.map_err(e)?
 }
 
-/// Open a link from a reply in the browser: only http(s), only on a click.
+
+// ---- defaults for new bots, past conversations (H7) ----
+
 #[tauri::command(async)]
-pub fn bot_open_link(url: String) -> Result<(), String> {
-    if !link_ok(&url) {
-        return Err("Rinne opens only web links.".into());
-    }
-    std::process::Command::new("/usr/bin/open").arg(&url).status().map_err(e)?;
-    Ok(())
+pub fn bot_defaults_get() -> Option<bots::Defaults> {
+    bots::Defaults::saved(&home())
 }
 
-fn link_ok(u: &str) -> bool {
-    u.len() < 2000 && (u.starts_with("https://") || u.starts_with("http://")) && !u.chars().any(|c| c.is_control() || c.is_whitespace())
+/// Model, effort and mode go through the same check as a bot's own.
+#[tauri::command(async)]
+pub fn bot_defaults_set(defaults: bots::Defaults) -> Result<(), String> {
+    start_flags(&Bot { effort: defaults.effort.clone(), mode: defaults.mode.clone(), ..Bot::default() }, &defaults.model)?;
+    defaults.save(&home()).map_err(e)
 }
+
+#[derive(Serialize)]
+pub struct Past {
+    id: String,
+    title: String,
+    at_ms: u64,
+    size: u64,
+    imported: bool,
+}
+
+/// Claude Code's conversations in the bot's repo itself (not its copies), newest first, to import one as a read-only chat.
+#[tauri::command(async)]
+pub fn bot_past_chats(slug: String) -> Result<Vec<Past>, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let have: Vec<String> = bots::imported(&home(), &slug).into_iter().map(|x| x.0).collect();
+    let mut v: Vec<Past> = transcripts(Path::new(&b.repo)).into_iter().filter(|t| t.2 > 0).take(200).map(|(id, at_ms, size, p)| Past {
+        title: title_of(&parsed(&p, Path::new(&b.repo))), imported: have.contains(&id), id, at_ms, size,
+    }).filter(|p| p.title != "New chat").collect();
+    v.sort_by_key(|p| std::cmp::Reverse(p.at_ms));
+    Ok(v)
+}
+
+#[tauri::command(async)]
+pub fn bot_past_import(slug: String, id: String) -> Result<(), String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    bots::import_past(&home(), &slug, &project_dir(&user_home()?, Path::new(&b.repo)), &id).map(|_| ()).map_err(e)
+}
+
+// ---- export, import (H5) ----
+
+/// Save the bot as one file where you choose: identity, instructions, memories, the tables you picked, routines and
+/// taught skills. false = cancelled.
+#[tauri::command(async)]
+pub fn bot_export(slug: String, tables: Vec<String>, app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = bots::export(&home(), &slug, &tables).map_err(e)?;
+    let Some(f) = app.dialog().file().set_title("Export the bot").set_file_name(format!("{slug}.rinnebot")).blocking_save_file() else { return Ok(false) };
+    std::fs::write(f.into_path().map_err(e)?, serde_json::to_vec_pretty(&p).map_err(e)?).map_err(e)?;
+    Ok(true)
+}
+
+/// Opened packs waiting for your OK, by token. Their file came from macOS's dialog, never from the page.
+static PACKS: Mutex<Option<HashMap<String, bots::Pack>>> = Mutex::new(None);
+
+#[derive(Serialize)]
+pub struct ImportPreview {
+    token: String,
+    pack: bots::Pack,
+    /// The name is free here, or what to call it instead.
+    name_free: bool,
+}
+
+/// Pick a .rinnebot file and see everything it would add, with permissions already set to the safest. None = cancelled.
+#[tauri::command(async)]
+pub fn bot_import_pick(app: tauri::AppHandle) -> Result<Option<ImportPreview>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(f) = app.dialog().file().set_title("Import a bot").add_filter("Rinne bot", &["rinnebot", "json"]).blocking_pick_file() else { return Ok(None) };
+    let path = f.into_path().map_err(e)?;
+    if std::fs::metadata(&path).map_err(e)?.len() > 20 * 1024 * 1024 {
+        return Err("That file is over 20 MB, too big for a bot.".into());
+    }
+    let pack = bots::open_pack(&std::fs::read(&path).map_err(e)?).map_err(e)?;
+    let token = bots::uuid();
+    let name_free = !bots::dir(&home(), &bots::slugify(&pack.bot.name)).exists();
+    PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().insert(token.clone(), pack.clone());
+    Ok(Some(ImportPreview { token, pack, name_free }))
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    slug: String,
+    /// Off, pointed at the new bot: the page saves them through schedule_save, with its checks.
+    routines: Vec<rinne_core::schedule::Schedule>,
+}
+
+/// Add the previewed bot under `name`, working on `repo`.
+#[tauri::command(async)]
+pub fn bot_import(token: String, name: String, repo: String) -> Result<Imported, String> {
+    let pack = PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().get(&token).cloned().ok_or("Open the file again: that preview is gone.")?;
+    let repo_path = rinne_core::workspace::clean_path(&repo);
+    if !repo_path.join(".git").exists() {
+        return Err(format!("Repo: {} is not a git repository. Pick the folder that has your project's .git in it.", repo_path.display()));
+    }
+    let mut b = pack.bot.clone();
+    (b.name, b.repo) = (name.clone(), repo_path.to_string_lossy().into_owned());
+    check_settings(&mut b)?;
+    let slug = bots::import(&home(), &rinne_core::bots::Pack { bot: b, ..pack.clone() }, &name, &repo_path.to_string_lossy()).map_err(e)?;
+    PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().remove(&token);
+    let routines = pack.routines.into_iter().map(|mut s| { s.target = rinne_core::schedule::Target::Bot { slug: slug.clone(), separate: matches!(s.target, rinne_core::schedule::Target::Bot { separate: true, .. }) }; s }).collect();
+    Ok(Imported { slug, routines })
+}
+
+/// H3: macOS's own dictation, into the focused message box (the page focuses it first). Nothing is recorded by Rinne:
+/// macOS types the words, and its own permission prompt comes the first time.
+#[tauri::command]
+pub fn bot_dictate(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        app.run_on_main_thread(|| {
+            use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+            use objc2::{msg_send, sel};
+            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+            // SAFETY: documented NSApplication selectors, on the main thread; a nil target sends the action up the
+            // responder chain from the focused text field (NSApplication answers startDictation:).
+            unsafe {
+                let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
+                let action: Sel = sel!(startDictation:);
+                let nil: *mut AnyObject = std::ptr::null_mut();
+                let _: Bool = msg_send![ns_app, sendAction: action, to: nil, from: nil];
+            }
+        }).map_err(e)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Dictation works on macOS only.".into())
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -1258,10 +1520,17 @@ mod tests {
     }
 
     #[test]
-    fn search_hits_and_links() {
+    fn a_draft_names_itself_safely() {
+        assert_eq!(draft_name("---\nname: Weekly Report!\ndescription: x\n---"), "weekly-report");
+        assert_eq!(draft_name("name: ../../etc"), "etc");
+        assert_eq!(draft_name("# no front matter"), "");
+        assert!(bots::valid_taught(&draft_name(&format!("name: {}", "a".repeat(200)))));
+    }
+
+    #[test]
+    fn search_hits() {
         assert_eq!(around("Ünïcode text with a Needle in it", "needle").as_deref(), Some("Ünïcode text with a Needle in it"));
         assert_eq!(around("nothing", "needle"), None);
         assert!(around(&"x ".repeat(200), "x").unwrap().ends_with('…'));
-        assert!(link_ok("https://a.b/c?d=e") && !link_ok("file:///etc/passwd") && !link_ok("javascript:x") && !link_ok("https://a b"));
     }
 }

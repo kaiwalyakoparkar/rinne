@@ -66,7 +66,38 @@ const chatRows = (slug: string) => {
 };
 if (q.includes("folder")) of("triage-bot").folder_ask = "/Users/you/data/specs";
 
+// Tables: keyed by "<bot>/<id>" ("" = shared).
+const col = (id: string, name: string, kind = "text", choices: string[] = []) => ({ id, name, kind, choices });
+const STATUS = ["New", "Talking", "Waiting", "Customer", "Past"];
+const tables: Record<string, Any> = {
+  "/people-1a2b": { id: "people-1a2b", name: "People", rev: 3, free: [], columns: [col("n", "Name"), col("c", "Company"), col("e", "Email", "link"), col("s", "Status", "choice", STATUS), col("d", "Next step date", "date"), col("x", "Notes")],
+    views: [{ name: "Status board", layout: "board", sort: "", desc: false, filter: "", group: "s", hidden: [] }],
+    rows: [{ id: "r1", cells: { n: "Ada Lovelace", c: "Analytical", e: "mailto:ada@example.com", s: "Talking", d: "2026-12-04" } }, { id: "r2", cells: { n: "Grace Hopper", c: "Navy", s: "Customer" } }, { id: "r3", cells: { n: "Alan Turing", s: "New", x: "Met at the meetup" } }] },
+  "triage-bot/labels-9f8e": { id: "labels-9f8e", name: "Labels", rev: 1, free: [], columns: [col("l", "Label"), col("u", "Uses", "number"), col("k", "Kept", "checkbox")], views: [], rows: [{ id: "a", cells: { l: "bug", u: "41", k: "true" } }, { id: "b", cells: { l: "docs", u: "12", k: "true" } }, { id: "c", cells: { l: "later", u: "2" } }] },
+};
+const tkey = (bot: string, id: string) => `${bot}/${id}`;
+const tget = (bot: string, id: string) => { const t = tables[tkey(bot, id)]; if (!t) throw "No such table."; return t; };
+const tbump = (t: Any) => { t.rev++; return JSON.parse(JSON.stringify(t)); };
+const tnew = (bot: string, name: string, columns: Any[], rows: Any[] = [], views: Any[] = []) => { const id = `${slugOf(name)}-${Math.random().toString(16).slice(2, 6)}`; tables[tkey(bot, id)] = { id, name, rev: 1, free: [], columns: columns.length ? columns : [col("n", "Name")], rows, views }; return id; };
+const tableHandlers: Record<string, (a: Any) => unknown> = {
+  table_list: ({ bot }) => Object.entries(tables).filter(([k]) => k.startsWith(`${bot}/`)).map(([, t]) => ({ id: t.id, name: t.name, rows: t.rows.length, columns: t.columns.length, free: t.free })),
+  table_get: ({ bot, id }) => JSON.parse(JSON.stringify(tget(bot, id))),
+  table_create: ({ bot, name, columns }) => tnew(bot, name, columns),
+  table_contacts: ({ bot }) => [tnew(bot, "People", [col("n", "Name"), col("s", "Status", "choice", STATUS), col("d", "Next step date", "date")], [], [{ name: "Status board", layout: "board", sort: "", desc: false, filter: "", group: "s", hidden: [] }]), tnew(bot, "Companies", [col("n", "Name"), col("w", "Website", "link")]), tnew(bot, "Activity log", [col("d", "Date", "date"), col("w", "What happened")])],
+  table_save: ({ bot, table }) => { const t = tget(bot, table.id); if (table.rev !== t.rev) throw "This table changed meanwhile (a bot or another window wrote to it). Look again, then retry."; Object.assign(t, { ...table, rows: t.rows, columns: table.columns.map((c: Any, i: number) => ({ ...c, id: c.id || `c${Date.now()}${i}` })) }); return tbump(t); },
+  table_row: ({ bot, id, row, cells }) => { const t = tget(bot, id); const r = t.rows.find((x: Any) => x.id === row); const set = Object.fromEntries(Object.entries(cells).map(([k, v]) => [t.columns.find((c: Any) => c.id === k || c.name === k)?.id ?? k, v])); if (r) Object.assign(r.cells, set); else t.rows.push({ id: row || `r${Date.now()}`, cells: set }); return tbump(t); },
+  table_row_delete: ({ bot, id, row }) => { const t = tget(bot, id); t.rows = t.rows.filter((r: Any) => r.id !== row); return tbump(t); },
+  table_delete: ({ bot, id }) => { delete tables[tkey(bot, id)]; return null; },
+  table_import_csv: ({ bot }) => tnew(bot, "Imported", [col("a", "Title"), col("b", "Owner")], [{ id: "i1", cells: { a: "From a CSV", b: "you" } }]),
+  table_export_csv: () => true,
+  table_write_preview: () => ({ bot: "Triage bot", table: "People", columns: ["Name", "Company", "Status", "Next step date"], changes: [
+    { action: "add", cells: ["Linus Torvalds", "Kernel", "New", ""], changed: [0, 1, 2], problem: "" },
+    { action: "edit", cells: ["Ada Lovelace", "Analytical", "Customer", "2026-12-09"], changed: [2, 3], problem: "" },
+    { action: "delete", cells: ["Alan Turing", "", "New", ""], changed: [], problem: "" }] }),
+};
+
 export const botHandlers: Record<string, (a: Any) => unknown> = {
+  ...tableHandlers,
   bot_list: () => bots.map((b) => ({ ...b, queued: m(b.slug).queue.length, memory: (memories[b.slug] ?? []).join("\n") })),
   bot_folders: () => folders,
   bot_folder: ({ old, new: n }) => { folders = !old ? [...folders, n] : n ? folders.map((f) => (f === old ? n : f)) : folders.filter((f) => f !== old); bots.forEach((b) => { if (b.folder === old && old) b.folder = n; }); return folders; },
@@ -106,7 +137,17 @@ export const botHandlers: Record<string, (a: Any) => unknown> = {
   bot_skills: () => [["changelog", "Yours"], ["code-review", "Yours"], ["deploy", "This repo"], ["docs:style", "Plugin docs"], ["pdf", "Yours"], ["qa:smoke", "Plugin qa"]],
   bot_files: () => ({ copy: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", changes: ["src/upload/chunk.ts"], attachments: [["crash log.txt", 8400], ["screenshot.png", 420000]], chats: 3, chat_bytes: 1770000 }),
   bot_attach: () => ["/Users/you/Rinne/bots/triage-bot/attachments/crash log.txt"],
-  bot_attachment_remove: () => null, bot_reveal: () => null, bot_open_link: () => null,
+  bot_attachment_remove: () => null, bot_reveal: () => null, bot_dictate: () => null, bot_attach_dropped: () => [], bot_attach_bytes: ({ name }) => `/Users/you/Rinne/bots/triage-bot/attachments/${name}`, bot_attachment_thumb: () => null,
+  bot_export: () => true,
+  bot_defaults_get: () => null, bot_defaults_set: () => null,
+  bot_past_chats: () => [{ id: "61111111-2222-4333-8444-555555555555", title: "Why does the upload retry three times?", at_ms: now - 3 * 864e5, size: 52000, imported: false }, { id: "71111111-2222-4333-8444-555555555555", title: "Set up the release script", at_ms: now - 9 * 864e5, size: 18000, imported: true }],
+  bot_past_import: () => null,
+  bot_teach_draft: () => new Promise((r) => setTimeout(() => r("---\nname: label-new-issues\ndescription: Label new issues the way this team does\n---\n\n# Label new issues\n\n## When\nThe user asks to sort new issues.\n\n## Steps\n1. Read each issue.\n2. Pick one of: bug, docs, feature.\n3. Give a priority and one line why.\n\n## Watch out\n- P0 means data loss for everyone.\n"), 1200)),
+  bot_taught: () => [{ name: "label-new-issues", text: "---\nname: label-new-issues\n---" }],
+  bot_teach_save: ({ name }) => name,
+  bot_taught_delete: () => null,
+  bot_import_pick: () => ({ token: "t1", name_free: true, pack: { bot: { ...EMPTY_BOT, name: "Standup helper", role: "Writes the daily standup", face: "5", colour: "teal", job: "Each morning, read yesterday's merged pull requests and write a three-line standup.", mode: "plan" }, memory: "- Keep it to three lines\n- Mention blockers first\n", tables: [{ id: "people-1", name: "People", rows: [{}, {}], columns: [], views: [], free: [], rev: 1 }], routines: [{ name: "Morning standup", prompt: "Write today's standup.", when: { kind: "weekdays", time: 540 } }], skills: [["standup-format", "---\nname: standup-format\n---"]] } }),
+  bot_import: ({ name }) => { const slug = slugOf(name); bots.push(bot({ slug, name, role: "Writes the daily standup", colour: "teal", face: "5", job: "Each morning, write a standup.", mode: "plan" })); return { slug, routines: [] }; },
   bot_history_delete: () => { for (const k in earlier) delete earlier[k]; return 2; },
   channel_list: () => channels.map((c) => c.channel),
   channel_save: ({ channel: c }) => { const slug = c.slug || slugOf(c.name); if (c.slug) ch(slug).channel = c; else channels.push({ channel: { ...c, slug }, memory: "", max_hops: 6, running: null, messages: [] }); return slug; },

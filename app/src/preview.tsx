@@ -4,6 +4,9 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { Dock } from "./pages/Dock";
+import { BrowserBar } from "./pages/Browser";
+import { webviewLabel } from "./shell/nav";
 import * as P from "./pages/Project";
 import { botHandlers } from "./pages/bots/preview";
 import "./styles/tokens.css";
@@ -52,7 +55,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   harness_overview: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
   workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
-  gate_list: () => [{ id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
+  gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
   ...botHandlers,
   env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }],
@@ -75,6 +78,11 @@ handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
+handlers.schedule_github = ({ id, watch }: any) => { schedules.find((s) => s.id === id).github = watch; return null; };
+handlers.dock_glance = () => [{ term: "lantern--docs-fix", name: "docs-fix · lantern", state: "needs", what: "wants your approval" }, { term: "lantern--upload-bug", name: "upload-bug · lantern", state: "working", what: "working" }, { term: "lantern--triage-1", name: "triage-1 · lantern", state: "finished", what: "finished" }];
+handlers.dock_open = () => null;
+const bwBar = { tabs: [{ id: 1, url: "https://example.com/", title: "Example Domain", loading: false }, { id: 2, url: "https://docs.github.com/en", title: "GitHub Docs", loading: true }], active: 1, note: "" };
+Object.assign(handlers, { browser_state: () => bwBar, browser_open: () => null, open_link: () => null, browser_go: () => null, browser_nav: () => null, browser_select: ({ id }: any) => { bwBar.active = id; return null; }, browser_close: () => null, browser_external: () => null, browser_clear: () => { throw "On this macOS the browser shares its data store with Rinne, so Rinne does not clear it."; } });
 const flowRun = (state: string, o = {}) => ({ id: `r${state}`, flow: "f1", name: "Issue to fix", at_ms: now - 3600e3, trigger: "manual", state, input: { text: "#452", data: null }, steps: [
   { name: "Sort", kind: "bot", state: "done", start_ms: now - 3600e3, end_ms: now - 3500e3, output: "bug, P2\nThe search index overflows past 2 GB.", reason: "", terminal: "lantern--bot-triage-bot", bot: "triage-bot" },
   { name: "Fix", kind: "session", state: state === "running" ? "running" : state, start_ms: now - 3500e3, end_ms: state === "running" ? 0 : now - 3000e3, output: null, reason: state === "failed" ? "Its session ended before it answered. Open it to see why." : "Waiting for your answer or approval.", terminal: "lantern--upload-bug", bot: null },
@@ -217,4 +225,4 @@ mockIPC((cmd, args) => {
   if (!h) { console.log("[preview] no mock for", cmd, args); return null; }
   return h(args);
 });
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : <App />}</React.StrictMode>);
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : webviewLabel() === "dock" ? <Dock /> : webviewLabel() === "browser-ui" ? <BrowserBar /> : <App />}</React.StrictMode>);

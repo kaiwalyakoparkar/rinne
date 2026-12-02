@@ -1,5 +1,6 @@
-//! Runs flows (rinne_core::flow): one step after another, each in a session or bot started the usual way, so the gate
-//! applies to every step. Triggers are by hand, or a schedule/webhook whose target is the flow (schedule.rs).
+//! Runs flows (rinne_core::flow): each step once the steps it runs after are done, up to 3 at a time, each in a
+//! session or bot started the usual way, so the gate applies to every step. Triggers are by hand, or a
+//! schedule/webhook/GitHub watch whose target is the flow (schedule.rs).
 
 use crate::loops::home;
 use crate::bots::{deliver, left_chat};
@@ -87,11 +88,14 @@ pub fn begin(app: &AppHandle, id: &str, input: Input, trigger: &str, only: Optio
     let rid = run.id.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        go(&app, &f, run, outputs, &stop).await;
+        go(&app, Arc::new(f), Arc::new(Mutex::new(run)), outputs, stop, only.is_some()).await;
         drop(guard);
     });
     Ok(rid)
 }
+
+/// The run, shared by the steps that run side by side; every change is saved.
+type Shared = Arc<Mutex<Run>>;
 
 fn keep(run: &Run) {
     if let Err(x) = store().save_run(run) {
@@ -99,38 +103,61 @@ fn keep(run: &Run) {
     }
 }
 
-async fn go(app: &AppHandle, f: &Flow, mut run: Run, mut outputs: Vec<Option<String>>, stop: &AtomicBool) {
-    for i in 0..f.steps.len() {
-        if run.steps[i].state != "waiting" {
-            continue;
+fn set(run: &Shared, i: usize, f: impl FnOnce(&mut core::StepRun)) {
+    let mut r = run.lock().unwrap();
+    f(&mut r.steps[i]);
+    keep(&r);
+}
+
+async fn go(app: &AppHandle, f: Arc<Flow>, run: Shared, mut outputs: Vec<Option<String>>, stop: Arc<AtomicBool>, only: bool) {
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut failed = false;
+    loop {
+        let mut moved = false;
+        if !stop.load(Ordering::Relaxed) {
+            let states: Vec<String> = run.lock().unwrap().steps.iter().map(|s| s.state.clone()).collect();
+            for n in f.next(&states, &outputs, only) {
+                match n {
+                    core::Next::Skip(i, why) => set(&run, i, |s| (s.state, s.reason) = ("skipped".into(), why)),
+                    core::Next::Run(i) if tasks.len() < core::PARALLEL => {
+                        set(&run, i, |s| (s.state, s.start_ms) = ("running".into(), now_ms()));
+                        let (app, f, run, outs, stop) = (app.clone(), Arc::clone(&f), Arc::clone(&run), outputs.clone(), Arc::clone(&stop));
+                        tasks.spawn(async move { (i, one(&app, &f, i, &run, &outs, &stop).await) });
+                    }
+                    core::Next::Run(_) => continue,
+                }
+                moved = true;
+            }
         }
-        (run.steps[i].state, run.steps[i].start_ms) = ("running".into(), now_ms());
-        keep(&run);
-        match one(app, f, i, &mut run, &outputs, stop).await {
+        if tasks.is_empty() && !moved {
+            break;
+        }
+        let Some(done) = tasks.join_next().await else { continue };
+        let Ok((i, r)) = done else { continue }; // a step's task panicked: its state stays "running" and end() fails it
+        match r {
             Ok(out) => {
                 outputs[i] = out.clone();
-                let s = &mut run.steps[i];
-                (s.state, s.end_ms, s.output, s.reason) = ("done".into(), now_ms(), out, String::new());
-                keep(&run);
+                set(&run, i, |s| (s.state, s.end_ms, s.output, s.reason) = ("done".into(), now_ms(), out, String::new()));
             }
             Err(why) => {
-                let stopped = stop.load(Ordering::Relaxed);
-                run.end(if stopped { "stopped" } else { "failed" }, &why, now_ms());
-                keep(&run);
-                if !stopped {
-                    crate::native::notify_away(app, &run.name, &format!("The flow failed at {}: {why}", f.steps[i].name));
+                failed = true;
+                set(&run, i, |s| (s.state, s.end_ms, s.reason) = ("failed".into(), now_ms(), why.clone()));
+                if !stop.load(Ordering::Relaxed) {
+                    crate::native::notify_away(app, &f.name, &format!("The flow failed at {}: {why}", f.steps[i].name));
                 }
-                return;
             }
         }
     }
-    run.end("done", "", now_ms());
-    keep(&run);
+    let mut r = run.lock().unwrap();
+    let stopped = stop.load(Ordering::Relaxed);
+    let failed = failed || r.steps.iter().any(|s| s.state == "running");
+    r.end(if stopped { "stopped" } else if failed { "failed" } else { "done" }, "Stopped before it finished.", now_ms());
+    keep(&r);
 }
 
-async fn one(app: &AppHandle, f: &Flow, i: usize, run: &mut Run, outputs: &[Option<String>], stop: &AtomicBool) -> Result<Option<String>, String> {
+async fn one(app: &AppHandle, f: &Flow, i: usize, run: &Shared, outputs: &[Option<String>], stop: &AtomicBool) -> Result<Option<String>, String> {
     let step = &f.steps[i];
-    let input = run.input.clone();
+    let input = run.lock().unwrap().input.clone();
     if stop.load(Ordering::Relaxed) {
         return Err("Stopped by you.".into());
     }
@@ -150,23 +177,18 @@ async fn one(app: &AppHandle, f: &Flow, i: usize, run: &mut Run, outputs: &[Opti
             let name = run_name(slug, &format!("{} {}", f.name.chars().take(18).collect::<String>(), step.name), &taken);
             let term = start_session(&st, slug, &name, &format!("{}: {}", f.name, step.name), &StartOpts { prompt: text.clone(), track: track.clone(), model: model.clone(), effort: effort.clone(), ..Default::default() }).await?;
             crate::keep::note(&ws.session(&name).dir, &crate::keep::flow_step(&f.id, &step.name), &text);
-            run.steps[i].terminal = Some(term.clone());
-            keep(run);
+            set(run, i, |s| s.terminal = Some(term.clone()));
             wait_reply(app, run, i, &term, &ws.session(&name).copy, (None, 0), stop).await.map(Some)
         }
         Action::Bot { slug, separate } => {
             let text = core::prompt(&step.text, i, &input, outputs).map_err(e)?;
-            run.steps[i].bot = Some(slug.clone());
-            run.steps[i].reason = "Waiting for the bot to be free.".into();
-            keep(run);
+            set(run, i, |s| (s.bot, s.reason) = (Some(slug.clone()), "Waiting for the bot to be free.".into()));
             let owner = format!("flow {}", f.id);
             let sent = tokio::select! {
                 r = deliver(app, slug, &owner, &text, *separate) => r?,
                 _ = stopped(stop) => return Err("Stopped by you.".into()),
             };
-            run.steps[i].reason = String::new();
-            run.steps[i].terminal = sent.terminal.clone();
-            keep(run);
+            set(run, i, |s| (s.reason, s.terminal) = (String::new(), sent.terminal.clone()));
             let (Some(term), Some(copy)) = (sent.terminal.clone(), sent.copy.clone()) else { return Err("The bot has no session to read its answer from.".into()) };
             let chat = sent.mark.0.clone().ok_or("The bot has no chat to read its answer from.")?;
             let out = tokio::select! {
@@ -197,7 +219,7 @@ fn reply_since(copy: &Path, mark: &(Option<PathBuf>, u64)) -> Option<String> {
 
 /// Wait until the turn is over and return its last answer. Approvals and the trust question can take you a while.
 #[allow(clippy::too_many_arguments)]
-async fn wait_reply(app: &AppHandle, run: &mut Run, i: usize, term: &str, copy: &Path, mark: (Option<PathBuf>, u64), stop: &AtomicBool) -> Result<String, String> {
+async fn wait_reply(app: &AppHandle, run: &Shared, i: usize, term: &str, copy: &Path, mark: (Option<PathBuf>, u64), stop: &AtomicBool) -> Result<String, String> {
     let until = Instant::now() + Duration::from_secs(6 * 3600);
     let (mut last, mut misses) = (None, 0);
     loop {
@@ -229,9 +251,8 @@ async fn wait_reply(app: &AppHandle, run: &mut Run, i: usize, term: &str, copy: 
             Some("blocked") => "Waiting for your answer or approval.",
             _ => "",
         };
-        if run.steps[i].reason != why {
-            run.steps[i].reason = why.into();
-            keep(run);
+        if run.lock().unwrap().steps[i].reason != why {
+            set(run, i, |s| s.reason = why.into());
         }
         if Instant::now() > until {
             return Err("It did not finish in 6 hours.".into());

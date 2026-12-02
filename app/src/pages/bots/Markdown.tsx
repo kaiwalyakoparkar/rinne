@@ -9,7 +9,7 @@ const In = ({ c }: { c: Inline[] }): React.ReactNode => c.map((x, i) => {
     case "b": return <b key={i}><In c={x.c} /></b>;
     case "i": return <i key={i}><In c={x.c} /></i>;
     case "s": return <s key={i}><In c={x.c} /></s>;
-    case "a": return <a key={i} href={x.href} title={x.href} onClick={(e) => { e.preventDefault(); invoke("bot_open_link", { url: x.href }).catch(() => {}); }}><In c={x.c} /></a>;
+    case "a": return <a key={i} href={x.href} title={x.href} onClick={(e) => { e.preventDefault(); invoke("open_link", { url: x.href }).catch(() => {}); }}><In c={x.c} /></a>;
   }
 });
 

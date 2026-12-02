@@ -423,9 +423,26 @@ pub fn attach(home: &Path, slug: &str, src: &Path) -> Result<PathBuf> {
     if m.len() > 100 * 1024 * 1024 {
         bail!("{} is over 100 MB.", src.display());
     }
+    let (p, mut out) = new_attachment(home, slug, &src.file_name().unwrap_or_default().to_string_lossy())?;
+    std::io::copy(&mut fs::File::open(&src)?, &mut out)?;
+    Ok(p)
+}
+
+/// A pasted file (an image from the clipboard): its bytes into the bot's attachments/. Returns the new path.
+pub fn attach_bytes(home: &Path, slug: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    read(home, slug)?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        bail!("{name} is over 20 MB.");
+    }
+    let (p, mut out) = new_attachment(home, slug, name)?;
+    std::io::Write::write_all(&mut out, bytes)?;
+    Ok(p)
+}
+
+/// A new, empty file in the bot's attachments/ under a plain, unused name made from `raw`.
+fn new_attachment(home: &Path, slug: &str, raw: &str) -> Result<(PathBuf, fs::File)> {
     let d = dir(home, slug).join("attachments");
     fs::create_dir_all(&d)?;
-    let raw = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let name: String = raw.chars().map(|c| if c.is_alphanumeric() || "._- ".contains(c) { c } else { '-' }).collect::<String>().trim_start_matches('.').to_owned();
     let name = if name.trim().is_empty() { "file".to_owned() } else { name };
     let (stem, ext) = match name.rsplit_once('.') { Some((s, x)) => (s.to_owned(), format!(".{x}")), None => (name.clone(), String::new()) };
@@ -433,10 +450,7 @@ pub fn attach(home: &Path, slug: &str, src: &Path) -> Result<PathBuf> {
         let p = d.join(if i == 1 { name.clone() } else { format!("{stem}-{i}{ext}") });
         // create_new: never writes over an earlier attachment, nor through a planted symlink.
         match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut out) => {
-                std::io::copy(&mut fs::File::open(&src)?, &mut out)?;
-                return Ok(p);
-            }
+            Ok(out) => return Ok((p, out)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
@@ -466,6 +480,196 @@ pub fn uuid() -> String {
 
 pub fn valid_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+// ---- defaults for new bots, house rules (H7) ----
+
+/// What New bot starts with, and house rules every bot is told. bots/defaults.json.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Defaults {
+    pub model: String,
+    pub effort: String,
+    pub mode: String,
+    pub notify: String,
+    pub when_busy: String,
+    /// Told to every bot at the start of each chat.
+    pub rules: String,
+}
+
+impl Defaults {
+    fn path(home: &Path) -> PathBuf {
+        home.join("bots/defaults.json")
+    }
+    pub fn load(home: &Path) -> Defaults {
+        Self::saved(home).unwrap_or_default()
+    }
+    /// None until you saved defaults once: New bot then keeps its own starting values.
+    pub fn saved(home: &Path) -> Option<Defaults> {
+        fs::read(Self::path(home)).ok().and_then(|b| serde_json::from_slice(&b).ok())
+    }
+    /// The caller checks model, effort and mode against the same lists as a bot's own (bots.rs check_settings).
+    pub fn save(&self, home: &Path) -> Result<()> {
+        if self.rules.len() > 4000 {
+            bail!("Keep house rules under 4,000 characters.");
+        }
+        if !["", "needs", "none"].contains(&self.notify.as_str()) || !["", "interrupt"].contains(&self.when_busy.as_str()) {
+            bail!("Unknown setting.");
+        }
+        write_private(&Self::path(home), &serde_json::to_vec_pretty(self)?)
+    }
+    pub fn rules_note(home: &Path) -> String {
+        let r = Self::load(home).rules;
+        if r.trim().is_empty() { String::new() } else { format!("\nHouse rules from the user, for every bot:\n{}\n", r.trim()) }
+    }
+}
+
+// ---- past conversations (H7) ----
+
+/// A past Claude Code conversation of this bot's repo, copied into <bot>/imported/<id>.jsonl so it reads as a chat
+/// (read only). `src` must be a transcript (uuid.jsonl) in `projects` (Claude Code's folder for the repo).
+pub fn import_past(home: &Path, slug: &str, projects: &Path, id: &str) -> Result<PathBuf> {
+    read(home, slug)?;
+    if !valid_uuid(id) {
+        bail!("No such conversation.");
+    }
+    let src = projects.join(format!("{id}.jsonl"));
+    let m = fs::symlink_metadata(&src).map_err(|_| anyhow::anyhow!("That conversation is gone."))?;
+    if !m.is_file() {
+        bail!("No such conversation.");
+    }
+    if m.len() > 50 * 1024 * 1024 {
+        bail!("That conversation is over 50 MB, too big to read here.");
+    }
+    let to = dir(home, slug).join("imported").join(format!("{id}.jsonl"));
+    write_private(&to, &fs::read(&src)?)?;
+    Ok(to)
+}
+
+/// Conversations imported for this bot: (id, path).
+pub fn imported(home: &Path, slug: &str) -> Vec<(String, PathBuf)> {
+    fs::read_dir(dir(home, slug).join("imported")).into_iter().flatten().flatten().filter_map(|e| {
+        let id = e.file_name().into_string().ok()?.strip_suffix(".jsonl")?.to_owned();
+        valid_uuid(&id).then(|| (id, e.path()))
+    }).collect()
+}
+
+// ---- export, import (H5) ----
+
+pub const PACK_FORMAT: &str = "rinne-bot/1";
+
+/// One file that carries a bot to another Mac or a friend: who it is, its instructions and memories, the tables you
+/// chose, its routines and taught skills. Never chats, attachments, secrets or this Mac's folders.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pack {
+    pub format: String,
+    pub bot: Bot,
+    pub memory: String,
+    pub tables: Vec<crate::tables::Table>,
+    pub routines: Vec<crate::schedule::Schedule>,
+    /// (name, SKILL text)
+    pub skills: Vec<(String, String)>,
+}
+
+pub fn export(home: &Path, slug: &str, tables: &[String]) -> Result<Pack> {
+    let mut bot = read(home, slug)?;
+    (bot.add_dirs, bot.deny_dirs, bot.pinned) = (vec![], vec![], false); // this Mac's folders
+    let mut ts = vec![];
+    for id in tables {
+        let mut t = crate::tables::read(home, slug, id)?;
+        t.free.clear();
+        ts.push(t);
+    }
+    let routines = crate::schedule::Store::new(home).load()?.into_iter().map(|r| r.s)
+        .filter(|s| matches!(&s.target, crate::schedule::Target::Bot { slug: b, .. } if b == slug))
+        .map(|s| crate::schedule::Schedule { id: String::new(), on: false, ..s }).collect();
+    Ok(Pack { format: PACK_FORMAT.into(), memory: fs::read_to_string(dir(home, slug).join("memory.md")).unwrap_or_default(), bot, tables: ts, routines, skills: taught(home, slug) })
+}
+
+/// Read a pack and set its permissions to the safest: plan first (reads, then asks before it changes anything), no
+/// shell or web, no extra folders, nothing changes a table without asking, routines off.
+pub fn open_pack(bytes: &[u8]) -> Result<Pack> {
+    if bytes.len() > 20 * 1024 * 1024 {
+        bail!("That file is over 20 MB, too big for a bot.");
+    }
+    let mut p: Pack = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("That file is not a Rinne bot."))?;
+    if p.format != PACK_FORMAT {
+        bail!("That file is not a Rinne bot (or comes from a newer Rinne).");
+    }
+    let b = &mut p.bot;
+    (b.mode, b.tools, b.add_dirs, b.deny_dirs, b.when_busy, b.plan_first, b.pinned, b.slug, b.repo) = ("plan".into(), vec![], vec![], vec![], String::new(), true, false, String::new(), String::new());
+    for t in &mut p.tables {
+        t.free.clear();
+        t.check()?;
+    }
+    for s in &mut p.routines {
+        (s.id, s.on) = (String::new(), false);
+    }
+    p.skills.retain(|(n, t)| valid_taught(n) && t.len() < 100_000);
+    Ok(p)
+}
+
+/// A new bot from an opened pack, named `name`, working on `repo`. Returns its slug. Its routines are left to the
+/// caller (they go through the schedules' own checks), pointed at this slug.
+pub fn import(home: &Path, p: &Pack, name: &str, repo: &str) -> Result<String> {
+    let mut b = p.bot.clone();
+    (b.name, b.repo) = (name.trim().into(), repo.into());
+    let slug = save(home, &b, Some(&p.memory), true)?;
+    for t in &p.tables {
+        crate::tables::create(home, &slug, &mut t.clone())?;
+    }
+    for (n, text) in &p.skills {
+        teach(home, &slug, n, text)?;
+    }
+    Ok(slug)
+}
+
+// ---- taught skills (H6) ----
+
+pub fn valid_taught(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 60 && !n.starts_with('-') && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn taught_dir(home: &Path, slug: &str) -> PathBuf {
+    dir(home, slug).join("skills")
+}
+
+/// Skills taught to this bot from its chats: (name, text), from <bot>/skills/<name>.md.
+pub fn taught(home: &Path, slug: &str) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = fs::read_dir(taught_dir(home, slug)).into_iter().flatten().flatten().filter_map(|e| {
+        let n = e.file_name().into_string().ok()?.strip_suffix(".md")?.to_owned();
+        valid_taught(&n).then(|| Some((n, fs::read_to_string(e.path()).ok()?)))?
+    }).collect();
+    v.sort();
+    v
+}
+
+pub fn taught_path(home: &Path, slug: &str, name: &str) -> Result<PathBuf> {
+    valid_slug(slug)?;
+    if !valid_taught(name) {
+        bail!("Skill names use a-z, 0-9 and dashes.");
+    }
+    Ok(taught_dir(home, slug).join(format!("{name}.md")))
+}
+
+pub fn teach(home: &Path, slug: &str, name: &str, text: &str) -> Result<PathBuf> {
+    read(home, slug)?;
+    if text.trim().is_empty() || text.len() > 100_000 {
+        bail!("A skill is 1 to 100,000 characters.");
+    }
+    let p = taught_path(home, slug, name)?;
+    write_private(&p, text.as_bytes())?;
+    Ok(p)
+}
+
+/// The lines a bot's system prompt gets about what it was taught: read the file when a task matches.
+pub fn taught_note(home: &Path, slug: &str) -> String {
+    let lines: Vec<String> = taught(home, slug).into_iter().map(|(n, text)| {
+        let about = text.lines().find_map(|l| l.strip_prefix("description:")).map(|d| d.trim().to_owned()).unwrap_or_else(|| text.lines().find(|l| !l.trim().is_empty() && !l.starts_with("---")).unwrap_or("").trim_start_matches('#').trim().to_owned());
+        format!("- {n}: {about} (read {} when a task matches)", taught_dir(home, slug).join(format!("{n}.md")).display())
+    }).collect();
+    if lines.is_empty() { String::new() } else { format!("\nSkills you were taught (follow them when a task matches):\n{}\n", lines.join("\n")) }
 }
 
 // ---- skills ----
@@ -689,6 +893,61 @@ Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() }
         assert!(attachment(t.path(), "a", "my- file.txt").is_ok());
         std::os::unix::fs::symlink(&src, a.with_file_name("out")).unwrap();
         for bad in ["", "..", "../bot.md", ".x", "out", "none"] { assert!(attachment(t.path(), "a", bad).is_err(), "{bad}"); }
+        let pasted = attach_bytes(t.path(), "a", "../../Screen Shot.png", b"png").unwrap();
+        assert_eq!(pasted.file_name().unwrap().to_str(), Some("-..-Screen Shot.png"), "a pasted name stays a plain name inside attachments/");
+        assert!(attach_bytes(t.path(), "a", "big", &vec![0; 20 * 1024 * 1024 + 1]).is_err());
+    }
+
+    #[test]
+    fn a_bot_travels_without_secrets_and_arrives_with_the_safest_permissions() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        let b = Bot { name: "Helper".into(), repo: "/r/x".into(), job: "j".into(), tools: vec!["shell".into(), "web".into()], mode: "acceptEdits".into(), add_dirs: vec!["/secret/place".into()], when_busy: "interrupt".into(), ..Bot::default() };
+        save(h, &b, Some("- remember me\n"), true).unwrap();
+        let mut tb = crate::tables::contacts().remove(0);
+        tb.free = vec!["helper".into()];
+        crate::tables::create(h, "helper", &mut tb).unwrap();
+        teach(h, "helper", "weekly-report", "---\nname: weekly-report\ndescription: How to write the weekly report\n---\nSteps").unwrap();
+        crate::schedule::Store::new(h).save(&[]).unwrap();
+        let p = export(h, "helper", std::slice::from_ref(&tb.id)).unwrap();
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("/secret/place") && !text.contains("chat.json"));
+        assert!(p.tables[0].free.is_empty() && p.skills.len() == 1);
+        let o = open_pack(text.as_bytes()).unwrap();
+        assert_eq!((o.bot.mode.as_str(), o.bot.tools.len(), o.bot.plan_first, o.bot.when_busy.as_str(), o.bot.repo.as_str()), ("plan", 0, true, "", ""));
+        assert!(import(h, &o, "Helper", "/r/y").is_err(), "a name already taken is refused");
+        let s = import(h, &o, "Helper two", "/r/y").unwrap();
+        assert_eq!(read(h, &s).unwrap().mode, "plan");
+        assert_eq!(fs::read_to_string(dir(h, &s).join("memory.md")).unwrap(), "- remember me\n");
+        assert_eq!(crate::tables::list(h, &s).len(), 1);
+        assert!(taught_note(h, &s).contains("weekly-report: How to write the weekly report"));
+        assert!(open_pack(b"{}").is_err() && open_pack(b"not json").is_err());
+        for bad in ["", "../x", "A", "a b", "-x"] { assert!(taught_path(h, &s, bad).is_err(), "{bad}"); }
+    }
+
+    #[test]
+    fn defaults_and_past_conversations() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        assert_eq!(Defaults::load(h), Defaults::default());
+        assert_eq!(Defaults::rules_note(h), "");
+        Defaults { model: "opus".into(), rules: "Answer in English.".into(), ..Defaults::default() }.save(h).unwrap();
+        assert_eq!(Defaults::load(h).model, "opus");
+        assert!(Defaults::rules_note(h).contains("Answer in English."));
+        assert!(Defaults { notify: "loud".into(), ..Defaults::default() }.save(h).is_err());
+        assert!(Defaults { rules: "x".repeat(4001), ..Defaults::default() }.save(h).is_err());
+
+        save(h, &Bot { name: "A".into(), repo: "/r".into(), job: "j".into(), ..Bot::default() }, None, true).unwrap();
+        let projects = h.join("projects");
+        fs::create_dir_all(&projects).unwrap();
+        let id = uuid();
+        fs::write(projects.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        std::os::unix::fs::symlink(projects.join(format!("{id}.jsonl")), projects.join("0a1b2c3d-1111-4222-8333-444455556666.jsonl")).unwrap();
+        import_past(h, "a", &projects, &id).unwrap();
+        assert_eq!(imported(h, "a").len(), 1);
+        for bad in ["../x", "0a1b2c3d-1111-4222-8333-444455556666", &uuid()] {
+            assert!(import_past(h, "a", &projects, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

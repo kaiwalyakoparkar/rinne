@@ -8,8 +8,13 @@ import { Identity, ModelEffort, NotGit, notGitPath, Tools } from "./Form";
 import { BotRoutines } from "./BotRoutines";
 import { Confirm } from "./Roster";
 import { bytes } from "./rows";
+import { TableList } from "./Tables";
+import { ExportBot } from "./Transfer";
+import { TaughtList } from "./Teach";
+import { TableRef } from "./table";
+import { canSpeak, hush, speak, useVoices, Voice, voicePref } from "./voice";
 
-const MODES: [string, string, string][] = [
+export const MODES: [string, string, string][] = [
   ["", "Claude Code’s default", "Whatever your own Claude Code uses."],
   ["manual", "Ask", "Claude Code asks before edits and commands."],
   ["plan", "Plan only", "Reads and plans; you approve the plan before it edits."],
@@ -58,6 +63,26 @@ function Dirs({ label, hint, list, set, onError }: { label: string; hint: string
   );
 }
 
+/** H3: read-aloud is a choice of this Mac's viewer, kept in the page (off by default); dictation is macOS's own. */
+function VoiceSec() {
+  const [v, setV] = useState<Voice>(voicePref);
+  const voices = useVoices();
+  const set = (n: Partial<Voice>) => setV(voicePref({ ...v, ...n }));
+  return (
+    <>
+      <span className="small">Dictate: the microphone button next to the message box starts macOS dictation. Your words are typed into the box, not sent.</span>
+      {!canSpeak() ? <span className="small">Reading aloud is not available here.</span> : <>
+        <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={v.on} onChange={(e) => set({ on: e.target.checked })} />Read replies aloud on request (adds Read aloud to each reply)</label>
+        {v.on && <>
+          <label className="field">Voice<select className="input" value={v.voice} onChange={(e) => set({ voice: e.target.value })}><option value="">System voice</option>{voices.map((x) => <option key={x.voiceURI} value={x.voiceURI}>{x.name} · {x.lang}</option>)}</select></label>
+          <label className="field">Speed {v.rate.toFixed(1)}×<input type="range" min={0.5} max={2} step={0.1} value={v.rate} onChange={(e) => set({ rate: Number(e.target.value) })} /></label>
+          <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => speak("This is how replies will sound.")}>Try it</button><button className="btn btn--ghost btn--sm" onClick={hush}>Stop</button></div>
+        </>}
+      </>}
+    </>
+  );
+}
+
 type Files = { copy: string | null; changes: string[]; attachments: [string, number][]; chats: number; chat_bytes: number };
 function FilesSec({ b, onError }: { b: BotInfo; onError: (m: string) => void }) {
   const [f, setF] = useState<Files | null>(null);
@@ -94,7 +119,7 @@ function Skills({ b, f, set, onError }: { b: BotInfo; f: Bot; set: (b: Bot) => v
 }
 
 /** Bot settings, beside the chat. Switches are saved with Save; memories and files at once. */
-export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClose: () => void; onRefresh: () => void; onError: (m: string) => void }) {
+export function Settings({ b, onTable, onClose, onRefresh, onError }: { b: BotInfo; onTable: (t: TableRef) => void; onClose: () => void; onRefresh: () => void; onError: (m: string) => void }) {
   const [f, setF] = useState<Bot>(() => botOf(b));
   const [notGit, setNotGit] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -117,7 +142,8 @@ export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClo
         <Sec title="Model and effort"><ModelEffort b={f} set={set} backup /></Sec>
         <Sec title="Instructions"><label className="field">What it helps with<textarea className="textarea" rows={8} value={f.job} onChange={(e) => set({ ...f, job: e.target.value })} /></label><span className="small">Kept in bot.md. A chat keeps the instructions it began with: new ones apply from the next new chat.</span><button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke("bot_reveal", { slug: b.slug, what: "bot" }).catch((e) => onError(failed("open Finder", e)))}>Show bot.md in Finder</button></Sec>
         <Sec title="Memories"><Memories b={b} onError={onError} /></Sec>
-        <Sec title="Skills"><Skills b={b} f={f} set={set} onError={onError} /></Sec>
+        <Sec title="Skills"><TaughtList slug={b.slug} onError={onError} /><Skills b={b} f={f} set={set} onError={onError} /></Sec>
+        <Sec title="Tables"><TableList bot={b.slug} onOpen={onTable} onError={onError} /></Sec>
         <Sec title="Files"><FilesSec b={b} onError={onError} /></Sec>
         <Sec title="Routines"><BotRoutines bot={b.slug} onError={onError} /></Sec>
         <Sec title="Permissions">
@@ -128,6 +154,7 @@ export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClo
           <Dirs label="Also allowed" hint="Claude Code may read and search these. Writing there still waits for you. It asks once when the bot starts." list={f.add_dirs} set={(l) => set({ ...f, add_dirs: l })} onError={onError} />
           <Dirs label="Excluded" hint="Its file tools are refused here. Shell commands can still name them, and wait for you as always." list={f.deny_dirs} set={(l) => set({ ...f, deny_dirs: l })} onError={onError} />
         </Sec>
+        <Sec title="Voice"><VoiceSec /></Sec>
         <Sec title="Notices">
           <label className="field">Notify me about<select className="input" value={f.notify} onChange={(e) => set({ ...f, notify: e.target.value })}><option value="">Everything</option><option value="needs">Only when it needs me</option><option value="none">Nothing</option></select></label>
           {b.muted && <span className="small">This bot is muted in the list, so it sends no notices now.</span>}
@@ -137,6 +164,7 @@ export function Settings({ b, onClose, onRefresh, onError }: { b: BotInfo; onClo
           <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={f.plan_first} onChange={(e) => set({ ...f, plan_first: e.target.checked })} />Show a plan first, then wait for my go</label>
           <label className="field">Repo<input className="input mono" value={f.repo} onChange={(e) => set({ ...f, repo: e.target.value })} /></label>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}><button className="btn btn--secondary btn--sm" onClick={() => setSure("chat")}>New chat</button><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => setSure("history")}>Delete chat history…</button></div>
+          <ExportBot b={b} onError={onError} />
         </Sec>
         {notGit && <NotGit path={notGit} onDone={save} onCancel={() => setNotGit(null)} onError={onError} />}
       </div>
