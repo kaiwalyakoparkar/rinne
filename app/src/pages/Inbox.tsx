@@ -7,6 +7,7 @@ import { Ask, askWhat, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
 import { TABLE_WRITE, TableWrite, tableWriteSummary } from "./bots/TableWrite";
+import { t } from "../i18n";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
 
@@ -27,12 +28,12 @@ export function usePending(): Pending[] {
 export function describe(p: Pending): { kind: string; title: string; body: string } {
   const i = p.tool_input as Record<string, string>;
   switch (p.tool_name) {
-    case "Bash": return { kind: "Command", title: `Run ${i.command.length > 80 ? i.command.slice(0, 80) + "…" : i.command}`, body: i.description ? `${i.command}\n\n# the agent says: ${i.description}` : i.command };
-    case "Write": return { kind: "New file", title: `Write ${i.file_path}`, body: String(i.content ?? "") };
-    case "Edit": case "MultiEdit": return { kind: "Edit", title: `Edit ${i.file_path}`, body: i.old_string != null ? `- ${i.old_string}\n+ ${i.new_string}` : JSON.stringify(i, null, 2) };
-    case "WebFetch": return { kind: "Web", title: `Fetch ${i.url}`, body: String(i.prompt ?? "") };
-    case "WebSearch": return { kind: "Web", title: `Search the web`, body: String(i.query ?? "") };
-    case TABLE_WRITE: return { kind: "Table", title: `Change table ${String(i.table ?? "")}: ${tableWriteSummary(p.tool_input)}`, body: "" };
+    case "Bash": return { kind: "Command", title: t("Run {x}", { x: i.command.length > 80 ? i.command.slice(0, 80) + "…" : i.command }), body: i.description ? t("{command}\n\n# the agent says: {description}", { command: i.command, description: i.description }) : i.command };
+    case "Write": return { kind: "New file", title: t("Write {file_path}", { file_path: i.file_path }), body: String(i.content ?? "") };
+    case "Edit": case "MultiEdit": return { kind: "Edit", title: t("Edit {file_path}", { file_path: i.file_path }), body: i.old_string != null ? `- ${i.old_string}\n+ ${i.new_string}` : JSON.stringify(i, null, 2) };
+    case "WebFetch": return { kind: "Web", title: t("Fetch {url}", { url: i.url }), body: String(i.prompt ?? "") };
+    case "WebSearch": return { kind: "Web", title: t("Search the web"), body: String(i.query ?? "") };
+    case TABLE_WRITE: return { kind: "Table", title: t("Change table {String}: {tableWriteSummary}", { String: String(i.table ?? ""), tableWriteSummary: tableWriteSummary(p.tool_input) }), body: "" };
     default: {
       const m = p.tool_name.match(/^mcp__([^_]+)__(.+)$/);
       return { kind: m ? m[1] : p.tool_name, title: m ? m[2].replace(/_/g, " ") : p.tool_name, body: JSON.stringify(p.tool_input, null, 2) };
@@ -50,8 +51,8 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
   const [wss, setWss] = useState<WsInfo[]>([]);
   useEffect(() => { listWorkspaces().then(setWss).catch(() => {}); }, []);
   const conflicts = wss.flatMap((w) => [
-    ...Object.entries(w.overlaps).map(([f, ss]) => ({ key: w.slug + f, title: `${ss.join(" and ")} both changed ${f}`, sub: `${w.slug} · whoever merges second may hit a conflict`, term: w.sessions.find((s) => s.name === ss[0])?.terminal })),
-    ...(w.escalations as { sessions: string[] }[]).map((e, i) => ({ key: w.slug + "esc" + i, title: `${e.sessions.join(" and ")} have gone back and forth 5 times`, sub: `${w.slug} · they may need you to decide`, term: w.sessions.find((s) => s.name === e.sessions[0])?.terminal })),
+    ...Object.entries(w.overlaps).map(([f, ss]) => ({ key: w.slug + f, title: t("{join} both changed {f}", { join: ss.join(" and "), f: f }), sub: t("{slug} · whoever merges second may hit a conflict", { slug: w.slug }), term: w.sessions.find((s) => s.name === ss[0])?.terminal })),
+    ...(w.escalations as { sessions: string[] }[]).map((e, i) => ({ key: w.slug + "esc" + i, title: t("{join} have gone back and forth 5 times", { join: e.sessions.join(" and ") }), sub: t("{slug} · they may need you to decide", { slug: w.slug }), term: w.sessions.find((s) => s.name === e.sessions[0])?.terminal })),
   ]);
   const row = (key: string, dot: string, title: string, sub: string, cta: string, onClick: () => void) => (
     <a key={key} className="li" onClick={onClick} style={{ textDecoration: "none", color: "var(--ink)" }}>
@@ -63,40 +64,40 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
   if (!items.length && !asks.length && !finished.length && !conflicts.length) {
     return (
       <div className="main">
-        <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">Nothing needs you right now.</p></div></header>
-        <div className="card empty"><h2 style={{ color: "var(--ink)" }}>You’re all caught up</h2><p>Approvals, conflicts and errors show up here.</p><a onClick={() => go({ page: "home" })}>Back to Home</a></div>
+        <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{t("Nothing needs you right now.")}</p></div></header>
+        <div className="card empty"><h2 style={{ color: "var(--ink)" }}>{t("You’re all caught up")}</h2><p>{t("Approvals, conflicts and errors show up here.")}</p><a onClick={() => go({ page: "home" })}>{t("Back to Home")}</a></div>
       </div>
     );
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>Inbox</h1><p className="sub">{sessions.length + asks.length + conflicts.length} need you · {finished.length} finished</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + asks.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} finished</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
-          <div className="li"><h2>Approvals · {items.length}</h2><span className="small">Nothing leaves your own copy until you approve</span></div>
+          <div className="li"><h2>{t("Approvals · {length}", { length: items.length })}</h2><span className="small">{t("Nothing leaves your own copy until you approve")}</span></div>
           {sessions.map((s) => {
             const mine = items.filter((p) => p.session === s);
             const d = describe(mine[0]);
-            return row(s, "var(--warn-dot)", mine.length > 1 ? `${d.title} and ${mine.length - 1} more` : d.title, `${who(s)} · ${ago(mine[0].since_ms)}`, "Review", () => go({ page: "inbox", approve: s } as Route));
+            return row(s, "var(--warn-dot)", mine.length > 1 ? t("{title} and {x} more", { title: d.title, x: mine.length - 1 }) : d.title, `${who(s)} · ${ago(mine[0].since_ms)}`, t("Review"), () => go({ page: "inbox", approve: s } as Route));
           })}
         </section>
       )}
       {asks.length > 0 && (
         <section className="card card--list">
-          <div className="li"><h2>Questions · {asks.length}</h2><span className="small">They wait until you answer</span></div>
-          {asks.map((a) => row(a.term, "var(--warn-dot)", `${a.name} ${askWhat(a)}`, a.what ? "It waits for your answer in its chat" : "Answer it on its screen with Trust and continue", "Answer", () => go(a.route)))}
+          <div className="li"><h2>{t("Questions · {length}", { length: asks.length })}</h2><span className="small">{t("They wait until you answer")}</span></div>
+          {asks.map((a) => row(a.term, "var(--warn-dot)", `${a.name} ${askWhat(a)}`, a.what ? t("It waits for your answer in its chat") : t("Answer it on its screen with Trust and continue"), t("Answer"), () => go(a.route)))}
         </section>
       )}
       {conflicts.length > 0 && (
         <section className="card card--list">
-          <div className="li"><h2>Conflicts · {conflicts.length}</h2><span className="small">Two sessions want the same file</span></div>
-          {conflicts.map((c) => row(c.key, "var(--warn-dot)", c.title, c.sub, "Decide", () => go({ page: "sessions", session: c.term })))}
+          <div className="li"><h2>{t("Conflicts · {length}", { length: conflicts.length })}</h2><span className="small">{t("Two sessions want the same file")}</span></div>
+          {conflicts.map((c) => row(c.key, "var(--warn-dot)", c.title, c.sub, t("Decide"), () => go({ page: "sessions", session: c.term })))}
         </section>
       )}
       {finished.length > 0 && (
         <section className="card card--list">
-          <div className="li"><h2>Finished · {finished.length}</h2><span className="small">Clears when Rinne quits</span></div>
-          {finished.map((f, i) => row(String(i), "var(--ok)", f.title, f.sub, "Open", () => go(f.route)))}
+          <div className="li"><h2>{t("Finished · {length}", { length: finished.length })}</h2><span className="small">{t("Clears when Rinne quits")}</span></div>
+          {finished.map((f, i) => row(String(i), "var(--ok)", f.title, f.sub, t("Open"), () => go(f.route)))}
         </section>
       )}
     </div>
@@ -122,18 +123,18 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
   async function approve() {
     try {
       for (const p of items) await decide(p, skip[p.id] ? "deny" : "allow");
-      setDone(chosen.length ? `Approved ${chosen.length} call${chosen.length > 1 ? "s" : ""}` : "Nothing was approved");
-    } catch (e) { onError(failed("send your decision", e)); }
+      setDone(chosen.length ? (chosen.length > 1 ? t("Approved {length} calls", { length: chosen.length }) : t("Approved 1 call")) : t("Nothing was approved"));
+    } catch (e) { onError(failed(t("send your decision"), e)); }
   }
   async function denyAll() {
-    try { for (const p of items) await decide(p, "deny"); setDone("Denied"); } catch (e) { onError(failed("deny the calls", e)); }
+    try { for (const p of items) await decide(p, "deny"); setDone(t("Denied")); } catch (e) { onError(failed(t("deny the calls"), e)); }
   }
   async function saveEdit(p: Pending) {
     try {
       const input = p.tool_name === "Bash" ? { ...p.tool_input, command: draft } : JSON.parse(draft);
       await decide(p, "edit", input);
       setEditing(null);
-    } catch (e) { onError(e instanceof SyntaxError ? "The edited call is not valid JSON." : err(e)); }
+    } catch (e) { onError(e instanceof SyntaxError ? t("The edited call is not valid JSON.") : err(e)); }
   }
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -149,9 +150,9 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
       <div className="main--centered"><div>
         <section className="empty">
           <div style={{ width: 64, height: 64, borderRadius: "50%", background: "var(--accent)", color: "var(--btn-fg)", display: "flex", alignItems: "center", justifyContent: "center" }}>{icons.check}</div>
-          <h1 style={{ color: "var(--ink)" }}>{done ?? "Nothing needs you"}</h1>
-          <p>{done ? `${who(session)} carries on.` : "This session has no calls for you to approve."}</p>
-          <div className="row"><button className="btn btn--primary" onClick={() => go({ page: "sessions", session })}>Open {who(session)}</button><button className="btn btn--secondary" onClick={() => go({ page: "inbox" })}>Back to Inbox</button></div>
+          <h1 style={{ color: "var(--ink)" }}>{done ?? t("Nothing needs you")}</h1>
+          <p>{done ? t("{who} carries on.", { who: who(session) }) : t("This session has no calls for you to approve.")}</p>
+          <div className="row"><button className="btn btn--primary" onClick={() => go({ page: "sessions", session })}>{t("Open {who}", { who: who(session) })}</button><button className="btn btn--secondary" onClick={() => go({ page: "inbox" })}>{t("Back to Inbox")}</button></div>
         </section>
       </div></div>
     );
@@ -161,8 +162,8 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
       <header className="stack" style={{ gap: 16 }}>
         <a className="small" onClick={() => go({ page: "sessions", session })} style={{ textDecoration: "none" }}>{who(session)}</a>
         <div className="titles stack" style={{ gap: 8 }}>
-          <h1>{items.length === 1 ? `${describe(items[0]).title}?` : `${items.length} calls want to leave ${who(session)}’s own copy`}</h1>
-          <p className="sub">Runs as you, from {items[0].cwd}.</p>
+          <h1>{items.length === 1 ? `${describe(items[0]).title}?` : t("{length} calls want to leave {who}’s own copy", { length: items.length, who: who(session) })}</h1>
+          <p className="sub">{t("Runs as you, from {cwd}.", { cwd: items[0].cwd })}</p>
         </div>
       </header>
       <div className="grid2">
@@ -174,19 +175,19 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
               <div className="row" style={{ gap: 8 }}>
                 <span className="chip chip--warn">{d.kind}</span>
                 <span className="mono">{ago(p.since_ms)}</span>
-                <button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} aria-pressed={off} onClick={() => setSkip({ ...skip, [p.id]: !off })}>{off ? "Add back" : "Skip"}</button>
+                <button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} aria-pressed={off} onClick={() => setSkip({ ...skip, [p.id]: !off })}>{off ? t("Add back") : t("Skip")}</button>
               </div>
               <h2 style={{ letterSpacing: "-0.01em", wordBreak: "break-all" }}>{d.title}</h2>
               {editing === p.id ? (
                 <>
                   <textarea className="textarea mono" rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} />
-                  <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => saveEdit(p)}>Send edited call</button><button className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>Cancel</button></div>
-                  <span className="small">The agent is told to make exactly this call instead. That exact call then passes once.</span>
+                  <div className="row"><button className="btn btn--secondary btn--sm" onClick={() => saveEdit(p)}>{t("Send edited call")}</button><button className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>{t("Cancel")}</button></div>
+                  <span className="small">{t("The agent is told to make exactly this call instead. That exact call then passes once.")}</span>
                 </>
               ) : (
                 <>
-                  {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} /> : <div className="trace" style={{ maxHeight: 260 }}>{d.body || "(empty)"}</div>}
-                  <button className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => { setEditing(p.id); setDraft(p.tool_name === "Bash" ? String((p.tool_input as { command?: string }).command ?? "") : JSON.stringify(p.tool_input, null, 2)); }}>Edit</button>
+                  {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} /> : <div className="trace" style={{ maxHeight: 260 }}>{d.body || t("(empty)")}</div>}
+                  <button className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => { setEditing(p.id); setDraft(p.tool_name === "Bash" ? String((p.tool_input as { command?: string }).command ?? "") : JSON.stringify(p.tool_input, null, 2)); }}>{t("Edit")}</button>
                 </>
               )}
             </article>
@@ -194,11 +195,11 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
         })}
       </div>
       <div className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, padding: 16 }}>
-        <button className="btn btn--primary" disabled={!chosen.length || editing != null} title={editing != null ? "Send or cancel the edit first" : undefined} onClick={approve}>Approve</button>
+        <button className="btn btn--primary" disabled={!chosen.length || editing != null} title={editing != null ? t("Send or cancel the edit first") : undefined} onClick={approve}>{t("Approve")}</button>
         <kbd>⌘↵</kbd>
-        <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Reason to give the agent (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <button className="btn btn--ghost" onClick={denyAll}>Deny</button>
-        <span className="small" style={{ width: "100%" }}>{chosen.length ? "Waits in your Inbox until you decide. Only you can approve." : "Nothing selected to approve."}</span>
+        <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder={t("Reason to give the agent (optional)")} value={reason} onChange={(e) => setReason(e.target.value)} />
+        <button className="btn btn--ghost" onClick={denyAll}>{t("Deny")}</button>
+        <span className="small" style={{ width: "100%" }}>{chosen.length ? t("Waits in your Inbox until you decide. Only you can approve.") : t("Nothing selected to approve.")}</span>
       </div>
     </div></div>
   );

@@ -1,5 +1,6 @@
 import { KeyboardEvent, PointerEvent, useRef, useState } from "react";
 import { icons } from "../../shell/Shell";
+import { t } from "../../i18n";
 
 export type Cond = { step: number; has: boolean; text: string };
 export type Note = { x: number; y: number; text: string };
@@ -50,11 +51,11 @@ export function Canvas({ steps, notes, kindOf, onSteps, onNotes, onOpen }: { ste
   const at = steps.map((_, i) => placeOf(steps, i));
   const setPos = (i: number, p: [number, number]) => onSteps(steps.map((s, k) => (k === i ? { ...s, pos: [Math.round(p[0]), Math.round(p[1])] } : s)));
   const link = (from: number, to: number) => {
-    if (loops(steps, from, to)) { setSay(`Step ${to + 1} cannot run after step ${from + 1}: that would make a loop.`); return; }
+    if (loops(steps, from, to)) { setSay(t("Step {x} cannot run after step {x2}: that would make a loop.", { x: to + 1, x2: from + 1 })); return; }
     onSteps(steps.map((s, k) => (k === to ? { ...s, after: [...new Set([...deps(steps, k), from])] } : s)));
-    setSay(`Step ${to + 1} now runs after step ${from + 1}.`); setLinking(null);
+    setSay(t("Step {x} now runs after step {x2}.", { x: to + 1, x2: from + 1 })); setLinking(null);
   };
-  const unlink = (from: number, to: number) => { onSteps(steps.map((s, k) => (k === to ? { ...s, after: deps(steps, k).filter((d) => d !== from) } : s))); setSay(`Step ${to + 1} no longer runs after step ${from + 1}.`); };
+  const unlink = (from: number, to: number) => { onSteps(steps.map((s, k) => (k === to ? { ...s, after: deps(steps, k).filter((d) => d !== from) } : s))); setSay(t("Step {x} no longer runs after step {x2}.", { x: to + 1, x2: from + 1 })); };
   const down = (e: PointerEvent, kind: "pan" | "step" | "note", i = 0) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button,textarea,input")) return;
     const o = kind === "pan" ? [view.x, view.y] : kind === "step" ? at[i] : [notes[i].x, notes[i].y];
@@ -80,14 +81,14 @@ export function Canvas({ steps, notes, kindOf, onSteps, onNotes, onOpen }: { ste
   const edges = steps.flatMap((_, to) => deps(steps, to).filter((f) => f < steps.length).map((from) => ({ from, to })));
   return (
     <div className="fc-wrap">
-      <div className="row fc-tools" role="toolbar" aria-label="Canvas">
-        <button className="btn--icon" aria-label="Zoom out" onClick={() => zoom(1 / 1.2)}>−</button>
+      <div className="row fc-tools" role="toolbar" aria-label={t("Canvas")}>
+        <button className="btn--icon" aria-label={t("Zoom out")} onClick={() => zoom(1 / 1.2)}>−</button>
         <span className="small" style={{ minWidth: 44, textAlign: "center" }}>{Math.round(view.z * 100)} %</span>
-        <button className="btn--icon" aria-label="Zoom in" onClick={() => zoom(1.2)}>{icons.plus}</button>
-        <button className="btn btn--ghost btn--sm" onClick={() => setView({ x: 0, y: 0, z: 1 })}>Reset view</button>
-        <button className="btn btn--ghost btn--sm" onClick={() => onSteps(steps.map((s) => ({ ...s, pos: null })))}>Tidy</button>
-        <button className="btn btn--secondary btn--sm" disabled={notes.length >= 50} onClick={() => onNotes([...notes, { x: 520 - view.x / view.z, y: 40 - view.y / view.z, text: "" }])}>Add note</button>
-        {linking !== null && <span className="small" role="status">Pick the step that runs after step {linking + 1}. <a role="button" tabIndex={0} onClick={() => setLinking(null)} onKeyDown={(e) => e.key === "Enter" && setLinking(null)}>Cancel</a></span>}
+        <button className="btn--icon" aria-label={t("Zoom in")} onClick={() => zoom(1.2)}>{icons.plus}</button>
+        <button className="btn btn--ghost btn--sm" onClick={() => setView({ x: 0, y: 0, z: 1 })}>{t("Reset view")}</button>
+        <button className="btn btn--ghost btn--sm" onClick={() => onSteps(steps.map((s) => ({ ...s, pos: null })))}>{t("Tidy")}</button>
+        <button className="btn btn--secondary btn--sm" disabled={notes.length >= 50} onClick={() => onNotes([...notes, { x: 520 - view.x / view.z, y: 40 - view.y / view.z, text: "" }])}>{t("Add note")}</button>
+        {linking !== null && <span className="small" role="status">{t("Pick the step that runs after step")}{" "}{linking + 1}. <a role="button" tabIndex={0} onClick={() => setLinking(null)} onKeyDown={(e) => e.key === "Enter" && setLinking(null)}>{t("Cancel")}</a></span>}
         {linking === null && say && <span className="small" role="status">{say}</span>}
       </div>
       <div className="fc" onPointerDown={(e) => down(e, "pan")} onPointerMove={move} onPointerUp={() => { drag.current = null; }}
@@ -97,28 +98,28 @@ export function Canvas({ steps, notes, kindOf, onSteps, onNotes, onOpen }: { ste
             <defs><marker id="fc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" /></marker></defs>
             {edges.map(({ from, to }) => { const [ax, ay] = at[from], [bx, by] = at[to], x1 = ax + W / 2, y1 = ay + H, x2 = bx + W / 2, y2 = by, m = Math.max(40, Math.abs(y2 - y1) / 2); return <path key={`${from}-${to}`} d={`M${x1} ${y1} C${x1} ${y1 + m} ${x2} ${y2 - m} ${x2} ${y2 - 2}`} fill="none" stroke="currentColor" strokeWidth="1.5" markerEnd="url(#fc-arrow)" />; })}
           </svg>
-          {edges.map(({ from, to }) => { const [ax, ay] = at[from], [bx, by] = at[to]; return <button key={`x${from}-${to}`} className="fc-cut" style={{ left: (ax + bx + W) / 2 - 9, top: (ay + H + by) / 2 - 9 }} aria-label={`Remove: step ${to + 1} runs after step ${from + 1}`} title="Remove this arrow" onClick={() => unlink(from, to)}>×</button>; })}
+          {edges.map(({ from, to }) => { const [ax, ay] = at[from], [bx, by] = at[to]; return <button key={`x${from}-${to}`} className="fc-cut" style={{ left: (ax + bx + W) / 2 - 9, top: (ay + H + by) / 2 - 9 }} aria-label={t("Remove: step {x} runs after step {x2}", { x: to + 1, x2: from + 1 })} title={t("Remove this arrow")} onClick={() => unlink(from, to)}>×</button>; })}
           {steps.map((s, i) => (
-            <div key={i} className="fc-box" role="group" tabIndex={0} aria-label={`Step ${i + 1}: ${s.name}. Arrow keys move it.`} data-linking={linking === i || undefined}
+            <div key={i} className="fc-box" role="group" tabIndex={0} aria-label={t("Step {x}: {name}. Arrow keys move it.", { x: i + 1, name: s.name })} data-linking={linking === i || undefined}
               style={{ left: at[i][0], top: at[i][1], width: W, height: H }} onPointerDown={(e) => down(e, "step", i)} onKeyDown={(e) => keys(e, i)}>
-              <b className="fc-name">{i + 1}. {s.name || "No name"}</b>
-              <span className="small fc-kind">{kindOf(s)}{s.when ? ` · only if step ${s.when.step} ${s.when.has ? "has" : "lacks"} “${s.when.text}”` : ""}</span>
+              <b className="fc-name">{i + 1}. {s.name || t("No name")}</b>
+              <span className="small fc-kind">{kindOf(s)}{s.when ? t(" · only if step {step} {x} “{text}”", { step: s.when.step, x: s.when.has ? "has" : "lacks", text: s.when.text }) : ""}</span>
               <span className="fc-acts">
-                {linking === null && <button className="btn btn--ghost btn--sm" title="Choose a step that runs after this one" onClick={() => { setSay(""); setLinking(i); }}>Connect</button>}
-                {linking !== null && linking !== i && <button className="btn btn--secondary btn--sm" onClick={() => link(linking, i)}>Runs after {linking + 1}</button>}
-                <button className="btn btn--ghost btn--sm" onClick={() => onOpen(i)}>Edit</button>
+                {linking === null && <button className="btn btn--ghost btn--sm" title={t("Choose a step that runs after this one")} onClick={() => { setSay(""); setLinking(i); }}>{t("Connect")}</button>}
+                {linking !== null && linking !== i && <button className="btn btn--secondary btn--sm" onClick={() => link(linking, i)}>{t("Runs after")}{" "}{linking + 1}</button>}
+                <button className="btn btn--ghost btn--sm" onClick={() => onOpen(i)}>{t("Edit")}</button>
               </span>
             </div>
           ))}
           {notes.map((n, i) => (
-            <div key={`n${i}`} className="fc-note" tabIndex={0} role="group" aria-label={`Note ${i + 1}. Arrow keys move it.`} style={{ left: n.x, top: n.y }} onPointerDown={(e) => down(e, "note", i)} onKeyDown={(e) => keys(e, i, true)}>
-              <textarea aria-label={`Note ${i + 1}`} maxLength={2000} rows={3} value={n.text} placeholder="A note" onChange={(e) => onNotes(notes.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
-              <button className="bw-x" aria-label={`Delete note ${i + 1}`} onClick={() => onNotes(notes.filter((_, k) => k !== i))}>{icons.close}</button>
+            <div key={`n${i}`} className="fc-note" tabIndex={0} role="group" aria-label={t("Note {x}. Arrow keys move it.", { x: i + 1 })} style={{ left: n.x, top: n.y }} onPointerDown={(e) => down(e, "note", i)} onKeyDown={(e) => keys(e, i, true)}>
+              <textarea aria-label={t("Note {x}", { x: i + 1 })} maxLength={2000} rows={3} value={n.text} placeholder={t("A note")} onChange={(e) => onNotes(notes.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
+              <button className="bw-x" aria-label={t("Delete note {x}", { x: i + 1 })} onClick={() => onNotes(notes.filter((_, k) => k !== i))}>{icons.close}</button>
             </div>
           ))}
         </div>
       </div>
-      <p className="small">Drag boxes and notes, or focus one and use the arrow keys. Drag the background to move around; ⌘ and scroll to zoom. Steps whose earlier steps are done run side by side, up to 3 at once.</p>
+      <p className="small">{t("Drag boxes and notes, or focus one and use the arrow keys. Drag the background to move around; ⌘ and scroll to zoom. Steps whose earlier steps are done run side by side, up to 3 at once.")}</p>
     </div>
   );
 }

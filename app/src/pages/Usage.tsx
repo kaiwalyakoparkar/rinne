@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { failed, insight, UseRow } from "../api";
 import { useNav } from "../shell/nav";
+import { t } from "../i18n";
 
 const WEEKS = 26;
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_NAMES = [t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat"), t("Sun")];
 type Sum = { input: number; output: number; cache_read: number; cache_write: number; replies: number; cost: number; unpriced: number; priced: number };
 const zero = (): Sum => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, replies: 0, cost: 0, unpriced: 0, priced: 0 });
 const tokens = (r: { input: number; output: number; cache_read: number; cache_write: number }) => r.input + r.output + r.cache_read + r.cache_write;
@@ -14,7 +15,7 @@ function add(s: Sum, r: UseRow) {
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const num = (n: number) => (n < 10000 ? n.toLocaleString("en") : compact.format(n));
 const usd = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-const costText = (s: Sum) => (s.unpriced && !s.priced ? "no price" : s.unpriced ? `${usd(s.cost)} + no price` : usd(s.cost));
+const costText = (s: Sum) => (s.unpriced && !s.priced ? t("no price") : s.unpriced ? t("{usd} + no price", { usd: usd(s.cost) }) : usd(s.cost));
 const dayText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
 /** First moment of each local day, from the Monday 25 weeks ago to today. Date handles clock changes. */
@@ -112,7 +113,7 @@ function Heat({ days }: { days: { at: number; sum: Sum }[] }) {
     <div ref={ref} className="in-plot">
       {w > 0 && (
         <svg width={Math.min(w, L + WEEKS * pitch)} height={T + 7 * pitch} tabIndex={0} role="img" style={{ display: "block" }}
-          aria-label={d ? `${dayText(d.at)}: ${lines(d.sum).map((l) => l.join(" ")).join(", ")}` : "Replies per day, last 26 weeks. Use the arrow keys to read each day."}
+          aria-label={d ? `${dayText(d.at)}: ${lines(d.sum).map((l) => l.join(" ")).join(", ")}` : t("Replies per day, last 26 weeks. Use the arrow keys to read each day.")}
           onKeyDown={(e) => { if (move[e.key]) { e.preventDefault(); setOn((i) => (i == null ? days.length - 1 : Math.max(0, Math.min(days.length - 1, i + move[e.key])))); } }}
           onBlur={() => setOn(null)} onMouseLeave={() => setOn(null)}>
           {[0, 2, 4].map((r) => <text key={r} x={0} y={T + r * pitch + cell - 2} className="in-axis">{DAY_NAMES[r]}</text>)}
@@ -128,13 +129,13 @@ function Heat({ days }: { days: { at: number; sum: Sum }[] }) {
         </svg>
       )}
       {d && on != null && <Tip x={L + Math.floor(on / 7) * pitch + cell / 2} y={T + (on % 7) * pitch} w={w} title={dayText(d.at)} lines={lines(d.sum)} />}
-      <div className="row small" style={{ gap: 4, marginTop: 8 }} aria-hidden="true">Less {STEPS.map((c) => <span key={c} style={{ width: 12, height: 12, borderRadius: 3, background: c }} />)} More</div>
+      <div className="row small" style={{ gap: 4, marginTop: 8 }} aria-hidden="true">{t("Less")}{" "}{STEPS.map((c) => <span key={c} style={{ width: 12, height: 12, borderRadius: 3, background: c }} />)} {" "}{t("More")}</div>
     </div>
   );
 }
 
 type By = "day" | "model" | "session" | "bot" | "project";
-const BY: [By, string][] = [["day", "Day"], ["model", "Model"], ["session", "Session"], ["bot", "Bot"], ["project", "Project"]];
+const BY: [By, string][] = [["day", t("Day")], ["model", t("Model")], ["session", t("Session")], ["bot", t("Bot")], ["project", t("Project")]];
 
 export function Usage({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
@@ -148,7 +149,7 @@ export function Usage({ onError }: { onError: (m: string) => void }) {
   const load = () => {
     const s = dayStarts();
     setBusy(true);
-    insight.usage(s).then((d) => { setStarts(s); setData(d); setBad(false); }).catch((e) => { setBad(true); onError(failed("read your usage", e)); }).finally(() => setBusy(false));
+    insight.usage(s).then((d) => { setStarts(s); setData(d); setBad(false); }).catch((e) => { setBad(true); onError(failed(t("read your usage"), e)); }).finally(() => setBusy(false));
   };
   useEffect(load, []);
 
@@ -160,7 +161,7 @@ export function Usage({ onError }: { onError: (m: string) => void }) {
     const g = new Map<string, { key: string; label: string; sub?: string; sum: Sum; row: UseRow }>();
     for (const r of rows) {
       if ((by === "session" && r.kind !== "session") || (by === "bot" && r.kind !== "bot")) continue;
-      const [key, label, sub] = by === "day" ? [String(r.day), dayText(starts[r.day])] : by === "model" ? [r.model, r.model || "Model not recorded"]
+      const [key, label, sub] = by === "day" ? [String(r.day), dayText(starts[r.day])] : by === "model" ? [r.model, r.model || t("Model not recorded")]
         : by === "project" ? [r.project, r.project] : by === "bot" ? [r.bot ?? r.name, r.title || r.name, r.project] : [r.terminal, r.name, `${r.project}${r.title ? ` · ${r.title}` : ""}`];
       const x = g.get(key) ?? { key, label, sub, sum: zero(), row: r };
       add(x.sum, r);
@@ -168,8 +169,8 @@ export function Usage({ onError }: { onError: (m: string) => void }) {
     }
     return [...g.values()].sort((a, b) => (by === "day" ? b.row.day - a.row.day : b.sum.cost - a.sum.cost || tokens(b.sum) - tokens(a.sum)));
   }, [rows, by, starts]);
-  const unknown = [...new Set(rows.filter((r) => r.cost == null).map((r) => r.model || "a model that is not recorded"))];
-  const bars: Bar[] = perDay.slice(first).map((d) => ({ at: d.at, value: metric === "cost" ? d.sum.cost : tokens(d.sum), lines: [[costText(d.sum), "estimated"], [num(tokens(d.sum)), "tokens"], [num(d.sum.output), "written by Claude"]] }));
+  const unknown = [...new Set(rows.filter((r) => r.cost == null).map((r) => r.model || t("a model that is not recorded")))];
+  const bars: Bar[] = perDay.slice(first).map((d) => ({ at: d.at, value: metric === "cost" ? d.sum.cost : tokens(d.sum), lines: [[costText(d.sum), "estimated"], [num(tokens(d.sum)), "tokens"], [num(d.sum.output), t("written by Claude")]] }));
   const seg = <T extends string | number>(label: string, opts: [T, string][], v: T, set: (x: T) => void) => (
     <div className="seg" role="tablist" aria-label={label}>{opts.map(([k, t]) => <button key={k} role="tab" aria-selected={v === k} onClick={() => set(k)}>{t}</button>)}</div>
   );
@@ -179,35 +180,35 @@ export function Usage({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="main">
       <header className="header">
-        <div className="titles"><h1>Usage</h1><p className="sub">What your Rinne sessions and bots used, read from Claude Code's own records on this Mac.</p></div>
-        <div className="actions"><button className="btn btn--secondary btn--sm" onClick={load} disabled={busy}>{busy ? "Reading…" : "Refresh"}</button></div>
+        <div className="titles"><h1>{t("Usage")}</h1><p className="sub">{t("What your Rinne sessions and bots used, read from Claude Code's own records on this Mac.")}</p></div>
+        <div className="actions"><button className="btn btn--secondary btn--sm" onClick={load} disabled={busy}>{busy ? t("Reading…") : t("Refresh")}</button></div>
       </header>
       {!data ? (
-        <section className="card empty" aria-busy={busy}><p>{bad ? "Rinne could not read your usage. Press Refresh to try again." : "Reading Claude Code's records. The first time can take a moment."}</p></section>
+        <section className="card empty" aria-busy={busy}><p>{bad ? t("Rinne could not read your usage. Press Refresh to try again.") : t("Reading Claude Code's records. The first time can take a moment.")}</p></section>
       ) : data.rows.length === 0 ? (
-        <section className="card empty"><h2 style={{ color: "var(--ink)" }}>Nothing used in the last 26 weeks</h2><p>Start a session or a bot. Its tokens and estimated cost show here after Claude's first reply.</p><button className="btn btn--primary" onClick={() => go({ page: "sessions", create: true })}>New session</button></section>
+        <section className="card empty"><h2 style={{ color: "var(--ink)" }}>{t("Nothing used in the last 26 weeks")}</h2><p>{t("Start a session or a bot. Its tokens and estimated cost show here after Claude's first reply.")}</p><button className="btn btn--primary" onClick={() => go({ page: "sessions", create: true })}>{t("New session")}</button></section>
       ) : (
         <>
           <div className="row" style={{ flexWrap: "wrap" }}>
-            {seg<7 | 30 | 90>("Days", [[7, "7 days"], [30, "30 days"], [90, "90 days"]], range, setRange)}
-            <span className="small" style={{ flex: 1, minWidth: 260 }}>Costs are estimated, not a bill. They use list prices read {data.prices_read}; a Claude subscription does not charge per token.</span>
+            {seg<7 | 30 | 90>(t("Days"), [[7, t("7 days")], [30, t("30 days")], [90, t("90 days")]], range, setRange)}
+            <span className="small" style={{ flex: 1, minWidth: 260 }}>{t("Costs are estimated, not a bill. They use list prices read {prices_read}; a Claude subscription does not charge per token.", { prices_read: data.prices_read })}</span>
           </div>
           <div className="in-tiles">
-            {([["Estimated cost", costText(all)], ["Tokens", num(tokens(all))], ["Written by Claude", num(all.output)], ["Replies", num(all.replies)]] as const).map(([k, v]) => (
+            {([[t("Estimated cost"), costText(all)], [t("Tokens"), num(tokens(all))], [t("Written by Claude"), num(all.output)], [t("Replies"), num(all.replies)]] as const).map(([k, v]) => (
               <section key={k} className="card in-tile"><span className="small">{k}</span><b>{v}</b></section>
             ))}
           </div>
-          {unknown.length > 0 && <p className="small">Rinne has no price for {unknown.join(", ")}. Their {num(all.unpriced)} tokens are counted but are not in the cost.</p>}
+          {unknown.length > 0 && <p className="small">{t("Rinne has no price for {join}. Their {num} tokens are counted but are not in the cost.", { join: unknown.join(", "), num: num(all.unpriced) })}</p>}
           <section className="card card--pad">
-            <div className="row"><h2>Per day</h2><span style={{ marginLeft: "auto" }}>{seg<"cost" | "tokens">("Show", [["cost", "Cost"], ["tokens", "Tokens"]], metric, setMetric)}</span></div>
-            <Bars bars={bars} label={metric === "cost" ? "Estimated cost per day" : "Tokens per day"} fmt={(n) => (metric === "cost" ? `$${n && n < 10 ? Number(n.toPrecision(2)) : num(n)}` : num(n))} />
+            <div className="row"><h2>{t("Per day")}</h2><span style={{ marginLeft: "auto" }}>{seg<"cost" | "tokens">(t("Show"), [["cost", t("Cost")], ["tokens", t("Tokens")]], metric, setMetric)}</span></div>
+            <Bars bars={bars} label={metric === "cost" ? t("Estimated cost per day") : t("Tokens per day")} fmt={(n) => (metric === "cost" ? `$${n && n < 10 ? Number(n.toPrecision(2)) : num(n)}` : num(n))} />
           </section>
           <section className="card" style={{ overflow: "hidden" }}>
-            <div className="row" style={{ padding: "16px 16px 4px", flexWrap: "wrap" }}><h2>Breakdown</h2><span style={{ marginLeft: "auto" }}>{seg("Group by", BY, by, setBy)}</span></div>
+            <div className="row" style={{ padding: "16px 16px 4px", flexWrap: "wrap" }}><h2>{t("Breakdown")}</h2><span style={{ marginLeft: "auto" }}>{seg(t("Group by"), BY, by, setBy)}</span></div>
             <div style={{ overflow: "auto", maxHeight: 480 }}>
-              {table.length === 0 ? <p className="small" style={{ padding: 16 }}>No {by} used anything in the last {range} days.</p> : (
+              {table.length === 0 ? <p className="small" style={{ padding: 16 }}>{t("No {by} used anything in the last {range} days.", { by: by, range: range })}</p> : (
                 <table className="t">
-                  <thead><tr><th>{BY.find(([k]) => k === by)![1]}</th><th className="num">Replies</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th><th className="num">Cache write</th><th className="num">Estimated cost</th></tr></thead>
+                  <thead><tr><th>{BY.find(([k]) => k === by)![1]}</th><th className="num">{t("Replies")}</th><th className="num">{t("Input")}</th><th className="num">{t("Output")}</th><th className="num">{t("Cache read")}</th><th className="num">{t("Cache write")}</th><th className="num">{t("Estimated cost")}</th></tr></thead>
                   <tbody>
                     {table.map((t) => {
                       const f = open(t.row);
@@ -228,7 +229,7 @@ export function Usage({ onError }: { onError: (m: string) => void }) {
             </div>
           </section>
           <section className="card card--pad">
-            <div className="row"><h2>Activity</h2><span className="small">Replies per day, last 26 weeks</span></div>
+            <div className="row"><h2>{t("Activity")}</h2><span className="small">{t("Replies per day, last 26 weeks")}</span></div>
             <Heat days={perDay} />
           </section>
         </>

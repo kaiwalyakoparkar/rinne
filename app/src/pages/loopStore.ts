@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, LoopEvent, LoopSettings, Proposal, RoundResult, LoopSummary } from "../api";
+import { t } from "../i18n";
 
 /** Live state of loops started in this app run. Disk (runs/summary.json, journal) stays the record. */
 export type Live = { phase: string; round: number; done: number; total: number; rounds: RoundResult[]; summary?: LoopSummary; error?: string; review?: Proposal };
@@ -55,7 +56,7 @@ export async function startLoop(name: string, s: LoopSettings) {
 
 export async function stopLoop(name: string) {
   await api.loopStop(name);
-  set(name, (l) => ({ ...l, error: "Stopped. The workflow folder is as the last finished round left it." }));
+  set(name, (l) => ({ ...l, error: t("Stopped. The workflow folder is as the last finished round left it.") }));
 }
 
 export function useFinished(): string[] {
@@ -65,5 +66,5 @@ export function useFinished(): string[] {
 
 export async function answerReview(name: string, test: boolean) {
   await api.loopReview(name, test);
-  set(name, (l) => ({ ...l, review: undefined, phase: test ? "old vs new" : "vetoed" }));
+  set(name, (l) => ({ ...l, review: undefined, phase: test ? t("old vs new") : "vetoed" }));
 }

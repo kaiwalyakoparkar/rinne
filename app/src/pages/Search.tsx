@@ -5,6 +5,7 @@ import { Route, useNav } from "../shell/nav";
 import { icons } from "../shell/Shell";
 import { since } from "../status";
 import { Markdown } from "./Markdown";
+import { t } from "../i18n";
 
 /** Where a hit opens. Conversations of the full page open in place (Conversation below). */
 export function hitRoute(h: Hit): Route {
@@ -23,8 +24,8 @@ export function hitRoute(h: Hit): Route {
   }
 }
 const KIND: Record<Hit["kind"], [string, string]> = {
-  project: ["Project", "Projects"], session: ["Session", "Sessions"], bot: ["Bot", "Bots"], channel: ["Channel", "Channels"], message: ["Conversation", "Conversations"],
-  file: ["File", "Files"], plan: ["Plan or agent file", "Plans and agent files"], schedule: ["Schedule", "Schedules"], workflow: ["Workflow", "Workflows"],
+  project: [t("Project"), t("Projects")], session: [t("Session"), t("Sessions")], bot: [t("Bot"), t("Bots")], channel: [t("Channel"), t("Channels")], message: [t("Conversation"), t("Conversations")],
+  file: [t("File"), t("Files")], plan: [t("Plan or agent file"), t("Plans and agent files")], schedule: [t("Schedule"), t("Schedules")], workflow: [t("Workflow"), t("Workflows")],
 };
 const KINDS = Object.keys(KIND) as Hit["kind"][];
 
@@ -34,7 +35,7 @@ export async function paletteFind(q: string, go: (r: Route) => void): Promise<Cm
   const rest = hits.filter((h) => !["bot", "workflow"].includes(h.kind) && !(h.kind === "session" && !h.archived));
   return [
     ...rest.slice(0, 20).map((h) => ({ group: `${KIND[h.kind][0]} · ${h.kind === "message" ? h.title : h.sub}`, label: h.kind === "message" ? h.snippet : h.title, run: () => go(h.kind === "message" && h.path ? { page: "search", q, talk: h.path, entry: h.entry ?? undefined } : hitRoute(h)) })),
-    { group: "Search", label: `Search everything for “${q}”`, run: () => go({ page: "search", q }) },
+    { group: t("Search"), label: t("Search everything for “{q}”", { q: q }), run: () => go({ page: "search", q }) },
   ];
 }
 
@@ -68,7 +69,7 @@ export function Over({ title, head, onClose, children }: { title: string; head?:
         <div className="in-dhead">
           <h2 className="in-grow in-trunc" title={title}>{title}</h2>
           {head}
-          <button className="btn--icon" aria-label="Close" onClick={onClose}>{icons.close}</button>
+          <button className="btn--icon" aria-label={t("Close")} onClick={onClose}>{icons.close}</button>
         </div>
         {children}
       </div>
@@ -89,7 +90,7 @@ export function Conversation({ path, at, q = "", onClose, onOpen, onError }: { p
   const [from, setFrom] = useState(0);
   const hit = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    insight.transcript(path).then((l) => { setFrom(Math.max(0, (at ?? l.length) - STEP / 2)); setList(l); }).catch((e) => { onError(failed("open the conversation", e)); onClose(); });
+    insight.transcript(path).then((l) => { setFrom(Math.max(0, (at ?? l.length) - STEP / 2)); setList(l); }).catch((e) => { onError(failed(t("open the conversation"), e)); onClose(); });
   }, [path]);
   useEffect(() => { hit.current?.scrollIntoView({ block: "center" }); }, [list]);
   // ponytail: a window of the conversation around the hit; "earlier"/"later" grow it. Virtualise if people read whole ones here.
@@ -112,36 +113,36 @@ export function Conversation({ path, at, q = "", onClose, onOpen, onError }: { p
   useEffect(() => { if (cur >= 0) hit.current?.scrollIntoView({ block: "center" }); }, [cur, find]);
   const copy = (e: Entry, i: number) => navigator.clipboard.writeText(e.tool ? `${e.tool.name}\n${JSON.stringify(e.tool.input, null, 2)}${e.tool.result != null ? `\n\n${e.tool.result}` : ""}` : e.text).then(() => setCopied(i), (x) => onError(failed("copy", x)));
   return (
-    <Over title="Conversation" onClose={onClose} head={onOpen && <button className="btn btn--secondary btn--sm" onClick={onOpen}>Open</button>}>
+    <Over title={t("Conversation")} onClose={onClose} head={onOpen && <button className="btn btn--secondary btn--sm" onClick={onOpen}>{t("Open")}</button>}>
       <div className="in-tools" style={{ padding: "8px 16px", borderBottom: "1px solid var(--line)" }}>
-        <input className="input in-grow" type="search" aria-label="Find in this conversation" placeholder="Find in this conversation…" style={{ minHeight: 32 }} value={find} onChange={(e) => { setFind(e.target.value); setCur(-1); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }} />
-        <span className="small" role="status">{words.length ? (finds.length ? `${cur < 0 ? "" : `${cur + 1} of `}${finds.length}` : "Not found") : ""}</span>
-        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label="Previous match" onClick={() => step(-1)}>↑</button>
-        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label="Next match" onClick={() => step(1)}>↓</button>
+        <input className="input in-grow" type="search" aria-label={t("Find in this conversation")} placeholder={t("Find in this conversation…")} style={{ minHeight: 32 }} value={find} onChange={(e) => { setFind(e.target.value); setCur(-1); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }} />
+        <span className="small" role="status">{words.length ? (finds.length ? `${cur < 0 ? "" : `${cur + 1} of `}${finds.length}` : t("Not found")) : ""}</span>
+        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label={t("Previous match")} onClick={() => step(-1)}>↑</button>
+        <button className="btn btn--ghost btn--sm" disabled={!finds.length} aria-label={t("Next match")} onClick={() => step(1)}>↓</button>
       </div>
       <div className="in-dbody stack">
-        {!list ? <p className="small">Reading the conversation…</p> : list.length === 0 ? <p className="small">Nothing was said in this conversation.</p> : null}
-        {from > 0 && <button className="btn btn--ghost btn--sm" onClick={() => { const f = Math.max(0, from - STEP); setTo(to + from - f); setFrom(f); }}>Show earlier</button>}
+        {!list ? <p className="small">{t("Reading the conversation…")}</p> : list.length === 0 ? <p className="small">{t("Nothing was said in this conversation.")}</p> : null}
+        {from > 0 && <button className="btn btn--ghost btn--sm" onClick={() => { const f = Math.max(0, from - STEP); setTo(to + from - f); setFrom(f); }}>{t("Show earlier")}</button>}
         {shown.map((e, n) => {
           const i = from + n, on = i === target, marks = cur >= 0 ? find : q;
           if (e.role === "note") return null;
           return (
             <div key={i} ref={on ? hit : undefined} className={`in-turn ${e.role === "user" ? "in-turn--user" : ""} ${on ? "in-turn--at" : ""}`}>
               {e.tool ? (
-                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>{e.tool.failed ? "Failed: " : ""}<b>{e.tool.name}</b> {brief(e.tool.input)}</summary>
-                  <button className="btn btn--ghost btn--sm" onClick={() => copy(e, i)}>{copied === i ? "Copied" : "Copy"}</button><pre className="trace" style={{ maxHeight: 240 }}>{JSON.stringify(e.tool.input, null, 2)}{e.tool.result != null ? `\n\n${e.tool.result}` : ""}</pre></details>
+                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>{e.tool.failed ? t("Failed: ") : ""}<b>{e.tool.name}</b> {brief(e.tool.input)}</summary>
+                  <button className="btn btn--ghost btn--sm" onClick={() => copy(e, i)}>{copied === i ? t("Copied") : t("Copy")}</button><pre className="trace" style={{ maxHeight: 240 }}>{JSON.stringify(e.tool.input, null, 2)}{e.tool.result != null ? `\n\n${e.tool.result}` : ""}</pre></details>
               ) : e.role === "thinking" ? (
-                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>Thinking</summary><p className="small" style={{ whiteSpace: "pre-wrap" }}>{e.text}</p></details>
+                <details key={`${on && cur >= 0}`} open={on && cur >= 0}><summary className="small" style={{ cursor: "pointer" }}>{t("Thinking")}</summary><p className="small" style={{ whiteSpace: "pre-wrap" }}>{e.text}</p></details>
               ) : (
                 <>
-                  <span className="small"><b>{e.role === "user" ? "You" : "Claude"}</b>{e.at_ms > 0 && ` · ${new Date(e.at_ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`} <button className="in-link small" onClick={() => copy(e, i)}>{copied === i ? "Copied" : "Copy"}</button></span>
+                  <span className="small"><b>{e.role === "user" ? t("You") : t("Claude")}</b>{e.at_ms > 0 && ` · ${new Date(e.at_ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`} <button className="in-link small" onClick={() => copy(e, i)}>{copied === i ? t("Copied") : t("Copy")}</button></span>
                   {on || e.role === "user" ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Marked text={e.text} q={on ? marks : ""} /></div> : <Markdown text={e.text} />}
                 </>
               )}
             </div>
           );
         })}
-        {list && from + to < list.length && <button className="btn btn--ghost btn--sm" onClick={() => setTo(to + STEP)}>Show later</button>}
+        {list && from + to < list.length && <button className="btn btn--ghost btn--sm" onClick={() => setTo(to + STEP)}>{t("Show later")}</button>}
       </div>
     </Over>
   );
@@ -173,14 +174,14 @@ export function Search({ q: q0 = "", talk, entry, onError }: { q?: string; talk?
   const place: Route | null = !from ? null : from.bot ? { page: "bots", bot: from.bot } : from.discarded ? null : { page: "sessions", session: from.terminal };
   return (
     <div className="main in-page">
-      <header className="header"><div className="titles"><h1>Search</h1><p className="sub">Projects, sessions and everything said in them, bots, files, plans, schedules and workflows. Merged and discarded sessions too.</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Search")}</h1><p className="sub">{t("Projects, sessions and everything said in them, bots, files, plans, schedules and workflows. Merged and discarded sessions too.")}</p></div></header>
       <div className="in-tools">
-        <input className="input in-grow" type="search" autoFocus={!talk} aria-label="Search everything" placeholder="Search everything…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
-        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={titles} onChange={(e) => setTitles(e.target.checked)} /> Titles only</label>
+        <input className="input in-grow" type="search" autoFocus={!talk} aria-label={t("Search everything")} placeholder={t("Search everything…")} value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
+        <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={titles} onChange={(e) => setTitles(e.target.checked)} /> {" "}{t("Titles only")}</label>
       </div>
-      <p className="small" role="status" style={{ minHeight: 18 }}>{query.length < 2 ? "Type two letters or more. Every word must be there, in any order." : busy ? "Searching…" : res ? (res.hits.length === 0 ? `Nothing found for “${res.q}”.${titles ? " Turn off Titles only to look inside conversations." : " Try fewer words."}` : `${res.hits.length >= 200 ? "The first " : ""}${res.hits.length} found`) : ""}</p>
+      <p className="small" role="status" style={{ minHeight: 18 }}>{query.length < 2 ? t("Type two letters or more. Every word must be there, in any order.") : busy ? t("Searching…") : res ? (res.hits.length === 0 ? t("Nothing found for “{q}”.{x}", { q: res.q, x: titles ? t(" Turn off Titles only to look inside conversations.") : t(" Try fewer words.") }) : `${res.hits.length >= 200 ? t("The first ") : ""}${res.hits.length} found`) : ""}</p>
       {present.length > 1 && (
-        <div className="in-tools" role="group" aria-label="Show only">
+        <div className="in-tools" role="group" aria-label={t("Show only")}>
           {present.map((k) => <button key={k} className={`chip ${kind === k ? "chip--warn" : "chip--neutral"}`} style={{ border: 0, cursor: "pointer", minHeight: 28, padding: "0 12px" }} aria-pressed={kind === k} onClick={() => setKind(kind === k ? null : k)}>{KIND[k][1]} {res!.hits.filter((h) => h.kind === k).length}</button>)}
         </div>
       )}
@@ -192,8 +193,8 @@ export function Search({ q: q0 = "", talk, entry, onError }: { q?: string; talk?
               <button key={i} className="in-row" onClick={() => pick(h)}>
                 <span className="in-grow">
                   <span className="row" style={{ gap: 8, minWidth: 0 }}><b className="in-trunc" style={{ fontWeight: 600 }}><Marked text={h.title} q={res.q} /></b>
-                    {h.archived && <span className="chip chip--neutral">{h.discarded ? "Discarded" : "Merged"}</span>}</span>
-                  <span className="small in-trunc" style={{ display: "block" }}>{h.sub}{h.more > 0 && l[i + 1]?.path !== h.path ? ` · ${h.more} more in this conversation` : ""}</span>
+                    {h.archived && <span className="chip chip--neutral">{h.discarded ? t("Discarded") : t("Merged")}</span>}</span>
+                  <span className="small in-trunc" style={{ display: "block" }}>{h.sub}{h.more > 0 && l[i + 1]?.path !== h.path ? t(" · {more} more in this conversation", { more: h.more }) : ""}</span>
                   {h.snippet && <span style={{ display: "block", fontSize: 13, color: "var(--ink-2)", overflowWrap: "anywhere" }}><Marked text={h.snippet} q={res.q} /></span>}
                 </span>
                 {h.at_ms > 0 && <span className="small" style={{ flex: "none" }} title={new Date(h.at_ms).toLocaleString()}>{since(h.at_ms)}</span>}
