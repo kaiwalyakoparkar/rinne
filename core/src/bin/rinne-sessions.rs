@@ -27,15 +27,10 @@ fn main() {
     }
 }
 
-fn s(v: &Value) -> String {
-    match v { Value::String(s) => s.clone(), Value::Null => String::new(), v => v.to_string() }
-}
-
 /// table_list, table_read, table_write. A bot sees its own tables and the shared ones; other sessions the shared ones.
 /// table_write waits for your approval in the Inbox (the gate), unless the table lets this bot change it freely.
 fn table_tool(home: &std::path::Path, bot: &str, name: &str, a: &Value) -> Result<String, String> {
     use rinne_core::tables;
-    use std::collections::BTreeMap;
     let e = |x: anyhow::Error| format!("{x:#}");
     match name {
         "table_list" => {
@@ -54,19 +49,7 @@ fn table_tool(home: &std::path::Path, bot: &str, name: &str, a: &Value) -> Resul
         "table_write" => {
             let id = a["table"].as_str().unwrap_or("");
             let (scope, _) = tables::find(home, bot, id).map_err(e)?;
-            let cells = |v: &Value| -> BTreeMap<String, String> { v.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), s(v))).collect() };
-            let ((added, changed, gone), _) = tables::update(home, &scope, id, None, |t| {
-                let mut n = (0, 0, 0);
-                for r in a["add"].as_array().into_iter().flatten() { t.put("", &cells(r))?; n.0 += 1; }
-                for u in a["update"].as_array().into_iter().flatten() {
-                    let row = u["row"].as_str().unwrap_or("");
-                    if !t.rows.iter().any(|r| r.id == row) { anyhow::bail!("No row {row:?}: read the table for row ids (_row)."); }
-                    t.put(row, &cells(&u["set"]))?;
-                    n.1 += 1;
-                }
-                for d in a["delete"].as_array().into_iter().flatten() { t.remove(d.as_str().unwrap_or(""))?; n.2 += 1; }
-                Ok(n)
-            }).map_err(e)?;
+            let ((added, changed, gone), _) = tables::update(home, &scope, id, None, |t| tables::apply_write(t, a)).map_err(e)?;
             Ok(format!("Done: {added} added, {changed} changed, {gone} deleted."))
         }
         other => Err(format!("Unknown tool {other}")),

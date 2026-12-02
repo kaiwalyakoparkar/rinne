@@ -5,8 +5,8 @@ import { count } from "../../api";
 import { t } from "../../i18n";
 
 export const TABLE_WRITE = "mcp__sessions__table_write";
-type Change = { action: "add" | "edit" | "delete"; cells: string[]; changed: number[]; problem: string };
-type Preview = { bot: string; table: string; columns: string[]; changes: Change[] };
+type Change = { action: "add" | "edit" | "delete"; cells: string[]; changed: number[]; problem: string; bad: [number, string][] };
+type Preview = { bot: string; table: string; columns: string[]; changes: Change[]; fails: string };
 type Input = { table?: string; add?: unknown[]; update?: unknown[]; delete?: unknown[] };
 
 /** "add 2 rows, delete 1 row", from the call itself (no lookup), for titles and lists. */
@@ -28,13 +28,14 @@ export function TableWrite({ session, input, max }: { session: string; input: Re
   const shown = p.changes.slice(0, max ?? 50);
   return (
     <div className="stack" style={{ gap: 6 }}>
+      {p.fails && <div className="tb-fails" role="alert"><b>{t("This change will fail as it is.")}</b> {p.fails} {" "}{t("Deny it, and give the bot the reason.")}</div>}
       <span><b>{p.bot || t("A session")}</b> {" "}{t("wants to change table")}{" "}<b>{p.table}</b>: {tableWriteSummary(input)}.</span>
       <div className="tb-mini" tabIndex={0} role="group" aria-label={t("Changes to {table}", { table: p.table })}>
         <table><thead><tr><th scope="col">{t("Change")}</th>{p.columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
           <tbody>{shown.map((c, i) => (
             <tr key={i} data-action={c.action}>
               <th scope="row">{VERB[c.action]}{c.problem && <span className="tb-problem"> · {c.problem}</span>}</th>
-              {c.cells.map((v, j) => <td key={j} data-changed={c.action === "edit" && c.changed.includes(j) ? true : undefined}>{v || <span className="tb-empty">—</span>}</td>)}
+              {c.cells.map((v, j) => { const bad = c.bad?.find((b) => b[0] === j)?.[1]; return <td key={j} data-changed={c.action === "edit" && c.changed.includes(j) ? true : undefined} data-bad={bad ? true : undefined} title={bad}>{v || <span className="tb-empty">—</span>}{bad && <span className="tb-problem"><br />{bad}</span>}</td>; })}
             </tr>
           ))}</tbody></table>
       </div>
