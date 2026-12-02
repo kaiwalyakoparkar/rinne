@@ -36,7 +36,13 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
 
   // Names already taken by a job or a draft: a starting point's name ("Tag issues") becomes "Tag issues 2" then.
   const [taken, setTaken] = useState<string[]>([]);
-  const named = (x: Draft, tp: Template, names = taken) => (x.name.trim() || tp.id === "blank" || tp.id === "session" ? x : { ...x, name: uniqueName(TEMPLATE_WORDS[tp.id]?.title ?? tp.title, names) });
+  const autoName = (tp: Template, names: string[]) => (tp.id === "blank" || tp.id === "session" ? "" : uniqueName(TEMPLATE_WORDS[tp.id]?.title ?? tp.title, names));
+  /** A starting point fills in everything after it, and its name unless you typed one. */
+  const pickTp = (x: Draft, tp: Template, names = taken) => {
+    const was = templates.find((p) => p.id === x.template);
+    const typed = !!x.name.trim() && !(was && x.name === autoName(was, names));
+    return { ...apply(x, tp), name: typed ? x.name : autoName(tp, names) };
+  };
   useEffect(() => {
     const names = Promise.all([api.workflowList().catch(() => []), hx.drafts().catch(() => [])]).then(([ws, ds]) => [...ws.flatMap((w) => [w.name, w.title]), ...ds.map((x) => x.name)]);
     Promise.all([hx.templates(), names]).then(([ts, names]) => {
@@ -46,7 +52,7 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
       else {
         // Opened for one starting point ("Try it with 20 sample issues"): filled in, with a name.
         const tp = ts.find((x) => x.id === template);
-        if (tp) setD(named(apply(empty(), tp), tp, names));
+        if (tp) setD(pickTp(empty(), tp, names));
         loaded.current = true;
       }
     }).catch((e) => onError(failed(t("load the starting points"), e)));
@@ -89,7 +95,7 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
         <span className="small">{t("Question {n} of 4", { n: step + 1 })}</span>
         <h1 ref={h1} tabIndex={-1}>{QUESTIONS[step]}</h1>
       </header>
-      {step === 0 && <JobStep d={d} set={set} pick={(tp) => setD((x) => named(apply(x, tp), tp))} templates={templates} from={from} onError={onError} />}
+      {step === 0 && <JobStep d={d} set={set} pick={(tp) => setD((x) => pickTp(x, tp))} templates={templates} from={from} onError={onError} />}
       {step === 1 && <ExamplesStep d={d} set={set} onError={onError} />}
       {step === 2 && <CheckPicker check={d.check} setCheck={(check) => set({ check })} choices={d.choices} examples={d.examples} kind={d.answer_kind} recommended={RECOMMENDED[d.answer_kind]} onError={onError} />}
       {step === 3 && <PracticeStep d={d} set={set} onError={onError} />}
