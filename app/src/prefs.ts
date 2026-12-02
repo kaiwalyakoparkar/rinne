@@ -21,7 +21,7 @@ export const ACTIONS: [string, string, string][] = [
 ];
 
 /** Not changeable: a page's own key handler owns these. */
-export const FIXED: [string, string][] = [["Cmd+\\", "Show or hide the sessions list"], ["Shift+Cmd+G", "See every live session"]];
+export const FIXED: [string, string][] = [["Cmd+\\", "Show or hide the sessions list"], ["Shift+Cmd+G", "See every live session"], ["Cmd+F", "Find in the terminal (when it has focus)"]];
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
 const cached = (): Prefs => { try { return JSON.parse(store.get("rinne-prefs") ?? "{}"); } catch { return {}; } };

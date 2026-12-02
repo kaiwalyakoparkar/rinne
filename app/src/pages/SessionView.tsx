@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { findAll, stepTo } from "./sessions/find";
 
 type SessionEvent = { type: "Data"; b64: string } | { type: "Closed" };
 const decode = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
@@ -33,6 +34,23 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [lost, setLost] = useState(false);
+  /** Find in the terminal (⌘F): what is looked for, how many matches, and which one is selected (1-based). */
+  const [find, setFind] = useState<{ q: string; n: number; at: number } | null>(null);
+  const findBox = useRef<HTMLInputElement>(null);
+  const openFind = () => { setFind((f) => f ?? { q: "", n: 0, at: 0 }); requestAnimationFrame(() => findBox.current?.select()); };
+  const closeFind = () => { setFind(null); term.current?.clearSelection(); term.current?.focus(); };
+  /** Select a match: `step` 0 = the newest (for a new text), 1 = next, -1 = previous, wrapping around. */
+  function search(q: string, step: 0 | 1 | -1) {
+    const t = term.current;
+    if (!t) return;
+    const hits = findAll(t, q);
+    if (!hits.length) { t.clearSelection(); setFind({ q, n: 0, at: 0 }); return; }
+    const i = stepTo(find?.at ?? 0, hits.length, step);
+    const [y, x] = hits[i - 1];
+    t.select(x, y, q.length);
+    t.scrollToLine(Math.max(0, y - Math.floor(t.rows / 2)));
+    setFind({ q, n: hits.length, at: i });
+  }
 
   /** Type here at once after opening, Resume, Reconnect or Trust and continue: take focus unless you are in a field
    * or a dialog (the palette, New session…). A click on a button leaves focus on that button, so that counts as free. */
@@ -109,6 +127,11 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
         })));
       },
     });
+    // ⌘F belongs to Find here, not to the program in the terminal.
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type === "keydown" && e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); openFind(); return false; }
+      return true;
+    });
     t.onData((data) => invoke("session_write", { id, data }).catch((e) => onError(String(e))));
     // The browser calls this at most once per frame, so dragging a divider fits once per frame.
     const ro = new ResizeObserver(() => { f.fit(); syncSize(); });
@@ -129,6 +152,21 @@ export default function SessionView({ id, onError }: { id: string; onError: (msg
   return (
     <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
+      {find && (
+        <form role="search" aria-label="Find in the terminal" className="tf-find" onSubmit={(e) => e.preventDefault()}
+          onKeyDown={(e) => {
+            const k = e.key.toLowerCase();
+            if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+            else if (e.key === "Enter" || (e.metaKey && k === "g")) { e.preventDefault(); search(find.q, e.shiftKey ? -1 : 1); }
+            else if (e.metaKey && k === "f") { e.preventDefault(); findBox.current?.select(); }
+          }}>
+          <input ref={findBox} className="input" aria-label="Text to find" placeholder="Find" value={find.q} onChange={(e) => search(e.target.value, 0)} />
+          <span className="small tf-count" role="status" aria-live="polite">{!find.q ? "" : find.n ? `${find.at} of ${find.n}` : "No match"}</span>
+          <button type="button" className="btn--icon" aria-label="Previous match" title="Previous · ⇧↵" disabled={!find.n} onClick={() => search(find.q, -1)}>↑</button>
+          <button type="button" className="btn--icon" aria-label="Next match" title="Next · ↵" disabled={!find.n} onClick={() => search(find.q, 1)}>↓</button>
+          <button type="button" className="btn--icon" aria-label="Close find" title="Close · esc" onClick={closeFind}>✕</button>
+        </form>
+      )}
       {lost && (
         <div style={{ position: "absolute", inset: 0, background: "var(--ink-a18)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div role="alert" className="card card--pad" style={{ maxWidth: 320, gap: 12, alignItems: "flex-start" }}>
