@@ -47,14 +47,20 @@ const tool = (raw: string, status: string, where: string) => {
   const [source, name] = raw.startsWith("claude.ai ") ? ["claude.ai", raw.slice(10)] : raw.startsWith("plugin:") ? ["plugin", raw.split(":").slice(2).join(":")] : ["yours", raw];
   return { name, source, status, where, raw, key: raw.replace(/[^A-Za-z0-9_-]/g, "_") };
 };
+// A busy Mac like the user's real one: 42 of Claude Code's tools (43 with Rinne's Sessions), 16 needing sign-in, 2 not
+// working. ?allclear: all ready; ?loading: Claude Code never answers; ?noclaude: Claude Code is not installed.
+const allclear = location.search.includes("allclear");
 const claudeTools = [
-  ...["Slack", "Google Drive", "Notion", "Figma", "Atlassian", "Canva", "HubSpot", "Miro", "Asana"].map((n) => tool(`claude.ai ${n}`, "ready", `mcp.${n.toLowerCase().replace(" ", "")}.com`)),
-  tool("claude.ai Gmail", "sign_in", "gmail.mcp.claude.com"),
-  tool("claude.ai Google Calendar", "sign_in", "gcal.mcp.claude.com"),
-  tool("plugin:context7:context7", "sign_in", "npx"),
-  tool("plugin:marketing:gmail", "unknown", ""),
-  tool("tokensave", "failed", "tokensave"),
-  tool("agentmemory", "failed", "npx"),
+  ...["Slack", "Google Drive", "Notion", "Figma", "Atlassian", "Canva", "HubSpot", "Miro", "Asana", "Linear", "Stripe", "Sentry", "Vercel", "Cloudflare", "Box", "Zapier"].map((n) => tool(`claude.ai ${n}`, "ready", `mcp.${n.toLowerCase().replace(" ", "")}.com`)),
+  ...["Higgsfield", "Gmail", "Google Calendar", "Granola", "Buffer", "Intercom"].map((n) => tool(`claude.ai ${n}`, allclear ? "ready" : "sign_in", `mcp.${n.toLowerCase().replace(" ", "")}.com`)),
+  ...["context7:context7", "marketing:slack", "marketing:figma", "marketing:canva", "marketing:amplitude", "marketing:ahrefs", "marketing:hubspot", "engineering:linear", "engineering:datadog", "engineering:atlassian"].map((n) => tool(`plugin:${n}`, allclear ? "ready" : "sign_in", "npx")),
+  ...["context-mode:context-mode", "repomix-mcp:repomix", "engineering:github", "marketing:notion"].map((n) => tool(`plugin:${n}`, "ready", "npx")),
+  tool("plugin:marketing:gmail", allclear ? "ready" : "unknown", ""),
+  tool("playwright", "ready", "npx"),
+  tool("tokensave", allclear ? "ready" : "failed", "tokensave"),
+  tool("agentmemory", allclear ? "ready" : "failed", "npx"),
+  tool("memory", "ready", "npx"),
+  tool("fetch", "ready", "uvx"),
 ];
 let settings: any = { onboarded: !location.search.includes("onboarding"), agent_workflows: ["issue-triage"], claude_tools_off: ["claude_ai_Canva"] };
 const handlers: Record<string, (a: any) => unknown> = {
@@ -73,12 +79,12 @@ const handlers: Record<string, (a: any) => unknown> = {
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
   ...botHandlers,
-  env_check: () => ({ claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
+  env_check: () => (location.search.includes("noclaude") ? { claude_found: false, claude_version: null, claude_signed_in: false, python_found: true, python_version: "3.9.6", python_ok: false } : { claude_found: true, claude_version: "2.1.332 (Claude Code)", claude_signed_in: true, python_found: true, python_version: "3.15", python_ok: true }),
   connections_list: () => servers.map((x) => ({ ...x })),
   connections_save: ({ server }) => { if (!/^[A-Za-z0-9_-]+$/.test(server.name)) throw "Name: letters, digits, - or _, like github."; if (server.token_env && !/^[A-Z0-9_]+$/.test(server.token_env)) throw "The key's name uses capitals, digits and _ only, like GITHUB_TOKEN."; servers = [...servers.filter((x) => x.name !== server.name), server]; return null; },
   connections_remove: ({ name }) => { servers = servers.filter((x) => x.name !== name); return null; },
   // ~3 s like a (cached) real answer; ?noclaude: Claude Code missing; ?claudefail: it did not answer.
-  connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Press Check again in a minute.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
+  connections_claude: ({ fresh }) => new Promise((ok, no) => location.search.includes("loading") || setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Press Check again in a minute.") : ok(location.search.includes("noclaude") ? { found: false, tools: [], age_s: 0 } : { found: true, tools: claudeTools, age_s: fresh ? 0 : 120 })), 3000)),
   github_login: () => "rinne--github-login", github_login_close: () => null,
   connections_term: () => "rinne--claude-tools", connections_term_close: () => null,
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),

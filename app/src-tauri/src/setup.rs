@@ -231,6 +231,8 @@ pub struct ClaudeTools {
     /// false: `claude` is not on the PATH.
     found: bool,
     tools: Vec<ClaudeTool>,
+    /// Seconds since Claude Code was asked (a kept answer is up to 10 minutes old): the page's "Checked N min ago".
+    age_s: u64,
 }
 
 /// `claude mcp list` lines: `name: target - <status>`. Lines of another shape (its "Checking…" header) are skipped,
@@ -268,10 +270,10 @@ pub async fn connections_claude(fresh: bool) -> Result<ClaudeTools, String> {
     if let Some((at, v)) = cache.as_ref() {
         // A fresh ask that waited for one already running takes its answer.
         if *at >= asked || (!fresh && at.elapsed() < std::time::Duration::from_secs(600)) {
-            return Ok(v.clone());
+            return Ok(ClaudeTools { age_s: at.elapsed().as_secs(), ..v.clone() });
         }
     }
-    let Some(claude) = which("claude") else { return Ok(ClaudeTools { found: false, tools: vec![] }) };
+    let Some(claude) = which("claude") else { return Ok(ClaudeTools { found: false, tools: vec![], age_s: 0 }) };
     let mut cmd = tokio::process::Command::new(claude);
     cmd.args(["mcp", "list"]).current_dir(home_dir_or_tmp()).envs(crate::loops::login_path().map(|p| ("PATH", p)));
     for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
@@ -282,7 +284,7 @@ pub async fn connections_claude(fresh: bool) -> Result<ClaudeTools, String> {
     if !out.status.success() {
         return Err("Claude Code could not list its tools. Run claude mcp list in a terminal to see why.".into());
     }
-    let v = ClaudeTools { found: true, tools: parse_mcp_list(&String::from_utf8_lossy(&out.stdout)) };
+    let v = ClaudeTools { found: true, tools: parse_mcp_list(&String::from_utf8_lossy(&out.stdout)), age_s: 0 };
     *cache = Some((std::time::Instant::now(), v.clone()));
     Ok(v)
 }
