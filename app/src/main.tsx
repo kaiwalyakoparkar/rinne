@@ -1,11 +1,16 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { Dock } from "./pages/Dock";
+import { BrowserBar } from "./pages/Browser";
+import { webviewLabel } from "./shell/nav";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
+// One bundle, several windows: the app, the floating panel and the browser's own bar.
+const label = webviewLabel();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode><App /></React.StrictMode>,
+  <React.StrictMode>{label === "dock" ? <Dock /> : label === "browser-ui" ? <BrowserBar /> : <App />}</React.StrictMode>,
 );
 
 // Self-test of the built app: only when started with RINNE_SELFTEST=1 (see src/selftest.ts).

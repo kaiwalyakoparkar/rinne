@@ -12,6 +12,7 @@ export type Prefs = {
   theme?: "system" | "light" | "dark"; accent?: string; text_size?: number; term_theme?: "dark" | "light" | "match" | "contrast"; term_font?: number;
   notify?: boolean | "all" | "needs" | "none"; sound?: boolean; keys?: Record<string, string>; keep_awake?: boolean;
   session_defaults?: SessionDefaults; list_limits?: { count: number; days: number }; shell?: string;
+  menu_bar?: boolean; dock_panel?: boolean; dock_place?: string; dock_hide_idle?: boolean; links_in?: "browser" | "rinne"; language?: string;
 };
 
 /** Changeable shortcuts; the same list as SHORTCUTS in core/src/settings.rs. Pages are in rail order. */
@@ -99,6 +100,9 @@ export async function setPref<K extends keyof Prefs>(key: K, value: Prefs[K] | n
   await invoke("settings_set", { key, value });
   await loadPrefs();
 }
+
+/** The settings now, outside React (i18n.ts). */
+export const prefsNow = () => prefs;
 
 export const usePrefs = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => prefs);
 

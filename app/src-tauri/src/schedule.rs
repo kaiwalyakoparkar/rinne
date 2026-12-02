@@ -35,13 +35,13 @@ fn store() -> Store {
 }
 
 impl Schedules {
-    fn load(&self) -> Result<Vec<Record>, String> {
+    pub(crate) fn load(&self) -> Result<Vec<Record>, String> {
         let _g = self.file.lock().unwrap();
         store().load().map_err(e)
     }
 
     /// Change the list; saved only when the change succeeds.
-    fn change<R>(&self, f: impl FnOnce(&mut Vec<Record>) -> Result<R, String>) -> Result<R, String> {
+    pub(crate) fn change<R>(&self, f: impl FnOnce(&mut Vec<Record>) -> Result<R, String>) -> Result<R, String> {
         let _g = self.file.lock().unwrap();
         let mut all = store().load().map_err(e)?;
         let r = f(&mut all)?;
@@ -84,7 +84,7 @@ fn new_run(rec: &Record, trigger: &str, result: &str, reason: &str) -> Run {
 }
 
 /// Start one run and write it to history.
-async fn fire(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>) -> Run {
+pub(crate) async fn fire(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>) -> Run {
     let sch = app.state::<Schedules>();
     let mut run = new_run(rec, trigger, "started", "");
     let free = sch.busy.lock().unwrap().insert(rec.s.id.clone());
@@ -267,6 +267,8 @@ pub struct Info {
     last: Option<Run>,
     /// The address to post to; None = webhook off.
     webhook: Option<String>,
+    /// GitHub watch, without its list of seen items.
+    github: Option<serde_json::Value>,
     /// Older runs that stay although they are past "keep the last N".
     kept: Vec<crate::keep::KeptRun>,
 }
@@ -285,6 +287,7 @@ pub fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
             next_ms: r.s.on.then(|| r.s.when.next_run(&r.clock, now, &core::local_offset)).flatten().map(|t| t * 1000),
             kept: app.state::<crate::keep::Kept>().of(&format!("schedule:{}", r.s.id)),
             last: history.iter().find(|h| h.id == r.s.id).cloned(),
+            github: r.github.map(|g| serde_json::json!({"repo": g.repo, "issues": g.issues, "prs": g.prs, "comments": g.comments, "every": g.every})),
             webhook: r.token.map(|t| format!("http://127.0.0.1:{}/hook/{t}", port.map(|p| p.to_string()).unwrap_or_else(|| "…".into()))),
             s: r.s,
         })
@@ -314,7 +317,7 @@ fn put(all: &mut Vec<Record>, mut s: Schedule, now: i64) -> Result<String, Strin
     if s.id.is_empty() {
         s.id = core::random_hex(8);
         let id = s.id.clone();
-        all.push(Record { s, clock: Clock { cursor: now, day: None }, token: None, last_term: None, last_start: 0 });
+        all.push(Record { s, clock: Clock { cursor: now, day: None }, token: None, last_term: None, last_start: 0, github: None });
         return Ok(id);
     }
     let r = all.iter_mut().find(|r| r.s.id == s.id).ok_or("That schedule was deleted.")?;
@@ -626,6 +629,7 @@ mod tests {
             token: token.map(Into::into),
             last_term: None,
             last_start: 0,
+            github: None,
         }
     }
 

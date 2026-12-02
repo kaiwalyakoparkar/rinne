@@ -6,8 +6,10 @@ import { useNav } from "../shell/nav";
 import { ACTIONS, FIXED, keyLabel, loadPrefs, Prefs, pressed, SessionDefaults, setPref, shortcuts, themeNow, usePrefs } from "../prefs";
 import { TestNotice } from "./Setup";
 import { MODELS, MODES } from "./sessions/NewSession";
+import { LANGUAGES, t } from "../i18n";
 
-const ACCENTS: [string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
+const PLACES: [string, string][] = [["top-left", "Top left"], ["top-center", "Top centre"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["left-center", "Left edge"], ["right-center", "Right edge"]];
+const ACCENTS:[string, string][] = [["gold", "Gold"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["red", "Red"], ["teal", "Teal"]];
 
 function Switch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }) {
   return <button role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="st-switch" onClick={() => onChange(!on)}><span /></button>;
@@ -40,6 +42,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         <Line title="Accent">
           <span className="row" role="radiogroup" aria-label="Accent" style={{ gap: 8 }}>{ACCENTS.map(([id, name]) => <button key={id} role="radio" aria-checked={(p.accent ?? "gold") === id} aria-label={name} title={name} className="st-dot" data-accent={id} onClick={() => set("accent", id)}><span /></button>)}</span>
         </Line>
+        <Line title={t("Language")} sub="System follows macOS. Words not translated yet stay in English.">{pick1(p.language ?? "system", LANGUAGES, "Language", (v) => set("language", v))}</Line>
         <Line title="Text size" sub="The whole window, terminals included.">{pick1(p.text_size ?? 100, [90, 100, 110, 120, 130].map((n) => [n, n === 100 ? "Normal" : `${n} %`]), "Text size", (v) => set("text_size", Number(v)))}</Line>
         <Line title="Terminal colours">{pick1(p.term_theme ?? "dark", [["dark", "Dark"], ["light", "Light"], ["match", "Same as the app"], ["contrast", "High contrast"]], "Terminal colours", (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
         <Line title="Terminal text size">{pick1(p.term_font ?? 13, [10, 11, 12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), "Terminal text size", (v) => set("term_font", Number(v)))}</Line>
@@ -54,6 +57,13 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         <LoginItem onError={onError} />
         <Line title="Keep the Mac awake while agents work" sub="The screen can still turn off. Closing the lid still sleeps."><Switch on={p.keep_awake === true} label="Keep awake" onChange={(v) => set("keep_awake", v)} /></Line>
         <Line title="Shell" sub="For plain terminal sessions. Claude Code itself always starts from zsh.">{pick1(p.shell ?? "/bin/zsh", shells.map((x) => [x, x]), "Shell", (v) => set("shell", v))}</Line>
+      </Section>
+      <Section title="At a glance" sub="What works, what needs you and what just finished, while Rinne is open.">
+        <Line title="Menu bar icon" sub="Shows how many need you. Its menu opens each one, Rinne, or quits."><Switch on={p.menu_bar === true} label="Menu bar icon" onChange={(v) => set("menu_bar", v)} /></Line>
+        <Line title="Floating panel" sub="A small window that stays on top of other apps. Click a row to open it."><Switch on={p.dock_panel === true} label="Floating panel" onChange={(v) => set("dock_panel", v)} /></Line>
+        <Line title="Panel place">{pick1(p.dock_place ?? "top-center", PLACES, "Panel place", (v) => set("dock_place", v))}</Line>
+        <Line title="Open links from chats in" sub="Rinne’s browser keeps its own cookies and data, apart from your browser’s.">{pick1(p.links_in ?? "browser", [["browser", "Your default browser"], ["rinne", "Rinne’s browser"]], "Open links in", (v) => set("links_in", v as "browser" | "rinne"))}</Line>
+        <Line title="Hide the panel when nothing is going on"><Switch on={p.dock_hide_idle !== false} label="Hide the panel when idle" onChange={(v) => set("dock_hide_idle", v)} /></Line>
       </Section>
       <Limits onError={onError} />
       <Defaults onError={onError} />

@@ -23,6 +23,7 @@ import { Activity } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
 import { keyLabel, loadPrefs, pressed, setPref, shortcuts, themeNow, usePrefs } from "./prefs";
 import { Search, paletteFind } from "./pages/Search";
+import { language } from "./i18n";
 
 /** In rail order; the first nine are ⌘1–⌘9. */
 const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }, { page: "flows" }, { page: "activity" }];
@@ -62,6 +63,9 @@ export default function App() {
   const setError = (m: string) => setErrorText(m.replace(/\s*\(os error \d+\)/g, ""));
   const prefs = usePrefs();
   const theme = themeNow(prefs);
+  // A new language draws every page again: t() reads it while drawing.
+  const lang = language(prefs.language);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const keys = shortcuts(prefs);
   const flipTheme = () => setPref("theme", theme === "light" ? "dark" : "light").catch((e) => setError(String(e)));
   useEffect(() => { loadPrefs(); }, []);
@@ -139,7 +143,13 @@ export default function App() {
     else if (id === "settings") { setSheet(null); go({ page: "settings" }); }
     else if (id === "welcome") { setSheet(null); go({ page: "onboarding" }); }
     else if (id === "theme") flipTheme();
+    else if (id.startsWith("open-term:")) { // the menu bar icon or the panel
+      const term = id.slice(10), b = botsRef.current.find((x) => x.terminal === term);
+      setSheet(null); go(b ? { page: "bots", bot: b.slug } : { page: "sessions", session: term });
+    }
   };
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
   useEffect(() => {
     if (!isTauri()) return;
     const un = listen<string>("menu", (e) => onMenu.current(e.payload));
@@ -166,6 +176,7 @@ export default function App() {
     { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
     { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
     { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: flipTheme },
+    { group: "Action", label: "Open a web page in Rinne’s browser", run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
     { group: "Action", label: "Keyboard shortcuts", run: () => setTimeout(() => setSheet("keys")) },
     { group: "Action", label: "Show the welcome again", run: () => go({ page: "onboarding" }) },
     ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: `Session · ${w.slug}`, label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
@@ -203,7 +214,7 @@ export default function App() {
   if (route.page === "onboarding") {
     return (
       <NavContext.Provider value={go}>
-        <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
+        <div key={lang} className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
           <TitleBar title="Welcome to Rinne" />
           <div className="content">{banner}<div className="scroll"><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div></div>
         </div>
@@ -212,7 +223,7 @@ export default function App() {
   }
   return (
     <NavContext.Provider value={go}>
-      <div className="app" data-theme={theme} data-page={route.page}>
+      <div key={lang} className="app" data-theme={theme} data-page={route.page}>
         <TitleBar title={title} />
         <Rail
           active={route.page}

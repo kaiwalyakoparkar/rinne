@@ -134,7 +134,10 @@ fn check(key: &str, v: Value) -> Result<Value> {
         "term_font" => number(&v, 9, 24, "Terminal text size")?,
         // true/false is how an older Rinne saved it.
         "notify" if !v.is_boolean() => word(&v, &["all", "needs", "none"], "Notifications")?,
-        "sound" | "keep_awake" if !v.is_boolean() => bail!("On or off."),
+        "sound" | "keep_awake" | "menu_bar" | "dock_panel" | "dock_hide_idle" if !v.is_boolean() => bail!("On or off."),
+        "dock_place" => word(&v, &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right", "left-center", "right-center"], "Panel place")?,
+        "links_in" => word(&v, &["browser", "rinne"], "Open links")?,
+        "language" => word(&v, &["system", "en", "de", "fr", "es", "hi", "ja"], "Language")?,
         "shell" if !shells().iter().any(|s| v == s.as_str()) => bail!("That shell is not in this Mac's list of shells (/etc/shells)."),
         "list_limits" => {
             number(&v["count"], 5, 500, "Sessions shown")?;

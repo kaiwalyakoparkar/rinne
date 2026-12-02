@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dock",
+  "description": "The floating panel: it only hears the glance event. Its own commands (dock_glance, dock_open) are the only app commands it may call (panel::may_invoke).",
+  "windows": [
+    "dock"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

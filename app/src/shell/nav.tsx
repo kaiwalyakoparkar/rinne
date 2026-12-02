@@ -23,5 +23,11 @@ export type Route =
 export type Ask = { term: string; name: string; route: Route; what?: string };
 export const askWhat = (a: Ask) => a.what ?? "asks to trust its folder";
 
-export const NavContext = createContext<(r: Route) => void>(() => {});
+/** Which webview this page runs in ("main", "dock", "browser-ui"); in the browser preview, the #hash picks one. */
+export function webviewLabel(): string {
+  const meta = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata;
+  return meta?.currentWebview?.label ?? (location.hash.slice(1) || "main");
+}
+
+export const NavContext =createContext<(r: Route) => void>(() => {});
 export const useNav = () => useContext(NavContext);

@@ -10,13 +10,16 @@ use tauri::{Manager, State};
 mod activity;
 mod bots;
 mod botscreen;
+mod browser;
 mod channels;
 mod flow;
 mod gate;
+mod github;
 mod insight;
 mod keep;
 mod loops;
 mod native;
+mod panel;
 mod project;
 mod schedule;
 mod selftest;
@@ -265,8 +268,9 @@ pub fn run() {
                 }
             }
             // Files dropped on the window: kept for bot_attach_dropped, so their paths never come from the page.
+            // Only the main window's: a drop on the browser or dock window attaches nothing.
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = ev {
-                bots::dropped(paths);
+                if w.label() == "main" { bots::dropped(paths); }
             }
             // A closed window stops its streams; the sessions keep running.
             if let tauri::WindowEvent::Destroyed = ev {
@@ -319,14 +323,18 @@ pub fn run() {
             app.manage(flow::Flows::default());
             app.manage(keep::Kept::default());
             native::keep_awake(app.handle().clone());
+            panel::run(app.handle().clone());
+            app.manage(browser::Browser::default());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
                 flow::init();
                 schedule::run(app.handle().clone());
+                github::run(app.handle().clone());
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
             sessions::workspace_list,
             sessions::workspace_add,
             sessions::session_new,
@@ -535,8 +543,29 @@ pub fn run() {
             bots::bot_defaults_get,
             bots::bot_defaults_set,
             bots::bot_past_chats,
-            bots::bot_past_import
-        ])
+            bots::bot_past_import,
+            panel::dock_glance,
+            panel::dock_open,
+            browser::browser_open,
+            browser::open_link,
+            browser::browser_state,
+            browser::browser_go,
+            browser::browser_nav,
+            browser::browser_select,
+            browser::browser_close,
+            browser::browser_external,
+            browser::browser_clear,
+            github::schedule_github
+        ];
+            // Windows other than the main one get only their own commands (panel::may_invoke).
+            move |inv: tauri::ipc::Invoke| {
+                if !panel::may_invoke(inv.message.webview_ref().label(), inv.message.command()) {
+                    inv.resolver.reject("Not allowed from this window.");
+                    return true;
+                }
+                handler(inv)
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, ev| {
