@@ -18,7 +18,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 // ------------------------------------------------------------------------------------------------ safe paths
@@ -242,6 +242,55 @@ pub fn read_text(root: &Path, rel: &str) -> Result<String> {
         bail!("{} is over 1 MB. Open it in your editor.", name_of(&p));
     }
     Ok(s)
+}
+
+/// Types the webview cannot show, pictured by macOS Quick Look instead.
+pub const QUICKLOOK: &[&str] = &["pptx", "ppt", "docx", "doc", "xlsx", "xls", "pages", "key", "numbers", "heic", "heif"];
+const QUICKLOOK_LIMIT: u64 = 200 * 1024 * 1024;
+
+/// A PNG of the first page, made by macOS Quick Look (`qlmanage -t`, which reads the file in its own sandboxed helper).
+/// It is given a private copy of what `src` holds, in a fresh owner-only temp folder that is removed afterwards, so a
+/// path swapped after the check cannot reach it. Nothing from the file runs in Rinne; only a picture comes back.
+pub fn quicklook(src: &mut File, ext: &str) -> Result<Vec<u8>> {
+    let ext = ext.to_ascii_lowercase();
+    if !QUICKLOOK.contains(&ext.as_str()) {
+        bail!("Quick Look pictures are made only for Office, iWork and HEIC files.");
+    }
+    if src.metadata()?.len() > QUICKLOOK_LIMIT {
+        bail!("This file is over 200 MB, too large to picture. Open it instead.");
+    }
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("rinne-ql-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).context("Could not make a temp folder for the picture")?;
+    let dir = dir.canonicalize()?; // /var is a link on macOS; the file below is made through none
+    let out = (|| -> Result<Vec<u8>> {
+        let input = dir.join(format!("file.{ext}"));
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(O_NOFOLLOW_ANY).open(&input)?;
+        std::io::copy(&mut src.take(QUICKLOOK_LIMIT), &mut f)?;
+        drop(f);
+        let pics = dir.join("out");
+        fs::DirBuilder::new().mode(0o700).create(&pics)?;
+        let mut child = std::process::Command::new("/usr/bin/qlmanage").args(["-t", "-s", "1600", "-o"]).arg(&pics).arg(&input)
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().context("macOS Quick Look (qlmanage) did not start")?;
+        let start = std::time::Instant::now();
+        while child.try_wait()?.is_none() {
+            if start.elapsed() > std::time::Duration::from_secs(30) {
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!("Quick Look took more than 30 seconds. Open the file instead.");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let png = fs::read_dir(&pics)?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "png"))
+            .context("Quick Look made no picture of this file. It may be damaged, or this Mac has no viewer for it.")?;
+        let b = fs::read(png)?;
+        if !b.starts_with(b"\x89PNG\r\n\x1a\n") {
+            bail!("Quick Look gave back something that is not a picture.");
+        }
+        Ok(b)
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    out
 }
 
 /// The start of every "someone else changed it" answer, so the page can offer to overwrite.
@@ -1246,6 +1295,20 @@ mod tests {
         symlink(f.base.join("evil.json"), dir.join("tasks.json")).unwrap();
         fs::write(f.base.join("evil.json"), r#"{"tasks":[{"label":"x","type":"shell","command":"ls"}]}"#).unwrap();
         assert!(tasks(&f.ws, &f.user).is_err(), "a tasks.json that is a link out of the repo is not read");
+    }
+
+    #[test]
+    fn quicklook_pictures_office_files_only() {
+        let t = tempfile::tempdir().unwrap();
+        let txt = t.path().join("a.txt");
+        fs::write(&txt, "Page one\n").unwrap();
+        let docx = t.path().join("a.docx");
+        assert!(std::process::Command::new("/usr/bin/textutil").args(["-convert", "docx", "-output"]).arg(&docx).arg(&txt).status().unwrap().success());
+        let png = quicklook(&mut File::open(&docx).unwrap(), "DOCX").unwrap();
+        assert!(png.starts_with(b"\x89PNG") && png.len() > 1000);
+        assert!(quicklook(&mut File::open(&txt).unwrap(), "txt").is_err(), "not a Quick Look type");
+        let n = fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("rinne-ql-{}-", std::process::id()))).count();
+        assert_eq!(n, 0, "the temp folder is gone");
     }
 
     #[test]

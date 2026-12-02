@@ -131,7 +131,7 @@ pub fn project_find(slug: String, at: String, q: String) -> Result<Vec<String>, 
 #[derive(Serialize)]
 pub struct Opened {
     #[serde(flatten)]
-    preview: crate::insight::Preview,
+    preview: serde_json::Value,
     /// When it was last changed (ms): the page asks again to see whether it changed on disk.
     at_ms: i64,
     size: u64,
@@ -142,8 +142,12 @@ pub struct Opened {
 #[tauri::command(async)]
 pub fn project_open(slug: String, at: String, rel: String) -> Result<Opened, String> {
     let r = root(&slug, &at)?;
-    let (p, f) = project::open(&r, &rel).map_err(e)?;
+    let (p, mut f) = project::open(&r, &rel).map_err(e)?;
     let m = f.metadata().map_err(e)?;
+    let ext = p.extension().map(|x| x.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if project::QUICKLOOK.contains(&ext.as_str()) {
+        return Ok(Opened { preview: quicklook(&mut f, &ext), at_ms: ms(&m), size: m.len(), editable: false });
+    }
     let mut preview = crate::insight::preview_open(&p, f)?;
     let mut editable = false;
     // Text (and SVG, which is also text): all of it, up to 1 MB.
@@ -153,7 +157,16 @@ pub fn project_open(slug: String, at: String, rel: String) -> Result<Opened, Str
             Err(x) => preview.note = format!("{} {}", preview.note, e(x)).trim().to_owned(),
         }
     }
-    Ok(Opened { preview, at_ms: ms(&m), size: m.len(), editable })
+    Ok(Opened { preview: serde_json::to_value(preview).map_err(e)?, at_ms: ms(&m), size: m.len(), editable })
+}
+
+/// Office, iWork and HEIC: a picture of the first page by macOS Quick Look, or a plain note why there is none.
+fn quicklook(f: &mut std::fs::File, ext: &str) -> serde_json::Value {
+    match project::quicklook(f, ext) {
+        Ok(png) => serde_json::json!({"kind": "image", "mime": "image/png", "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png),
+            "note": "A picture of the first page, made by macOS Quick Look. Open the file in its app for the rest."}),
+        Err(x) => serde_json::json!({"kind": "none", "mime": "", "data": "", "note": e(x)}),
+    }
 }
 
 fn ms(m: &std::fs::Metadata) -> i64 {

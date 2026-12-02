@@ -168,7 +168,7 @@ const pInfo = {
 };
 const pFiles: Record<string, string> = {
   "README.md": PLAN, "src/upload/chunk.ts": "// Sends a file in chunks.\nexport const retries = 3;\n\nexport async function send(name: string) {\n  for (let i = 0; i < retries; i++) {\n    if (await put(`/up/${name}`)) return true; /* done */\n  }\n  return false;\n}\n" + Array.from({ length: 400 }, (_, i) => `const line${i} = "${"x".repeat(i % 90)}";`).join("\n") + "\n",
-  "page.html": "<h1 style='color:teal'>Hello</h1><script>document.body.innerHTML='SCRIPT RAN'</script><img src='https://example.com/x.png'><p>A page</p>", "data.json": '{"name": "lantern", "sizes": [1, 2, {"deep": true}], "none": null}', "broken.json": '{\n  "a": 1,\n  "b": [1, 2,],\n}\n', "shot.png": "", "brief.md": "# Brief\n\nWe build lanterns.\n", "plan.md": PLAN, "tracker.md": "# Tracker\n", "todos.md": "# Todos\n",
+  "page.html": "<h1 style='color:teal'>Hello</h1><script>document.body.innerHTML='SCRIPT RAN'</script><img src='https://example.com/x.png'><p>A page</p>", "data.json": '{"name": "lantern", "sizes": [1, 2, {"deep": true}], "none": null}', "broken.json": '{\n  "a": 1,\n  "b": [1, 2,],\n}\n', "shot.png": "", "deck.pptx": "", "brief.md": "# Brief\n\nWe build lanterns.\n", "plan.md": PLAN, "tracker.md": "# Tracker\n", "todos.md": "# Todos\n",
 };
 let pTask: any = { state: null, exit_code: null }, pOk = "", pStamp = 1;
 Object.assign(handlers, {
@@ -180,8 +180,8 @@ Object.assign(handlers, {
   project_recent: () => [{ root: "session:upload-bug", rel: "src/upload/chunk.ts", at_ms: now - 6e5 }, { root: "repo", rel: "README.md", at_ms: now - 36e5 }],
   project_tree: ({ rel }: any) => { const seen = new Map<string, any>(); for (const f of Object.keys(pFiles)) { if (rel && !f.startsWith(rel + "/")) continue; const rest = rel ? f.slice(rel.length + 1) : f, n = rest.split("/")[0]; seen.set(n, { name: n, rel: rel ? `${rel}/${n}` : n, dir: rest.includes("/") }); } return [...seen.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)); },
   project_find: ({ q }: any) => Object.keys(pFiles).filter((f) => f.includes(q)),
-  project_open: ({ rel }: any) => { if (rel.endsWith(".png")) return { ...(handlers.library_preview({ path: rel }) as object), at_ms: 1, size: 68, editable: false }; if (!(rel in pFiles)) throw `${rel} is not there any more.`; return { kind: "text", mime: "text/plain", data: pFiles[rel], note: "", at_ms: pStamp, size: pFiles[rel].length, editable: true }; },
-  project_stat: ({ rel }: any) => (rel.endsWith(".png") ? 1 : pStamp),
+  project_open: ({ rel }: any) => { if (/\.(png|pptx)$/.test(rel)) return { ...(handlers.library_preview({ path: "x.png" }) as object), ...(rel.endsWith(".pptx") ? { note: "A picture of the first page, made by macOS Quick Look. Open the file in its app for the rest." } : {}), at_ms: 1, size: 68, editable: false }; if (!(rel in pFiles)) throw `${rel} is not there any more.`; return { kind: "text", mime: "text/plain", data: pFiles[rel], note: "", at_ms: pStamp, size: pFiles[rel].length, editable: true }; },
+  project_stat: ({ rel }: any) => (/\.(png|pptx)$/.test(rel) ? 1 : pStamp),
   project_save: ({ rel, base, text, force }: any) => { if (base != null && pFiles[rel] !== base && !force) throw "The file changed on disk since you opened it."; pFiles[rel] = text; pStamp++; return null; },
   project_note_save: ({ file, text }: any) => { pFiles[file] = text; pStamp++; if (!pInfo.notes.have.includes(file)) pInfo.notes.have.push(file); return null; },
   project_rename: ({ from, to }: any) => { pFiles[to] = pFiles[from]; delete pFiles[from]; return null; }, project_trash: ({ rel }: any) => { delete pFiles[rel]; return null; }, project_new_folder: () => null, project_finder: () => null, project_remove: () => null,
