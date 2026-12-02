@@ -392,7 +392,7 @@
  "Delete #{name}?": "Supprimer #{name} ?",
  "Delete channel…": "Supprimer le canal…",
  "Delete chat history?": "Supprimer l’historique de discussion ?",
- "Delete chat history…": "Supprimer l’historique de discussion…",
+ "Delete chat history…": "Effacer l’historique…",
  "Delete copy and branch": "Supprimer la copie et la branche",
  "Delete flow": "Supprimer le flux",
  "Delete memory: {show}": "Supprimer le souvenir : {show}",
