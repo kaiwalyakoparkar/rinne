@@ -233,15 +233,16 @@ fn dock_window(app: &AppHandle, on: bool, s: &serde_json::Value, items: &[Item])
     }
 }
 
-/// Commands a window other than the main one may call. The panel gets its two; the browser's own bar gets the
-/// browser's; web pages in the browser get none (Tauri also refuses them: they are not local and no capability
-/// covers them). Windows Rinne does not know keep working as before.
+/// Which webview may call which app command. Default deny: the main window gets all, the panel its two, the browser's
+/// own bar the commands Browser.tsx uses; web pages in the browser, unknown labels and any future window get none
+/// (a new window is added here on purpose). Tauri also refuses web pages: they are not local and no capability covers
+/// them.
 pub fn may_invoke(webview: &str, cmd: &str) -> bool {
     match webview {
+        "main" => true,
         "dock" => matches!(cmd, "dock_glance" | "dock_open"),
-        "browser-ui" => cmd.starts_with("browser_"),
-        w if w.starts_with("browser") => false,
-        _ => true,
+        "browser-ui" => matches!(cmd, "browser_state" | "browser_go" | "browser_nav" | "browser_select" | "browser_close" | "browser_external" | "browser_clear"),
+        _ => false,
     }
 }
 
@@ -302,11 +303,19 @@ mod tests {
 
     #[test]
     fn other_windows_get_only_their_own_commands() {
-        assert!(may_invoke("main", "gate_decide") && may_invoke("main", "browser_open"));
-        assert!(may_invoke("dock", "dock_open") && !may_invoke("dock", "gate_decide") && !may_invoke("dock", "settings_set"));
-        assert!(may_invoke("browser-ui", "browser_go") && !may_invoke("browser-ui", "gate_decide") && !may_invoke("browser-ui", "dock_open"));
-        for w in ["browser-tab-1", "browser", "browser-x"] {
-            assert!(!may_invoke(w, "browser_go") && !may_invoke(w, "settings_get"), "{w}");
+        assert!(may_invoke("main", "gate_decide") && may_invoke("main", "browser_open") && may_invoke("main", "settings_set"));
+        assert!(may_invoke("dock", "dock_open") && may_invoke("dock", "dock_glance"));
+        assert!(!may_invoke("dock", "gate_decide") && !may_invoke("dock", "settings_set") && !may_invoke("dock", "browser_go"));
+        for c in ["browser_state", "browser_go", "browser_nav", "browser_select", "browser_close", "browser_external", "browser_clear"] {
+            assert!(may_invoke("browser-ui", c), "{c}");
+        }
+        for c in ["browser_open", "browser_anything", "open_link", "gate_decide", "dock_open", "settings_get"] {
+            assert!(!may_invoke("browser-ui", c), "{c}");
+        }
+        for w in ["Main", "main2", "", " main", "browser-tab-1", "browser", "browser-x", "Browser-ui", "dock2", "Dock", "session-1"] {
+            for c in ["browser_go", "settings_get", "dock_open", "gate_decide", "session_write"] {
+                assert!(!may_invoke(w, c), "{w:?} {c}");
+            }
         }
     }
 }
