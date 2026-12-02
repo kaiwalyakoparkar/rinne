@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { failed } from "../../api";
-import { base, beside, FileNode, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
+import { listen } from "@tauri-apps/api/event";
+import { base, beside, FileNode, ide, IdeDiff, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
+import { DiffView } from "./Code";
 import { hasDraft, Viewer } from "./Viewer";
 
 /** Drag, or ←/→ when focused, to resize what is beside it; double-click resets. `from`: which side the sized panel is on. */
@@ -141,11 +143,39 @@ export function FilePanel({ onError }: { onError: (m: string) => void }) {
     window.addEventListener(OPEN_FILE, f);
     return () => window.removeEventListener(OPEN_FILE, f);
   }, []);
-  if (!at) return null;
+  // Editor link: changes Claude Code proposes wait here first; the open file and selection go back to it.
+  const [diffs, setDiffs] = useState<IdeDiff[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () => ide.diffs().then(setDiffs).catch(() => {});
+    load();
+    const un = listen("ide", load);
+    return () => { un.then((f) => f()).catch(() => {}); };
+  }, []);
+  const said = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const select = (sel: [number, number, number, number] | null, text: string) => {
+    if (!at) return;
+    clearTimeout(said.current);
+    said.current = setTimeout(() => ide.selection(at.slug, at.at, at.rel, sel, text).catch(() => {}), 250);
+  };
+  const answer = async (d: IdeDiff, accept: boolean) => {
+    setBusy(true);
+    try { await ide.answer(d.id, accept); setDiffs((l) => l.filter((x) => x.id !== d.id)); } catch (e) { onError(failed(accept ? `save the change to ${base(d.rel)}` : "answer Claude Code", e)); } finally { setBusy(false); }
+  };
+  const d = diffs[0];
+  if (!at && !d) return null;
   return <>
     <Grip label="Resize the file panel" value={w} min={300} max={Math.max(320, Math.round(innerWidth * 0.6))} from="right" onChange={setW} onReset={() => setW(null)} />
-    <aside className="pj-panel" style={{ width: w, maxWidth: "60%" }} aria-label="File from the terminal">
-      <Viewer key={`${at.slug}\n${at.at}\n${at.rel}\n${at.n}`} slug={at.slug} at={at.at} rel={at.rel} line={at.line} onError={onError} onClose={() => setAt(null)} onMoved={(to) => setAt(to ? { ...at, rel: to, line: undefined } : null)} />
+    <aside className="pj-panel" style={{ width: w, maxWidth: "60%" }} aria-label={d ? "Proposed change" : "File from the terminal"}>
+      {d ? (
+        <section className="pj-viewer" aria-label={`Proposed change to ${d.rel}`}>
+          <div className="pj-vhead"><span className="in-grow"><b className="in-trunc" style={{ display: "block" }} title={d.rel}>{d.new_file ? "New file " : "Change to "}{base(d.rel)}</b><span className="small in-trunc" style={{ display: "block", fontSize: 12 }}>Claude Code in {d.session} · {d.rel}{diffs.length > 1 ? ` · ${diffs.length - 1} more waiting` : ""}</span></span></div>
+          <div className="pj-vbar"><span className="small in-grow">Accept saves it in {d.session}’s own copy. Reject tells Claude Code no.</span>
+            <button className="btn btn--ghost btn--sm" disabled={busy} onClick={() => answer(d, false)}>Reject</button>
+            <button className="btn btn--primary btn--sm" disabled={busy} autoFocus onClick={() => answer(d, true)}>Accept</button></div>
+          <div className="pj-vbody"><DiffView patch={d.patch} side={false} /></div>
+        </section>
+      ) : at && <Viewer key={`${at.slug}\n${at.at}\n${at.rel}\n${at.n}`} slug={at.slug} at={at.at} rel={at.rel} line={at.line} onError={onError} onSelect={select} onClose={() => setAt(null)} onMoved={(to) => setAt(to ? { ...at, rel: to, line: undefined } : null)} />}
     </aside>
   </>;
 }

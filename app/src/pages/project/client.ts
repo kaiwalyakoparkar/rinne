@@ -3,7 +3,7 @@ import type { Preview } from "../../api";
 import type { SessInfo, WsInfo } from "../Sessions";
 
 export type Track = { name: string; folder: string };
-export type ProjState = { label: string; snooze_until: number; done: boolean; kept_active?: boolean; tracks: Track[]; folders: string[]; links: Record<string, string>; tasks_ok: Record<string, string>; free_notes?: boolean };
+export type ProjState = { label: string; snooze_until: number; done: boolean; kept_active?: boolean; tracks: Track[]; folders: string[]; links: Record<string, string>; tasks_ok: Record<string, string>; free_notes?: boolean; ide?: boolean };
 export type Check = { line: number; text: string; done: boolean };
 export type Phase = { line: number; title: string; items: Check[] };
 export type Notes = { have: string[]; phases: Phase[]; todos: Check[]; added: string[]; dir: string };
@@ -53,6 +53,7 @@ export const proj = {
   taskOutput: (slug: string, label: string) => invoke<string>("task_output", { slug, label }),
   freeNotes: (slug: string, on: boolean) => invoke<void>("project_free_notes", { slug, on }),
   remove: (slug: string) => invoke<void>("project_remove", { slug }),
+  ide: (slug: string, on: boolean) => invoke<void>("project_ide", { slug, on }),
   templates: () => invoke<Template[]>("template_list"),
   templateSave: (slug: string, name: string) => invoke<string[]>("template_save", { slug, name }),
   /** Returns the notes it wrote; ones the project has stay as they are. */
@@ -60,6 +61,17 @@ export const proj = {
   templateTrash: (name: string) => invoke<void>("template_trash", { name }),
 };
 export type Template = { name: string; files: string[]; builtin: boolean };
+
+/** A change Claude Code proposes through the editor link (src-tauri/src/ide.rs), waiting for Accept or Reject. */
+export type IdeDiff = { id: number; slug: string; session: string; at: string; rel: string; tab: string; patch: string; new_file: boolean };
+export const ide = {
+  diffs: () => invoke<IdeDiff[]>("ide_diffs"),
+  answer: (id: number, accept: boolean) => invoke<void>("ide_answer", { id, accept }),
+  /** Lines and characters from 0: [start line, start char, end line, end char]; null = just the open file. */
+  selection: (slug: string, at: string, rel: string, sel: [number, number, number, number] | null, text: string) => invoke<void>("ide_selection", { slug, at, rel, sel, text }),
+};
+/** Line and character (from 0) of a position in text. */
+export const lineChar = (text: string, pos: number): [number, number] => { const before = text.slice(0, pos).split("\n"); return [before.length - 1, before[before.length - 1].length]; };
 
 /** "src/a.rs" + "b.rs" = "src/b.rs" */
 export const beside = (rel: string, name: string) => (rel.includes("/") ? `${rel.slice(0, rel.lastIndexOf("/"))}/${name}` : name);

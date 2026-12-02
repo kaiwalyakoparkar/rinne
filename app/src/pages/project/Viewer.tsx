@@ -3,7 +3,7 @@ import { stepTo } from "../sessions/term";
 import { failed } from "../../api";
 import { Markdown } from "../Markdown";
 import { icons } from "../../shell/Shell";
-import { base, beside, fileSize, Opened, proj } from "./client";
+import { base, beside, fileSize, lineChar, Opened, proj } from "./client";
 import { CodeEdit, CodeView, DiffView, extOf, HtmlPreview, jsonError, JsonTree } from "./Code";
 
 /** Unsaved edits, kept while you look at other files or tabs (not after a restart). */
@@ -16,10 +16,12 @@ type Tab = "text" | "preview" | "diff";
 function loadWrap() { try { return localStorage.getItem("file-wrap") !== "0"; } catch { return true; } }
 
 /** One file: read, edit, preview, compare with its base, rename, Trash. `note`: one of the project's notes, saved through its own command. */
-export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, onDraft }: {
+export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, onDraft, onSelect }: {
   slug: string; at: string; rel: string; line?: number; note?: boolean; onError: (m: string) => void;
   /** It was renamed (new path) or put in the Trash (null). */
   onMoved?: (to: string | null) => void; onClose?: () => void; onDraft?: () => void;
+  /** The open file's selection changed (lines and characters from 0), or null when it is just open: editor link. */
+  onSelect?: (sel: [number, number, number, number] | null, text: string) => void;
 }) {
   const key = `${slug}\n${at}\n${rel}`;
   const [file, setFile] = useState<Opened | null>(null);
@@ -77,6 +79,24 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
   }
   const ask = (a: "line" | "rename" | "trash") => { setValue(a === "rename" ? name : ""); setAsking(asking === a ? null : a); };
   const json = tab === "preview" && ext === "json" ? jsonError(text) : null;
+  // Editor link: say which file is open, then what is selected in it.
+  useEffect(() => { if (file) onSelect?.(null, ""); }, [key, !!file]);
+  const selected = (e: React.SyntheticEvent<HTMLElement>) => {
+    if (!onSelect || !isText) return;
+    const ta = e.currentTarget.querySelector("textarea");
+    if (ta && document.activeElement === ta) {
+      const [a, b] = [lineChar(ta.value, ta.selectionStart), lineChar(ta.value, ta.selectionEnd)];
+      return onSelect([...a, ...b], ta.value.slice(ta.selectionStart, ta.selectionEnd));
+    }
+    // Read-only text: by rows (data-n); ponytail: characters within a row are not worked out, the row's start and the
+    // selected text's own end stand in.
+    const s = getSelection();
+    const row = (n: Node | null | undefined) => Number((n instanceof Element ? n : n?.parentElement)?.closest("[data-n]")?.getAttribute("data-n") ?? 0);
+    if (!s || s.isCollapsed || !e.currentTarget.contains(s.anchorNode)) return;
+    const [r1, r2] = [row(s.anchorNode), row(s.focusNode)].sort((x, y) => x - y);
+    const t = s.toString();
+    if (r1) onSelect([r1 - 1, 0, r2 - 1, t.length - t.lastIndexOf("\n") - 1], t);
+  };
 
   // Find in this file (⌘F): every match ignoring case; the current one's line is marked and scrolled to.
   const [find, setFind] = useState<{ q: string; at: number } | null>(null);
@@ -152,7 +172,7 @@ export function Viewer({ slug, at, rel, line, note, onError, onMoved, onClose, o
       )}
       {missing ? <div className="empty"><p>{missing}</p><button className="btn btn--secondary btn--sm" onClick={load}>Try again</button></div>
         : !file ? <p className="small" style={{ padding: 16 }}>Loading…</p>
-        : <div className="pj-vbody">
+        : <div className="pj-vbody" onMouseUp={selected} onKeyUp={selected}>
           {file.note && <p className="small" style={{ padding: "8px 16px" }}>{file.note}</p>}
           {file.kind === "image" ? <div className="pj-pad"><img src={`data:${file.mime};base64,${file.data}`} alt={name} style={{ maxWidth: "100%" }} /></div>
             : file.kind === "pdf" ? <Pdf data={file.data} name={name} />
