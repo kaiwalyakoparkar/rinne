@@ -17,6 +17,7 @@ export const waiting = (lines: StoryLine[]) => [...lines].reverse().find((l) => 
 export function Story({ name, running, onChanged, onError }: { name: string; running: boolean; onChanged: () => void; onError: (m: string) => void }) {
   const [lines, setLines] = useState<StoryLine[]>([]);
   const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
   const load = () => hx.story(name).then(setLines).catch((e) => onError(failed(t("read what it is doing"), e)));
   useEffect(() => {
     load();
@@ -58,7 +59,7 @@ export function Story({ name, running, onChanged, onError }: { name: string; run
         </div>
       )}
       <ol className="hx-lines" aria-live="polite">
-        {[...shown].reverse().map((l, i) => (
+        {[...shown].reverse().slice(0, running || all ? undefined : 3).map((l, i) => (
           <li key={`${l.at_ms}-${i}`} data-tone={STORY_TONE[l.kind]}>
             <span className="hx-mark" aria-hidden />
             <span className="hx-text">{t(l.text_key, l.vars)}{l.diff && l.kind !== "ask" && <Diff diff={l.diff} />}</span>
@@ -66,6 +67,7 @@ export function Story({ name, running, onChanged, onError }: { name: string; run
           </li>
         ))}
       </ol>
+      {!running && shown.length > 3 && <button type="button" className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("Show less") : t("Show the whole story ({n} steps)", { n: shown.length })}</button>}
     </section>
   );
 }

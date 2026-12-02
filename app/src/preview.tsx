@@ -141,7 +141,7 @@ Object.assign(handlers, {
 const pMarks: Record<string, any> = { "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
 const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
 // Harness jobs (pages/harness/preview.ts); ?harness also leaves a half-done draft to continue.
-Object.assign(handlers, harnessHandlers(location.search.includes("harness") && !location.search.includes("empty")));
+Object.assign(handlers, harnessHandlers(location.search.includes("harness") && !location.search.includes("empty"), handlers));
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
   for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];

@@ -15,7 +15,9 @@ import { Story } from "./Story";
 /** A tiny line of how often it was right, practice by practice. */
 export function Spark({ points, label }: { points: number[]; label: string }) {
   if (points.length < 2) return null;
-  const w = 120, h = 32, x = (i: number) => (i * w) / (points.length - 1), y = (p: number) => h - 2 - p * (h - 4);
+  // Scaled to its own low and high (at least 10 points apart), so a small gain still shows as a rise.
+  const lo = Math.min(...points), span = Math.max(0.1, Math.max(...points) - lo);
+  const w = 120, h = 32, x = (i: number) => (i * w) / (points.length - 1), y = (p: number) => h - 4 - ((p - lo) / span) * (h - 8);
   return (
     <svg className="hx-spark" width={w} height={h} viewBox={`-2 0 ${w + 4} ${h}`} role="img" aria-label={label}>
       <polyline points={points.map((p, i) => `${x(i)},${y(p)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />

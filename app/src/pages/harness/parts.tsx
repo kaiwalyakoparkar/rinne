@@ -54,7 +54,7 @@ export function TryCheck({ check, examples, kind, fields, onError }: { check: Ch
   return (
     <section className="hx-try" aria-labelledby="hx-try-h">
       <h3 id="hx-try-h">{t("Try the check")}</h3>
-      <p className="small">{t("Type an answer Claude might give and see how it is judged, before you save.")}</p>
+      <p className="small">{t("Type an answer Claude might give and see how it is judged.")}</p>
       {usable.length > 0 && (
         <label className="field">{t("Start from one of your examples")}
           <select className="input" value={pick} onChange={(e) => choose(e.target.value)}>

@@ -83,7 +83,7 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
               <li key={w.name} className="card hx-card">
                 <a href="#" className="hx-cardname" onClick={(e) => { e.preventDefault(); go({ page: "workflow", name: w.name }); }}>{w.name}</a>
                 {o?.job && <span className="small hx-clip2">{o.job}</span>}
-                <div className="row" style={{ alignItems: "flex-end", gap: 12 }}>
+                <div className="row" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
                   <span className="hx-mid">{o?.now.of ? tallyText(o.now, o.binary) : "—"}</span>
                   {o && <Spark points={o.history.map((h) => h.pct)} label={t("How often it was right, from first to now")} />}
                 </div>

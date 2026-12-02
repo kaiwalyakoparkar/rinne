@@ -108,11 +108,17 @@ const score = (check: Check, expected: unknown, answer: string) => {
   return { score: ok ? 1 : 0, right: ok, reason: ok ? "Same as the right answer." : `Expected “${String(expected)}”.` };
 };
 
-export function harnessHandlers(withDraft: boolean): Record<string, (a: any) => unknown> {
+const INSTR: Record<string, string> = {
+  "tag-issues": "Pick labels for this issue. Use only: bug, docs, feature, needs-repro. Answer with the labels, comma separated.\nAdd needs-repro only when there are no steps or logs.",
+  "support-sort": templates[1].instructions,
+};
+export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any) => unknown>): Record<string, (a: any) => unknown> {
+  const read = base.workflow_read;
   try { if (withDraft) localStorage.setItem("rinne-harness-draft", "Invoice fields"); else localStorage.removeItem("rinne-harness-draft"); } catch { /* preview */ }
   const list = () => (Object.entries(jobs).map(([name, j]) => ({ name, cases: j.examples.length, has_cases: j.examples.length > 0, running: j.running, summary: null })));
   return {
     workflow_list: list,
+    workflow_read: (a: any) => ({ ...(read(a) as object), instructions: INSTR[a.name] ?? jobs[a.name]?.job ?? "" }),
     harness_templates: () => templates,
     harness_draft_get: ({ name }: any) => drafts[name] ?? null,
     harness_draft_save: ({ draft }: any) => { drafts[draft.name] = draft; return null; },
