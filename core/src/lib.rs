@@ -14,3 +14,4 @@ pub mod settings;
 pub mod keep;
 pub mod insight;
 pub mod project;
+pub mod ide;
