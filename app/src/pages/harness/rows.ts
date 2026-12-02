@@ -1,0 +1,47 @@
+// Pure helpers for examples and answers (no app imports, so rows.check.ts runs under plain node).
+import type { Answer, AnswerKind, Example } from "./hx";
+
+export const MIN_EXAMPLES = 8;
+
+/** How many examples are set aside: the ones marked by hand, else the newest ~20 % (rounded up). */
+export const asideCount = (ex: Example[]) => { const marked = ex.filter((e) => e.aside).length; return marked || (ex.length ? Math.ceil(ex.length * 0.2) : 0); };
+/** The examples as they are sent: when none is marked, the last ~20 % rows (the newest) are marked. */
+export const withAside = (ex: Example[]) => (ex.some((e) => e.aside) ? ex : ex.map((e, i) => ({ ...e, aside: i >= ex.length - asideCount(ex) })));
+
+/** An answer as one line of text, for cells and side-by-side views. */
+export const answerText = (a: Answer): string =>
+  a == null ? "" : typeof a === "string" ? a : Array.isArray(a) ? a.join(", ") : Object.entries(a).map(([k, v]) => `${k}: ${v}`).join(" · ");
+
+/** Text typed or pasted for one answer, read for the kind of answer. Tags: comma or semicolon separated. */
+export function parseAnswer(text: string, kind: AnswerKind, fields: string[] = []): Answer {
+  const s = text.trim();
+  if (kind === "labels") return s ? s.split(/[,;]/).map((x) => x.trim()).filter(Boolean) : [];
+  if (kind === "fields") {
+    const out: Record<string, string> = {};
+    for (const part of s.split(/[·|]/)) { const i = part.indexOf(":"); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); }
+    for (const f of fields) out[f] ??= "";
+    return out;
+  }
+  return s;
+}
+
+let seq = 0;
+export const newId = () => `x${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/** Rows pasted from a spreadsheet: tab separated (or, without tabs, the first comma splits input from answer). For
+ * fields, each column after the input fills the next field. A first row naming the columns ("input", "answer") is
+ * skipped. */
+export function parseRows(text: string, kind: AnswerKind, fields: string[] = []): Example[] {
+  const out: Example[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const cols = line.includes("\t") ? line.split("\t") : (() => { const i = line.indexOf(","); return i < 0 ? [line] : [line.slice(0, i), line.slice(i + 1)]; })();
+    if (!out.length && /^\s*(input|what claude gets)\s*$/i.test(cols[0])) continue;
+    const input = cols[0].trim();
+    let answer: Answer;
+    if (kind === "fields") { answer = {}; fields.forEach((f, i) => { (answer as Record<string, string>)[f] = (cols[i + 1] ?? "").trim(); }); }
+    else answer = parseAnswer(cols.slice(1).join(kind === "labels" ? "," : "\t"), kind, fields);
+    out.push({ id: newId(), input, answer, aside: false });
+  }
+  return out;
+}
