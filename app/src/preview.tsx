@@ -78,6 +78,7 @@ handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
+handlers.schedule_github = ({ id, watch }: any) => { schedules.find((s) => s.id === id).github = watch; return null; };
 handlers.dock_glance = () => [{ term: "lantern--docs-fix", name: "docs-fix · lantern", state: "needs", what: "wants your approval" }, { term: "lantern--upload-bug", name: "upload-bug · lantern", state: "working", what: "working" }, { term: "lantern--triage-1", name: "triage-1 · lantern", state: "finished", what: "finished" }];
 handlers.dock_open = () => null;
 const bwBar = { tabs: [{ id: 1, url: "https://example.com/", title: "Example Domain", loading: false }, { id: 2, url: "https://docs.github.com/en", title: "GitHub Docs", loading: true }], active: 1, note: "" };

@@ -10,8 +10,9 @@ export type When = { kind: "every"; minutes: number } | { kind: "hourly"; minute
 export type Target = { kind: "project"; slug: string; track: string } | { kind: "bot"; slug: string; separate: boolean } | { kind: "flow"; slug: string };
 export type ScheduleDef = { id: string; name: string; prompt: string; target: Target; when: When; model: string; effort: string; on: boolean; missed: "skip" | "run"; keep?: number };
 export type KeptRun = { name: string; terminal: string; why: string };
-export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook"; terminal: string | null; bot: string | null; flow?: string | null };
-export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null; kept?: KeptRun[] };
+export type GhWatch = { repo: string; issues: boolean; prs: boolean; comments: boolean; every: number };
+export type ScheduleRun = { id: string; name: string; at_ms: number; result: "started" | "skipped" | "failed"; reason: string; trigger: "timer" | "late" | "manual" | "webhook" | "github"; terminal: string | null; bot: string | null; flow?: string | null };
+export type ScheduleInfo = ScheduleDef & { next_ms: number | null; last: ScheduleRun | null; webhook: string | null; kept?: KeptRun[]; github?: GhWatch | null };
 type Cal = { runs: ScheduleRun[]; coming: [string, number][] };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -40,7 +41,7 @@ export function whenWords(w: When): string {
 }
 
 const RESULT = { started: ["Started", "chip--ok"], skipped: ["Skipped", "chip--neutral"], failed: ["Failed", "chip--danger"] } as const;
-const TRIGGER = { timer: "On time", late: "Late: Rinne was closed or the Mac was asleep", manual: "Run by you", webhook: "Webhook" };
+const TRIGGER = { timer: "On time", late: "Late: Rinne was closed or the Mac was asleep", manual: "Run by you", webhook: "Webhook", github: "New on GitHub" };
 const runRoute = (r: ScheduleRun): Route | null => (r.flow ? { page: "flows", flow: r.flow } : r.bot ? { page: "bots", bot: r.bot } : r.terminal ? { page: "sessions", session: r.terminal } : null);
 const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.slug === b.slug;
 
@@ -288,6 +289,7 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
         {to?.kind === "project" && <KeepField value={keep} onChange={setKeep} />}
         {kind !== "manual" && <label className="field">If Rinne was closed or the Mac was asleep at that time<select className="input" value={missed} onChange={(e) => setMissed(e.target.value as "skip" | "run")}><option value="skip">Skip it</option><option value="run">Run once, next time Rinne is open</option></select></label>}
         {schedule && <Webhook id={schedule.id} url={schedule.webhook} on={on} onError={setProblem} />}
+        {schedule && <GitHubWatch id={schedule.id} watch={schedule.github ?? null} onError={setProblem} />}
         {!schedule && <p className="small">Webhook: save first, then Edit, to let a program on this Mac start it.</p>}
         {problem && <p role="alert" className="small" style={{ color: "var(--danger)" }}>{problem}</p>}
         <div className="row" style={{ flexWrap: "wrap" }}>
@@ -296,6 +298,27 @@ export function ScheduleDialog({ schedule, target, at, onClose, onSaved, onError
           <button className="btn btn--primary" disabled={busy || !!need} title={need || undefined} onClick={save}>{schedule ? "Save" : "Create schedule"} <kbd style={{ border: 0, color: "inherit" }}>⌘↵</kbd></button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** New issues, pull requests or review comments of a repo start it. Off until you turn it on. */
+function GitHubWatch({ id, watch, onError }: { id: string; watch: GhWatch | null; onError: (m: string) => void }) {
+  const [w, setW] = useState<GhWatch>(watch ?? { repo: "", issues: true, prs: false, comments: false, every: 15 });
+  const [on, setOn] = useState(!!watch);
+  const [note, setNote] = useState("");
+  const save = (v: GhWatch | null) => invoke("schedule_github", { id, watch: v }).then(() => { setOn(!!v); setNote(v ? "Watching. What is already there does not start it; only what is new from now on." : ""); }, (e) => onError(failed(v ? "watch the repository" : "stop watching", e)));
+  const box = (k: "issues" | "prs" | "comments", label: string) => <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={w[k]} onChange={(e) => setW({ ...w, [k]: e.target.checked })} />{label}</label>;
+  return (
+    <div className="sc-hook">
+      <label className="row small" style={{ gap: 8, color: "var(--ink)" }}><input type="checkbox" role="switch" checked={on} onChange={(e) => (e.target.checked ? save(w) : save(null))} disabled={!on && !w.repo.trim()} /><b>GitHub</b></label>
+      <span className="small">Starts it when something new appears in a repository, looked up with your GitHub CLI (read only). Each item once; its text is added as untrusted data.</span>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <input className="input mono" aria-label="Repository" placeholder="owner/name" value={w.repo} style={{ flex: "1 1 180px" }} onChange={(e) => setW({ ...w, repo: e.target.value.trim() })} />
+        <label className="row small" style={{ gap: 6 }}>every<select className="input" aria-label="Look every" value={w.every} onChange={(e) => setW({ ...w, every: Number(e.target.value) })}>{[5, 15, 30, 60, 240, 1440].map((m) => <option key={m} value={m}>{m < 60 ? `${m} min` : m === 1440 ? "day" : `${m / 60} h`}</option>)}</select></label>
+      </div>
+      <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>{box("issues", "New issues")}{box("prs", "New pull requests")}{box("comments", "Review comments")}{on && <button className="btn btn--secondary btn--sm" onClick={() => save(w)}>Save watch</button>}</div>
+      {note && <span className="small" role="status">{note}</span>}
     </div>
   );
 }

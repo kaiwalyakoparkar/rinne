@@ -14,6 +14,7 @@ mod browser;
 mod channels;
 mod flow;
 mod gate;
+mod github;
 mod insight;
 mod keep;
 mod loops;
@@ -322,6 +323,7 @@ pub fn run() {
             if app.state::<gate::GateStatus>().0.is_none() {
                 flow::init();
                 schedule::run(app.handle().clone());
+                github::run(app.handle().clone());
             }
             Ok(())
         })
@@ -521,7 +523,8 @@ pub fn run() {
             browser::browser_select,
             browser::browser_close,
             browser::browser_external,
-            browser::browser_clear
+            browser::browser_clear,
+            github::schedule_github
         ];
             // Windows other than the main one get only their own commands (panel::may_invoke).
             move |inv: tauri::ipc::Invoke| {
