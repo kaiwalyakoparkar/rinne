@@ -506,7 +506,11 @@ pub fn run() {
             project::task_output,
             project::project_free_notes,
             project::project_remove,
-            project::session_add_file
+            project::session_add_file,
+            project::template_list,
+            project::template_save,
+            project::template_apply,
+            project::template_trash
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

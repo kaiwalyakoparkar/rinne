@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RoutineList } from "../Schedule";
 import { failed } from "../../api";
 import { useNav } from "../../shell/nav";
-import { base, isDone, proj, TabProps } from "./client";
+import { base, isDone, proj, TabProps, Template } from "./client";
 import { NoteDialog, useInfo } from "./Overview";
 
 /** Snooze choices in local time: Date handles clock changes. */
@@ -26,6 +26,36 @@ export function ProjectMenuItems({ slug, done, snoozed, onClose, onChanged, onEr
     {b("Open folder in Finder", () => act("open the folder", () => proj.finder(slug, "repo")))}
     {b("Remove project", () => { onClose(); onRemove(); }, true)}
   </>;
+}
+
+/** Starter notes: fill this project's missing notes from a template, or keep its notes as a new one. */
+function Templates({ slug, have, onError, onChanged }: { slug: string; have: string[]; onError: (m: string) => void; onChanged: () => void }) {
+  const [list, setList] = useState<Template[] | null>(null);
+  const [use, setUse] = useState("");
+  const [name, setName] = useState("");
+  const [said, setSaid] = useState("");
+  const [trashing, setTrashing] = useState<string | null>(null);
+  const load = () => proj.templates().then((l) => { setList(l); setUse((u) => (l.some((t) => t.name === u) ? u : l[0]?.name ?? "")); }).catch((e) => onError(failed("read the templates", e)));
+  useEffect(() => { load(); }, []);
+  const chosen = list?.find((t) => t.name === use);
+  const missing = chosen?.files.filter((f) => !have.includes(f)) ?? [];
+  return (
+    <section className="card card--pad"><h2>Templates</h2>
+      <p className="small">A template is a set of starter notes (brief, plan, todos…) to give a project. Using one only adds the notes this project does not have yet.</p>
+      {list && <form className="row" style={{ flexWrap: "wrap", gap: 8 }} onSubmit={(e) => { e.preventDefault(); proj.templateApply(slug, use).then((w) => { setSaid(w.length ? `Added ${w.join(", ")}.` : "This project has all of those notes already."); onChanged(); }, (x) => onError(failed("use the template", x))); }}>
+        <select className="input" aria-label="Template" style={{ minHeight: 32, flex: "1 1 160px", minWidth: 0 }} value={use} onChange={(e) => setUse(e.target.value)}>{list.map((t) => <option key={t.name} value={t.name}>{t.name}{t.builtin ? " (built in)" : ""} · {t.files.join(", ")}</option>)}</select>
+        <button className="btn btn--secondary btn--sm" disabled={!missing.length}>{missing.length ? `Add ${missing.join(", ")}` : "Nothing to add"}</button>
+      </form>}
+      <form className="row" style={{ flexWrap: "wrap", gap: 8 }} onSubmit={(e) => { e.preventDefault(); proj.templateSave(slug, name.trim()).then((f) => { setSaid(`Saved “${name.trim()}” with ${f.join(", ")}.`); setName(""); load(); }, (x) => onError(failed("save the template", x))); }}>
+        <input className="input in-grow" maxLength={60} aria-label="New template name" placeholder="Name for a template made from these notes" style={{ minHeight: 32, minWidth: 0 }} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn btn--secondary btn--sm" disabled={!name.trim() || !have.length} title={have.length ? undefined : "This project has no notes yet"}>Save as template</button>
+      </form>
+      {list?.filter((t) => !t.builtin).map((t) => <div key={t.name} className="row small" style={{ gap: 8 }}><span className="in-grow in-trunc">{t.name} · {t.files.join(", ")}</span>
+        {trashing === t.name ? <><button className="btn btn--secondary btn--sm" onClick={() => { setTrashing(null); proj.templateTrash(t.name).then(load, (x) => onError(failed("remove the template", x))); }}>Move to Trash</button><button className="btn btn--ghost btn--sm" onClick={() => setTrashing(null)}>Keep</button></>
+          : <button className="btn btn--ghost btn--sm" aria-label={`Remove template ${t.name}`} onClick={() => setTrashing(t.name)}>Remove</button>}</div>)}
+      {said && <p className="small" role="status">{said}</p>}
+    </section>
+  );
 }
 
 /** Name, snooze, done, notes, schedules, remove. `onRemoved`: leave the project's page. */
@@ -63,6 +93,7 @@ export function ProjectSettings({ ws, onError, onRemoved, onChanged }: TabProps 
           <button className="btn btn--secondary btn--sm" disabled={!(at > now)}>Snooze</button>{pickAt && !(at > now) && <span className="small">Pick a time that is still to come.</span>}</form>}</section>
       <section className="card card--pad"><h2>Notes</h2><p className="small">Every new session of this project is told where these are. They are in <span className="mono">{info.notes.dir}</span>.</p>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>{["brief.md", "plan.md", "tracker.md", "todos.md", "memory.md"].map((f) => <button key={f} className="btn btn--secondary btn--sm" onClick={() => setNote(f)}>{f}{!info.notes.have.includes(f) && " (none yet)"}</button>)}</div></section>
+      <Templates slug={slug} have={info.notes.have} onError={onError} onChanged={refresh} />
       <section className="card card--pad"><h2>Notes without asking</h2>
         <label className="row" style={{ alignItems: "flex-start", gap: 12 }}><input type="checkbox" style={{ flex: "none", marginTop: 2 }} checked={!!s.free_notes} onChange={(e) => { const on = e.target.checked; act("change the setting", () => proj.freeNotes(slug, on)); }} /><span>Let sessions update plan, tracker, todos and memory without asking</span></label>
         <p className="small">Off: every such change waits in the Inbox. On: plan.md, tracker.md, todos.md and memory.md in the notes folder of this project only; brief.md and everything else still ask. Sessions started from now on get it. Turning it off works at once, for running sessions too.</p></section>

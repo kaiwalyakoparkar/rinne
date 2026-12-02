@@ -53,7 +53,13 @@ export const proj = {
   taskOutput: (slug: string, label: string) => invoke<string>("task_output", { slug, label }),
   freeNotes: (slug: string, on: boolean) => invoke<void>("project_free_notes", { slug, on }),
   remove: (slug: string) => invoke<void>("project_remove", { slug }),
+  templates: () => invoke<Template[]>("template_list"),
+  templateSave: (slug: string, name: string) => invoke<string[]>("template_save", { slug, name }),
+  /** Returns the notes it wrote; ones the project has stay as they are. */
+  templateApply: (slug: string, name: string) => invoke<string[]>("template_apply", { slug, name }),
+  templateTrash: (name: string) => invoke<void>("template_trash", { name }),
 };
+export type Template = { name: string; files: string[]; builtin: boolean };
 
 /** "src/a.rs" + "b.rs" = "src/b.rs" */
 export const beside = (rel: string, name: string) => (rel.includes("/") ? `${rel.slice(0, rel.lastIndexOf("/"))}/${name}` : name);

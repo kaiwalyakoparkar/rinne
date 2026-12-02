@@ -12,6 +12,7 @@ import { api, failed, Hit, insight, WorkflowInfo } from "../api";
 import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
+import type { Template } from "./project/client";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null };
@@ -208,13 +209,21 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   async function detach() {
     try { await proj.remove(ws!.slug); setRemoving(false); setSel(null); refresh(); } catch (e) { setRemoving(false); onError(failed("remove the project", e)); }
   }
+  /** Starter notes for the project being added: a template's name, "" = none. */
+  const [tpl, setTpl] = useState("");
+  const [tpls, setTpls] = useState<Template[]>([]);
+  useEffect(() => { if (addOpen) proj.templates().then(setTpls).catch(() => setTpls([])); }, [addOpen]);
+  const added = (slug: string) => {
+    setAdding(""); setAddOpen(false); setSel(slug); setView("sessions"); refresh();
+    if (tpl) proj.templateApply(slug, tpl).then((w) => w.length && setNote(`Started the project’s notes from “${tpl}”: ${w.join(", ")}. See them on the Settings tab.`), (e) => onError(failed("use the template", e)));
+  };
   async function addRepo(path = adding) {
     setNotGit(null);
-    try { const slug = await invoke<string>("workspace_add", { repo: path }); setAdding(""); setAddOpen(false); setSel(slug); setView("sessions"); refresh(); }
+    try { added(await invoke<string>("workspace_add", { repo: path })); }
     catch (e) { const m = String(e); if (m.includes("not a git repository")) setNotGit(path); else onError(failed("add the repo", e)); }
   }
   async function setUpGit() {
-    try { const slug = await invoke<string>("workspace_init", { path: notGit }); setNotGit(null); setAdding(""); setAddOpen(false); setSel(slug); refresh(); } catch (e) { onError(failed("set up git", e)); }
+    try { const slug = await invoke<string>("workspace_init", { path: notGit }); setNotGit(null); added(slug); } catch (e) { onError(failed("set up git", e)); }
   }
   async function chooseRepo() {
     const p = await pick("folder", "Choose a git repository").catch(() => null);
@@ -351,6 +360,12 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         </div>
       </label>
       <span className="small" style={{ fontSize: 12 }}>A git repository on this Mac. ~ works.</span>
+      <label className="field" style={{ gap: 4 }}>Starter notes
+        <select className="input" style={{ minHeight: 32, minWidth: 0 }} value={tpl} onChange={(e) => setTpl(e.target.value)}>
+          <option value="">None</option>{tpls.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+        </select>
+      </label>
+      {tpl && <span className="small" style={{ fontSize: 12 }}>Adds {tpls.find((t) => t.name === tpl)?.files.join(", ")} to the project’s notes, if it has none of its own yet.</span>}
       {notGit && (
         <div className="card card--attn" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <b style={{ fontSize: 13 }}>That folder isn’t a git repository</b>

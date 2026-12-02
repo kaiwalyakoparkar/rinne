@@ -238,6 +238,29 @@ pub fn project_locate(term: String, text: String) -> Result<Place, String> {
     Ok(Place { slug: w.slug, at, rel })
 }
 
+#[tauri::command(async)]
+pub fn template_list() -> Vec<project::Template> {
+    project::templates(&home())
+}
+
+/// The project's notes as a new template. Returns the notes it holds.
+#[tauri::command(async)]
+pub fn template_save(slug: String, name: String) -> Result<Vec<String>, String> {
+    project::save_template(&home(), &ws(&slug)?, &name).map_err(e)
+}
+
+/// Give a project the template's notes it does not have yet. Returns the ones written.
+#[tauri::command(async)]
+pub fn template_apply(slug: String, name: String) -> Result<Vec<String>, String> {
+    project::apply_template(&home(), &ws(&slug)?, &name).map_err(e)
+}
+
+/// To macOS's Trash, so Put Back works.
+#[tauri::command(async)]
+pub fn template_trash(name: String) -> Result<(), String> {
+    to_trash(&project::template_path(&home(), &name).map_err(e)?)
+}
+
 /// The project and session behind a session's terminal (`<project>--<session>`).
 fn session_of(term: &str) -> Result<(Workspace, String), String> {
     // A project's name may have "--" in it, so find the one that really has this session.

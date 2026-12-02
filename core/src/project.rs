@@ -775,6 +775,94 @@ pub fn change_list(ws: &Workspace, file: &str, op: &str, line: Option<usize>, ex
     save_note(ws, file, old.as_deref(), &new, false)
 }
 
+// ------------------------------------------------------------------------------------------------- templates
+
+/// Starter notes to give a new project: `<home>/templates/<name>/` holding some of NOTES. "Starter" is built in.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Template { pub name: String, pub files: Vec<String>, pub builtin: bool }
+
+pub const STARTER: &str = "Starter";
+const STARTER_NOTES: &[(&str, &str)] = &[
+    ("brief.md", "# Brief\n\nWhat this project is, who it is for, and the rules every session should know.\n"),
+    ("plan.md", "# Plan\n\n## Goal\n\n## Approach\n\n## Open questions\n"),
+    ("todos.md", "# Todos\n\n"),
+];
+
+/// A template's name: one plain line, not a path, not hidden, not the built-in one's.
+fn template_name(name: &str) -> Result<String> {
+    let n = one_line(name, 60, "A template name")?;
+    if n.is_empty() || n.contains('/') || n.starts_with('.') || n.eq_ignore_ascii_case(STARTER) || is_git(&n) {
+        bail!("Give the template a name of your own, without / and not starting with a dot.");
+    }
+    Ok(n)
+}
+
+/// The templates folder, real and not a link; made when `create`.
+fn templates_dir(home: &Path, create: bool) -> Result<PathBuf> {
+    let want = home.canonicalize()?.join("templates");
+    if create && fs::symlink_metadata(&want).is_err() {
+        fs::DirBuilder::new().mode(0o700).create(&want)?;
+    }
+    let real = want.canonicalize().context("There are no templates yet.")?;
+    if real != want {
+        bail!("The templates folder is a link to another place, so Rinne leaves it alone.");
+    }
+    Ok(real)
+}
+
+pub fn templates(home: &Path) -> Vec<Template> {
+    let mut out = vec![Template { name: STARTER.into(), files: STARTER_NOTES.iter().map(|(f, _)| f.to_string()).collect(), builtin: true }];
+    let Ok(dir) = templates_dir(home, false) else { return out };
+    let mut mine: Vec<Template> = tree(&dir, "").unwrap_or_default().into_iter().filter(|n| n.dir && template_name(&n.name).is_ok()).map(|n| Template {
+        files: NOTES.iter().filter(|f| existing(&dir, &format!("{}/{f}", n.name)).is_ok_and(|p| p.is_file())).map(|f| f.to_string()).collect(),
+        name: n.name, builtin: false,
+    }).collect();
+    mine.sort_by_key(|t| t.name.to_lowercase());
+    out.extend(mine);
+    out
+}
+
+/// The project's notes that exist, as a new template. Never replaces one.
+pub fn save_template(home: &Path, ws: &Workspace, name: &str) -> Result<Vec<String>> {
+    let name = template_name(name)?;
+    let src = notes(ws, false).context("This project has no notes yet. Write a brief, plan or todos first.")?;
+    let have: Vec<(&str, String)> = NOTES.iter().filter_map(|f| Some((*f, read_text(&src, f).ok()?))).collect();
+    if have.is_empty() {
+        bail!("This project has no notes yet. Write a brief, plan or todos first.");
+    }
+    let dir = templates_dir(home, true)?;
+    mkdir_safe(&fresh(&dir, &name).map_err(|_| anyhow::anyhow!("There is already a template named {name}."))?)?;
+    let t = existing(&dir, &name)?;
+    for (f, text) in &have {
+        put(&t.join(f), text.as_bytes(), 0o600, RENAME_EXCL)?;
+    }
+    Ok(have.into_iter().map(|(f, _)| f.to_owned()).collect())
+}
+
+/// Write the template's notes the project does not have yet; ones it has are left as they are. Returns what was written.
+pub fn apply_template(home: &Path, ws: &Workspace, name: &str) -> Result<Vec<String>> {
+    let files: Vec<(String, String)> = if name == STARTER {
+        STARTER_NOTES.iter().map(|(f, t)| (f.to_string(), t.to_string())).collect()
+    } else {
+        let name = template_name(name)?;
+        let dir = templates_dir(home, false).with_context(|| format!("There is no template named {name}."))?;
+        existing(&dir, &name).with_context(|| format!("There is no template named {name}."))?;
+        NOTES.iter().filter_map(|f| Some((f.to_string(), read_text(&dir, &format!("{name}/{f}")).ok()?))).collect()
+    };
+    let have = read_notes(ws).have;
+    let mut wrote = vec![];
+    for (f, text) in files.into_iter().filter(|(f, _)| !have.contains(f)) {
+        save_note(ws, &f, None, &text, false)?;
+        wrote.push(f);
+    }
+    Ok(wrote)
+}
+
+/// The folder to give macOS's Trash for a template you remove. The built-in one cannot be.
+pub fn template_path(home: &Path, name: &str) -> Result<PathBuf> {
+    own(&templates_dir(home, false)?, &template_name(name)?)
+}
+
 /// What a session of this project is told when it starts: "" while the project has no notes, tracks or folders.
 /// `write_also`: what the session was given to write without asking (RINNE_WRITE_ALSO).
 pub fn brief(ws: &Workspace, session: &str, write_also: &str) -> String {
@@ -1317,6 +1405,41 @@ mod tests {
         symlink(f.base.join("evil.json"), dir.join("tasks.json")).unwrap();
         fs::write(f.base.join("evil.json"), r#"{"tasks":[{"label":"x","type":"shell","command":"ls"}]}"#).unwrap();
         assert!(tasks(&f.ws, &f.user).is_err(), "a tasks.json that is a link out of the repo is not read");
+    }
+
+    #[test]
+    fn templates_are_made_from_a_projects_notes_and_only_fill_what_is_missing() {
+        let f = fix();
+        assert_eq!(templates(&f.home).iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [STARTER]);
+        assert!(save_template(&f.home, &f.ws, "Mine").is_err(), "no notes yet");
+        save_note(&f.ws, "brief.md", None, "# Lantern brief\n", false).unwrap();
+        save_note(&f.ws, "todos.md", None, "- [ ] one\n", false).unwrap();
+        assert_eq!(save_template(&f.home, &f.ws, " Web app ").unwrap(), ["brief.md", "todos.md"]);
+        assert!(save_template(&f.home, &f.ws, "Web app").is_err(), "never replaces one");
+        for bad in ["", "../x", "a/b", ".hidden", "starter", ".git", &"x".repeat(61)] {
+            assert!(save_template(&f.home, &f.ws, bad).is_err(), "{bad:?}");
+        }
+        let t = templates(&f.home);
+        assert_eq!(t[1], Template { name: "Web app".into(), files: vec!["brief.md".into(), "todos.md".into()], builtin: false });
+        let mode = fs::metadata(f.home.join("templates/Web app/brief.md")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        // Into another project: only what it lacks.
+        let repo2 = f.base.join("harbor");
+        fs::create_dir_all(&repo2).unwrap();
+        fs::write(repo2.join("a"), "").unwrap();
+        crate::workspace::init_repo(&repo2).unwrap();
+        let ws2 = Workspace::open_or_create(&f.home, &repo2).unwrap();
+        save_note(&ws2, "todos.md", None, "- [ ] keep me\n", false).unwrap();
+        assert_eq!(apply_template(&f.home, &ws2, "Web app").unwrap(), ["brief.md"]);
+        assert_eq!(read_text(&notes(&ws2, false).unwrap(), "todos.md").unwrap(), "- [ ] keep me\n");
+        assert_eq!(apply_template(&f.home, &ws2, STARTER).unwrap(), ["plan.md"]);
+        assert!(apply_template(&f.home, &ws2, "Nope").is_err() && apply_template(&f.home, &ws2, "../lantern").is_err());
+        assert!(template_path(&f.home, STARTER).is_err());
+        assert_eq!(template_path(&f.home, "Web app").unwrap(), f.home.join("templates/Web app"));
+        // A template that is a link to elsewhere is not read.
+        symlink(f.base.join("user"), f.home.join("templates/Linked")).unwrap();
+        assert!(apply_template(&f.home, &ws2, "Linked").is_err());
     }
 
     #[test]
