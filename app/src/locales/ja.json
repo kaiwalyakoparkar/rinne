@@ -2376,7 +2376,6 @@
  "open Claude Code": "Claude Code を開く",
  "Open CLAUDE.md": "CLAUDE.md を開く",
  "Open in Claude Code": "Claude Code で開く",
- "Open it to sign in.": "開いてサインインします。",
  "Pick {name} to see why it does not start.": "{name} を選ぶと、起動しない理由が分かります。",
  "Pick {name}, then Authenticate.": "{name} を選び、Authenticate を選んでください。",
  "save the switch": "スイッチを保存",
@@ -2388,5 +2387,6 @@
  "Starting Claude Code…": "Claude Code を起動中…",
  "Use {name} in Rinne sessions and bots": "Rinne のセッションとボットで {name} を使う",
  "Use in Rinne sessions and bots": "Rinne のセッションとボットで使う",
- "Yours, set up in Claude Code": "あなたのもの(Claude Code で設定)"
+ "Yours, set up in Claude Code": "あなたのもの(Claude Code で設定)",
+ "Click to sign in.": "クリックしてサインイン。"
 }

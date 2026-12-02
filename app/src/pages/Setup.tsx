@@ -44,9 +44,11 @@ function ClaudeTerm({ mcp, hint, onDone, onError }: { mcp: boolean; hint: string
   useEffect(() => {
     let live = true;
     invoke<string>("connections_term", { mcp }).then((x) => { if (live) setTerm(x); }, (e) => { onError(failed(t("open Claude Code"), e)); onDone(); });
-    return () => { live = false; };
+    // Leaving the page or closing the row closes the terminal too. ponytail: in dev, StrictMode's second mount can
+    // race this close (one shared terminal name); production mounts once.
+    return () => { live = false; invoke("connections_term_close").catch(() => {}); };
   }, []);
-  const done = () => { invoke("connections_term_close").catch(() => {}); onDone(); };
+  const done = onDone; // unmounting closes it
   return (
     <div className="cn-term">
       <div className="row"><span className="small" style={{ flex: 1, minWidth: 0 }}>{hint}</span><button className="btn btn--primary btn--sm" onClick={done}>{t("Done")}</button></div>
@@ -121,6 +123,7 @@ function PythonRow({ env, why }: { env: EnvCheck | null; why?: boolean }) {
 
 function GitHubRow({ g, onError }: { g: GitHubState; onError: (m: string) => void }) {
   const [term, setTerm] = useState<string | null>(null);
+  useEffect(() => (term ? () => { invoke("github_login_close").catch(() => {}); } : undefined), [term]); // leaving the page closes it
   const user = g?.detail.replace(/^Signed in as /, "");
   return <>
     <Row icon={<Icon of="github" />} name={t("GitHub CLI")} status={g && <Dot tone={g.signed_in ? "ok" : "neutral"} text={g.signed_in ? (user ? t("Signed in as {name}", { name: user }) : t("Signed in")) : g.installed ? t("Not signed in") : t("Not found")} />}
@@ -294,7 +297,7 @@ function ClaudeToolRow({ x, open, onOpen, isOff, setUse, recheck, onError }: { x
     <button id={id} className="li cn-row cn-act" aria-expanded={open} aria-controls={`${id}-more`} onClick={() => onOpen(!open)} onKeyDown={esc}>
       <Icon of="connections" />
       <span className="cn-main"><span className="cn-name"><b>{x.name}</b><Dot tone={STATE[x.status][1]} text={STATE[x.status][0]} />{isOff && <span className="cn-offtag">{t("Off in Rinne")}</span>}</span>
-        <span className="small cn-line">{x.status === "sign_in" ? t("Open it to sign in.") : x.status === "failed" ? t("Claude Code could not start it.") : <>{x.source === "claude.ai" ? t("From claude.ai") : x.source === "plugin" ? t("From a plugin") : t("Added in Claude Code")}{x.where && <>{" · "}<span className="mono">{x.where}</span></>}</>}</span></span>
+        <span className="small cn-line">{x.status === "sign_in" ? t("Click to sign in.") : x.status === "failed" ? t("Claude Code could not start it.") : <>{x.source === "claude.ai" ? t("From claude.ai") : x.source === "plugin" ? t("From a plugin") : t("Added in Claude Code")}{x.where && <>{" · "}<span className="mono">{x.where}</span></>}</>}</span></span>
       {CHEV}
     </button>
     {open && <div id={`${id}-more`} className="li cn-more" role="region" aria-label={x.name} onKeyDown={esc}>

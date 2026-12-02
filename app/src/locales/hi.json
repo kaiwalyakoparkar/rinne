@@ -2376,7 +2376,6 @@
  "open Claude Code": "Claude Code खोलना",
  "Open CLAUDE.md": "CLAUDE.md खोलें",
  "Open in Claude Code": "Claude Code में खोलें",
- "Open it to sign in.": "साइन इन के लिए इसे खोलें।",
  "Pick {name} to see why it does not start.": "{name} चुनें और देखें कि यह शुरू क्यों नहीं होता।",
  "Pick {name}, then Authenticate.": "{name} चुनें, फिर Authenticate।",
  "save the switch": "स्विच सहेजना",
@@ -2388,5 +2387,6 @@
  "Starting Claude Code…": "Claude Code शुरू हो रहा है…",
  "Use {name} in Rinne sessions and bots": "Rinne के सेशन और बॉट में {name} का उपयोग करें",
  "Use in Rinne sessions and bots": "Rinne के सेशन और बॉट में उपयोग करें",
- "Yours, set up in Claude Code": "आपका, Claude Code में सेट"
+ "Yours, set up in Claude Code": "आपका, Claude Code में सेट",
+ "Click to sign in.": "साइन इन के लिए क्लिक करें।"
 }

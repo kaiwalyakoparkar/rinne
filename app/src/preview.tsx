@@ -79,7 +79,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   connections_remove: ({ name }) => { servers = servers.filter((x) => x.name !== name); return null; },
   // ~3 s like a (cached) real answer; ?noclaude: Claude Code missing; ?claudefail: it did not answer.
   connections_claude: () => new Promise((ok, no) => setTimeout(() => (location.search.includes("claudefail") ? no("Claude Code did not answer within 45 seconds. Press Check again in a minute.") : ok(location.search.includes("noclaude") ? { found: false, tools: [] } : { found: true, tools: claudeTools })), 3000)),
-  github_login: () => "rinne--github-login",
+  github_login: () => "rinne--github-login", github_login_close: () => null,
   connections_term: () => "rinne--claude-tools", connections_term_close: () => null,
   github_status: () => ({ installed: true, signed_in: true, detail: "Signed in as you" }),
   project_context: () => [{ workspace: "lantern", repo: "~/code/lantern", files: ["CLAUDE.md", "CONTRIBUTING.md"], doc: "/Users/you/code/lantern/CLAUDE.md" }, { workspace: "harbor", repo: "~/code/harbor", files: [], doc: null }],

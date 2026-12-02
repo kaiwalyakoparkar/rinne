@@ -2376,7 +2376,6 @@
  "open Claude Code": "ouvrir Claude Code",
  "Open CLAUDE.md": "Ouvrir CLAUDE.md",
  "Open in Claude Code": "Ouvrir dans Claude Code",
- "Open it to sign in.": "Ouvrez-le pour vous connecter.",
  "Pick {name} to see why it does not start.": "Choisissez {name} pour voir pourquoi il ne démarre pas.",
  "Pick {name}, then Authenticate.": "Choisissez {name}, puis Authenticate.",
  "save the switch": "enregistrer le réglage",
@@ -2388,5 +2387,6 @@
  "Starting Claude Code…": "Démarrage de Claude Code…",
  "Use {name} in Rinne sessions and bots": "Utiliser {name} dans les sessions et bots de Rinne",
  "Use in Rinne sessions and bots": "Utiliser dans les sessions et bots de Rinne",
- "Yours, set up in Claude Code": "Le vôtre, configuré dans Claude Code"
+ "Yours, set up in Claude Code": "Le vôtre, configuré dans Claude Code",
+ "Click to sign in.": "Cliquez pour vous connecter."
 }

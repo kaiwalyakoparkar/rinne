@@ -342,6 +342,13 @@ pub async fn github_login(st: tauri::State<'_, crate::AppState>) -> Result<Strin
     Ok(term.into())
 }
 
+/// Leaving Connections closes the GitHub sign-in terminal.
+#[tauri::command]
+pub async fn github_login_close(st: tauri::State<'_, crate::AppState>) -> Result<(), String> {
+    let _ = st.client().await?.kill("rinne--github-login").await;
+    Ok(())
+}
+
 const TOOLS_TERM: &str = "rinne--claude-tools";
 
 /// Claude Code in a terminal the Connections page shows, to sign in (`mcp`: straight on its /mcp screen, where a

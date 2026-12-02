@@ -471,6 +471,7 @@ pub fn run() {
             setup::quick_task,
             setup::github_status,
             setup::github_login,
+            setup::github_login_close,
             setup::project_context,
             selftest::selftest_enabled,
             selftest::selftest_repo,
