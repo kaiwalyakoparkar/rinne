@@ -21,7 +21,7 @@ export type Route =
   | { page: "search"; q?: string; talk?: string; entry?: number };
 
 /** A session or bot that needs you. `what` it wants; none = Claude Code asks whether to trust its new copy's folder. `term` is its terminal. */
-export type Ask = { term: string; name: string; route: Route; what?: string };
+export type Ask = { term: string; name: string; route: Route; what?: string; /** A Harness job whose coach waits on Ask me: the change, to answer from the Inbox. */ idea?: { job: string; reason: string; diff: string } };
 export const askWhat = (a: Ask) => a.what ?? t("asks to trust its folder");
 
 /** Which webview this page runs in ("main", "dock", "browser-ui"); in the browser preview, the #hash picks one. */

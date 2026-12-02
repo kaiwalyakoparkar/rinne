@@ -51,6 +51,12 @@ pub fn tell_line(app: &AppHandle, wf: &Workflow, name: &str, kind: &str, key: &s
     emit(app, name, &[l]);
 }
 
+/// A job's own loop settings, from the practice chosen at setup or last time (None for a job made without one).
+pub fn practice_settings(m: &hx::Meta) -> Option<LoopSettings> {
+    let p = m.practice.as_ref()?;
+    Some(settings(p, hx::preset_rounds(&p.preset).ok()?))
+}
+
 fn settings(p: &Practice, rounds: usize) -> LoopSettings {
     LoopSettings {
         rounds,
@@ -164,7 +170,7 @@ pub fn harness_create(draft: Draft, start: bool, loops: State<'_, Loops>, app: A
     }
     let name = hx::create(&home(), &vault_key()?, &draft).map_err(e)?;
     if start {
-        self::start(&app, &loops, name.clone(), settings(&draft.practice, rounds), None)?;
+        self::start(&app, &loops, name.clone(), settings(&draft.practice, rounds))?;
     }
     Ok(name)
 }
@@ -195,7 +201,7 @@ pub fn harness_practise(name: String, practice: Practice, loops: State<'_, Loops
     let mut m = hx::meta(&wf);
     m.practice = Some(practice.clone());
     hx::save_meta(&wf, &m).map_err(e)?;
-    start(&app, &loops, name, settings(&practice, rounds), None)
+    start(&app, &loops, name, settings(&practice, rounds))
 }
 
 /// Undo one kept change, then re-check the instructions on the examples (a practice with no rounds).
@@ -206,7 +212,7 @@ pub fn harness_undo(name: String, round: usize, loops: State<'_, Loops>, app: Ap
     hx::undo(&wf, round).map_err(e)?;
     tell_line(&app, &wf, &name, "undone", "undo", json!({"round": round}));
     let p = hx::meta(&wf).practice.unwrap_or(Practice { preset: "quick".into(), ask_each: false, model: None, coach_model: None });
-    start(&app, &loops, name, LoopSettings { review: false, ..settings(&p, 0) }, None)
+    start(&app, &loops, name, LoopSettings { review: false, ..settings(&p, 0) })
 }
 
 /// "This answer was actually fine": the right answer of a practice example becomes what you say.

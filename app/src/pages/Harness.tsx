@@ -35,8 +35,10 @@ export function WorkflowDetails({ name, tab, onError }: { name: string; tab?: st
   useEffect(() => { reload(); }, [name]);
   useEffect(() => { if (live?.summary || live?.rounds.length) reload(); }, [live?.summary, live?.rounds.length]);
   if (!files) return <p className="sub">{tr("Loading…")}</p>;
-  const s = live?.summary ?? files.summary;
+  // Every loop of this job, whoever started it (the shared live state hears them all). While one runs, the last
+  // summary is the previous run's, so it is not shown as this one's.
   const running = !!live && !live.summary && !live.error;
+  const s = running ? null : live?.summary ?? files.summary;
   return (
     <div className="stack" style={{ gap: 24 }}>
       <nav aria-label={tr("Harness steps")} className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "8px 12px", whiteSpace: "nowrap", fontSize: 13 }}>
@@ -52,7 +54,7 @@ export function WorkflowDetails({ name, tab, onError }: { name: string; tab?: st
         ))}
       </nav>
       {t === "run" && <Run name={name} files={files} onError={onError} />}
-      {t === "rounds" && (files.has_cases ? <Rounds name={name} files={files} running={running} /> : <AddCases name={name} onError={onError} onDone={reload} />)}
+      {t === "rounds" && (files.has_cases ? <Rounds name={name} files={files} running={running} onError={onError} /> : <AddCases name={name} onError={onError} onDone={reload} />)}
       {t === "runs" && <Runs files={files} />}
       {t === "rules" && <Rules name={name} files={files} onError={onError} onSaved={reload} />}
       {t === "walls" && <Walls files={files} />}
@@ -63,12 +65,13 @@ export function WorkflowDetails({ name, tab, onError }: { name: string; tab?: st
   );
 }
 
-function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; running: boolean }) {
+function Rounds({ name, files, running, onError }: { name: string; files: WorkflowFiles; running: boolean; onError: (m: string) => void }) {
   const live = useLive(name);
-  const s = live?.summary ?? files.summary;
-  const [cfg, setCfg] = useState({ rounds: 5, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet", review: false });
+  const s = running ? null : live?.summary ?? files.summary;
+  // The job's own settings (its Harness practice), else the old defaults.
+  const [cfg, setCfg] = useState(() => files.settings ?? { rounds: 5, repeats: 3, parallel: 4, model: "haiku", tuner_model: "sonnet", review: false });
   const num = (k: "rounds" | "repeats" | "parallel") => (e: { target: { value: string } }) => setCfg({ ...cfg, [k]: Math.max(k === "rounds" ? 0 : 1, Number(e.target.value)) });
-  const rounds = s?.rounds ?? live?.rounds ?? [];
+  const rounds = running ? live!.rounds : s?.rounds ?? live?.rounds ?? [];
   // A round that was not tested (wall, veto, no proposal) keeps the score it started from.
   const bars: { label: string; v: number; kind: string }[] = [];
   if (s) {
@@ -89,8 +92,8 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
           <p className="sub">{running ? t("Running · {x}{x2}", { x: live!.phase === "waiting for your review" ? t("needs you to review a change") : live!.phase, x2: live!.round ? t(" · round {round}", { round: live!.round }) : "" }) : s ? t("Score {fmt} after {count}, from {fmt2}.", { fmt: fmt(s.final_score), count: count(s.rounds.length, "round"), fmt2: fmt(s.baseline) }) : t("Not run yet. The first run measures the baseline, then the tuner proposes one change per round.")}</p>
         </div>
         <div className="actions">
-          {running ? <button className="btn btn--secondary" onClick={() => stopLoop(name)}>{t("Stop")}</button>
-            : <button className="btn btn--primary" onClick={() => startLoop(name, cfg)}>{s ? t("Run the loop again") : t("Run baseline and rounds")}</button>}
+          {running ? <button className="btn btn--secondary" onClick={() => stopLoop(name).catch((e) => onError(failed(t("stop the loop"), e)))}>{t("Stop")}</button>
+            : <button className="btn btn--primary" onClick={() => startLoop(name, cfg).catch((e) => onError(failed(t("start the loop"), e)))}>{s ? t("Run the loop again") : t("Run baseline and rounds")}</button>}
         </div>
       </header>
       {live?.error && <div className="card card--pad card--bad"><b>{t("The loop stopped")}</b><span className="small">{live.error}</span></div>}
@@ -101,7 +104,7 @@ function Rounds({ name, files, running }: { name: string; files: WorkflowFiles; 
           <div className="trace">{live!.review.diff || t("(no diff)")}</div>
           <div className="grid2"><div className="stack" style={{ gap: 4 }}><b>{t("Reason")}</b><span className="small">{live!.review.reason || "—"}</span></div><div className="stack" style={{ gap: 4 }}><b>{t("Prediction")}</b><span className="small">{live!.review.predict || "—"}</span></div></div>
           <span className="row small" style={{ color: "var(--ok)" }}>{t("{check}Passed the walls: only worker/ changed, no tagged rule deleted, vault untouched.", { check: icons.check })}</span>
-          <div className="row"><button className="btn btn--primary" onClick={() => answerReview(name, true)}>{t("Test old vs new")}</button><button className="btn btn--secondary" onClick={() => answerReview(name, false)}>{t("Veto")}</button><span className="small">{t("The score decides; a veto reverts it untested.")}</span></div>
+          <div className="row"><button className="btn btn--primary" onClick={() => answerReview(name, true).catch((e) => onError(err(e)))}>{t("Test old vs new")}</button><button className="btn btn--secondary" onClick={() => answerReview(name, false).catch((e) => onError(err(e)))}>{t("Veto")}</button><span className="small">{t("The score decides; a veto reverts it untested.")}</span></div>
         </section>
       )}
       {running && (

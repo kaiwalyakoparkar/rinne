@@ -10,8 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Emitter, State};
 
 #[derive(Default)]
 pub struct Loops {
@@ -35,6 +34,8 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 #[derive(Serialize)]
 pub struct WorkflowInfo {
     name: String,
+    /// The name as typed at setup ("Tag issues"); `name` is the folder (slug) every command takes.
+    title: String,
     cases: usize,
     has_cases: bool,
     running: bool,
@@ -44,6 +45,8 @@ pub struct WorkflowInfo {
 #[derive(Serialize)]
 pub struct WorkflowFiles {
     has_cases: bool,
+    /// The job's own loop settings (from its Harness practice), so Details starts from them, not from defaults.
+    settings: Option<LoopSettings>,
     workflow: String,
     instructions: String,
     failures: String,
@@ -54,7 +57,7 @@ pub struct WorkflowFiles {
     rounds: Vec<Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct LoopSettings {
     pub rounds: usize,
     pub repeats: usize,
@@ -84,6 +87,7 @@ pub fn workflow_list(loops: State<'_, Loops>) -> Result<Vec<WorkflowInfo>, Strin
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(wf) = Workflow::open(&home(), &name) else { continue };
         out.push(WorkflowInfo {
+            title: rinne_core::harness::title(&wf),
             cases: wf.cases().map(|c| c.len()).unwrap_or(0),
             has_cases: wf.has_cases(),
             running: loops.running.lock().unwrap().get(&name).is_some_and(|h| !h.inner().is_finished()),
@@ -135,6 +139,7 @@ pub fn workflow_read(name: String) -> Result<WorkflowFiles, String> {
     }
     Ok(WorkflowFiles {
         has_cases: wf.has_cases(),
+        settings: crate::harness::practice_settings(&rinne_core::harness::meta(&wf)),
         workflow: r("workflow.md"),
         instructions: r("worker/CLAUDE.md"),
         failures: r("failures.md"),
@@ -169,8 +174,8 @@ pub fn workflow_save(name: String, file: String, text: String, loops: State<'_, 
 }
 
 #[tauri::command(async)]
-pub fn loop_start(name: String, settings: LoopSettings, on_event: Channel<LoopEvent>, loops: State<'_, Loops>, app: tauri::AppHandle) -> Result<(), String> {
-    start(&app, &loops, name, settings, Some(on_event))
+pub fn loop_start(name: String, settings: LoopSettings, loops: State<'_, Loops>, app: tauri::AppHandle) -> Result<(), String> {
+    start(&app, &loops, name, settings)
 }
 
 /// The Claude and Python a loop uses, found on the user's login PATH.
@@ -185,9 +190,10 @@ pub fn base_config() -> Result<LoopConfig, String> {
     })
 }
 
-/// Start a loop. Its events go to `sink` (the Details tabs) and, as plain story lines, to the Harness page
-/// (`harness-story` event, saved in runs/story.jsonl).
-pub fn start(app: &tauri::AppHandle, loops: &Loops, name: String, settings: LoopSettings, sink: Option<Channel<LoopEvent>>) -> Result<(), String> {
+/// Start a loop. Every loop, whoever started it (Details, a Harness practice, an Undo's re-check), sends its events
+/// to every window as `loop-event` {name, event} (the shared live state: Details, the rail, Inbox, Dock count) and,
+/// as plain story lines, to the Harness page (`harness-story`, saved in runs/story.jsonl).
+pub fn start(app: &tauri::AppHandle, loops: &Loops, name: String, settings: LoopSettings) -> Result<(), String> {
     let wf = Workflow::open(&home(), &name).map_err(s)?;
     if !wf.has_cases() {
         return Err(format!("{name} has no labelled cases yet. Add them in Set up before running the loop."));
@@ -216,11 +222,11 @@ pub fn start(app: &tauri::AppHandle, loops: &Loops, name: String, settings: Loop
         ..base
     };
     let story = std::sync::Mutex::new(crate::harness::story_for(&wf, &key));
-    let (sw, app, ch, n) = (Workflow::open(&home(), &name).map_err(s)?, app.clone(), sink.clone(), name.clone());
+    let (sw, app, n) = (Workflow::open(&home(), &name).map_err(s)?, app.clone(), name.clone());
     let h = tauri::async_runtime::spawn(async move {
         let tell = move |ev: LoopEvent| {
             crate::harness::tell(&app, &sw, &n, &mut story.lock().unwrap(), &ev);
-            if let Some(c) = &ch { let _ = c.send(ev); }
+            let _ = app.emit("loop-event", serde_json::json!({"name": n, "event": ev}));
         };
         let tell = std::sync::Arc::new(tell);
         let t2 = std::sync::Arc::clone(&tell);
@@ -246,6 +252,7 @@ pub async fn loop_stop(name: String, loops: State<'_, Loops>, app: tauri::AppHan
         loops.reviews.lock().unwrap().remove(&name);
         if was_running {
             crate::harness::tell_line(&app, &wf, &name, "stopped", "stopped", serde_json::json!({}));
+            let _ = app.emit("loop-event", serde_json::json!({"name": name, "event": {"type": "Stopped"}}));
         }
     }
     Ok(())

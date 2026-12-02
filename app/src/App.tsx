@@ -13,7 +13,7 @@ import { AllSessions } from "./pages/sessions/AllSessions";
 import Schedules from "./pages/Schedule";
 import { listWorkspaces, WsInfo } from "./pages/Sessions";
 import { Cmd, Palette, Shortcuts } from "./shell/Palette";
-import { useRunning, useFinished } from "./pages/loopStore";
+import { useIdeas, useRunning, useFinished } from "./pages/loopStore";
 import { STATUS } from "./status";
 import { Approval, Inbox, usePending } from "./pages/Inbox";
 import { Library } from "./pages/Library";
@@ -72,6 +72,7 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const running = useRunning();
   const finished = useFinished();
+  const ideas = useIdeas();
   const pending = usePending();
   const waiting = [...new Set(pending.map((p) => p.session))];
 
@@ -99,7 +100,10 @@ export default function App() {
     if (b.terminal && b.state === "live" && (b.asking || b.folder_ask) && !waiting.includes(b.terminal) && !asks.some((a) => a.term === b.terminal))
       asks.push({ term: b.terminal, name: b.name, route: { page: "bots", bot: b.slug }, what: b.asking ? t("asks you something") : t("asks to add a folder") });
   }
-  const nameOf = (term: string) => bots.find((b) => b.terminal === term)?.name ?? who(term);
+  // A Harness job whose coach waits on Ask me: it needs you like a question does (Inbox, rail, Dock, notice, footer).
+  const titleOf = (job: string) => workflows.find((w) => w.name === job)?.title || job;
+  for (const i of ideas) asks.push({ term: `job:${i.name}`, name: titleOf(i.name), route: { page: "workflow", name: i.name }, what: t("has an idea waiting for your answer"), idea: { job: i.name, reason: i.idea.reason, diff: i.idea.diff } });
+  const nameOf = (term: string) => asks.find((a) => a.term === term)?.name ?? bots.find((b) => b.terminal === term)?.name ?? who(term);
 
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
   // `kind` goes on to Settings' own choice; a bot's choice and mute come first.
@@ -179,7 +183,7 @@ export default function App() {
     { group: t("Action"), label: t("Show the welcome again"), run: () => go({ page: "onboarding" }) },
     ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: t("Session · {slug}", { slug: w.slug }), label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
     ...bots.map((b) => ({ group: t("Bot"), label: b.name, run: () => go({ page: "bots", bot: b.slug }) })),
-    ...workflows.map((w) => ({ group: t("Workflow"), label: w.name, run: () => go({ page: "workflow", name: w.name }) })),
+    ...workflows.map((w) => ({ group: t("Harness job"), label: w.title || w.name, run: () => go({ page: "workflow", name: w.name }) })),
   ];
   const small = { color: "inherit", minHeight: 24, padding: "0 8px" };
   const banner = <>
@@ -188,7 +192,7 @@ export default function App() {
       {/terminal engine/.test(error) && <button className="btn btn--ghost btn--sm" style={small} onClick={() => { setError(""); setReload((r) => r + 1); }}>{t("Retry")}</button>}
       <button className="btn btn--ghost btn--sm" style={small} aria-label={t("Dismiss")} onClick={() => setError("")}>✕</button></div>}
   </>;
-  const title = route.page === "workflow" ? t("Harness · {name}", { name: route.name }) : TITLES[route.page];
+  const title = route.page === "workflow" ? t("Harness · {name}", { name: titleOf(route.name) }) : TITLES[route.page];
   let page: React.ReactNode = null;
   switch (route.page) {
     case "home": page = <Home asks={asks} onError={setError} />; break;
@@ -197,7 +201,7 @@ export default function App() {
     case "harness": page = <HarnessHome onError={setError} />; break;
     case "newworkflow": page = <NewJob draft={route.draft} template={route.template} step={route.step} onError={setError} />; break;
     case "workflow": page = <JobPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
-    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: t("Loop done · see the rounds and the final check"), route: { page: "workflow", name: n } }))} />; break;
+    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} onError={setError} finished={finished.map((n) => ({ title: t("{name} finished practising", { name: titleOf(n) }), sub: t("See what it learned and how often it is right now"), route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
@@ -228,7 +232,7 @@ export default function App() {
           activeItem={route.page === "workflow" ? route.name : route.page === "bots" ? route.bot : undefined}
           inboxCount={waiting.length + asks.length}
           bots={bots.filter((b) => !b.hidden).map((b) => { const st = justTrusted(b.terminal) && b.activity === "trust" ? "working" : botStatus(b, !!b.terminal && waiting.includes(b.terminal)); return { name: b.slug, label: b.name, state: st === "working" ? "running" : st === "needs" ? "waiting" : "idle", note: st === "working" || st === "finished" ? STATUS[st].label : undefined, count: st === "needs" ? Math.max(1, pending.filter((p) => p.session === b.terminal).length) : undefined }; })}
-          workflows={workflows.map((w) => ({ name: w.name, label: w.name, state: running.includes(w.name) ? "running" : "idle", note: running.includes(w.name) ? STATUS.working.label : undefined }))}
+          workflows={workflows.map((w) => { const waits = ideas.some((i) => i.name === w.name), runs = running.includes(w.name); return { name: w.name, label: w.title || w.name, state: waits ? "waiting" : runs ? "running" : "idle", note: waits ? STATUS.needs.label : runs ? STATUS.working.label : undefined, count: waits ? 1 : undefined }; })}
           theme={theme}
           onTheme={flipTheme}
         />
@@ -237,7 +241,7 @@ export default function App() {
           <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div>
           <Attention
             items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> {" "}{t("wants your approval")}</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> {askWhat(a)}</>, route: a.route })))}
-            summary={running.length ? { text: (running.length > 1 ? t("{n} loops running", { n: running.length }) : t("1 loop running")), route: { page: "workflow", name: running[0] } } : undefined}
+            summary={running.length ? { text: (running.length > 1 ? t("{n} Harness jobs practising", { n: running.length }) : t("{name} is practising", { name: titleOf(running[0]) })), route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
         {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}

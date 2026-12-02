@@ -1,4 +1,4 @@
-import { invoke, Channel } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n";
 
 export type Paired = { gain: number; lo: number; hi: number; n: number };
@@ -9,7 +9,9 @@ export type LoopEvent =
   | { type: "RunDone"; done: number; total: number }
   | { type: "Review"; round: number; reason: string; predict: string; diff: string }
   | ({ type: "RoundDone" } & RoundResult)
-  | ({ type: "Done" } & LoopSummary);
+  | ({ type: "Done" } & LoopSummary)
+  /** Sent by loop_stop (not by the loop itself). */
+  | { type: "Stopped" };
 export type RunScore = { n: number; score: number; failed: string[]; output: string };
 export type Batch = Record<string, RunScore[]>;
 /** `name` is the job's folder (slug) every command takes; `title` the name as typed ("Tag issues"), for people. */
@@ -17,6 +19,8 @@ export type WorkflowInfo = { name: string; title: string; cases: number; has_cas
 export type WorkflowFiles = {
   has_cases: boolean; workflow: string; instructions: string; failures: string; journal: string; proposals: string;
   summary: LoopSummary | null; baseline: Batch | null; rounds: { round: number; scores: { old: Batch; new: Batch } | null }[];
+  /** The job's own loop settings (its Harness practice); null for a job made without one. */
+  settings: LoopSettings | null;
 };
 export type LoopSettings = { rounds: number; repeats: number; parallel: number; model: string; tuner_model: string; review: boolean };
 export type Proposal = { round: number; reason: string; predict: string; diff: string };
@@ -28,11 +32,8 @@ export const api = {
   workflowCreate: (a: { name: string; instructions: string; scorePy: string; casesPath: string; holdout: number }) => invoke<void>("workflow_create", a),
   workflowRead: (name: string) => invoke<WorkflowFiles>("workflow_read", { name }),
   workflowSave: (name: string, file: "workflow" | "instructions" | "failures", text: string) => invoke<void>("workflow_save", { name, file, text }),
-  loopStart: (name: string, settings: LoopSettings, onEvent: (e: LoopEvent) => void) => {
-    const ch = new Channel<LoopEvent>();
-    ch.onmessage = onEvent;
-    return invoke<void>("loop_start", { name, settings, onEvent: ch });
-  },
+  /** Its events come to every window as `loop-event` (pages/loopStore.ts), like every other loop's. */
+  loopStart: (name: string, settings: LoopSettings) => invoke<void>("loop_start", { name, settings }),
   loopStop: (name: string) => invoke<void>("loop_stop", { name }),
   workflowAddCases: (a: { name: string; scorePy: string; casesPath: string; holdout: number }) => invoke<void>("workflow_add_cases", a),
   loopReview: (name: string, test: boolean) => invoke<void>("loop_review", { name, test }),

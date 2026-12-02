@@ -8,6 +8,8 @@ import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
 import { TABLE_WRITE, TableWrite, tableWriteSummary } from "./bots/TableWrite";
 import { CallDiff, FILE_TOOLS } from "./project/Changes";
+import { Diff } from "./harness/parts";
+import { answerReview } from "./loopStore";
 import { t } from "../i18n";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
@@ -45,9 +47,15 @@ export function describe(p: Pending): { kind: string; title: string; body: strin
 const ago = (ms: number) => `waiting ${since(ms)}`;
 
 /** I1 · Inbox */
-export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: string; sub: string; route: Route }[] }) {
+export function Inbox({ asks: all, finished, onError }: { asks: Ask[]; finished: { title: string; sub: string; route: Route }[]; onError: (m: string) => void }) {
   const go = useNav();
   const items = usePending();
+  const ideas = all.filter((a) => a.idea), asks = all.filter((a) => !a.idea);
+  const [busy, setBusy] = useState("");
+  async function answer(job: string, keep: boolean) {
+    setBusy(job);
+    try { await answerReview(job, keep); } catch (e) { onError(failed(keep ? t("try the idea") : t("skip the idea"), e)); } finally { setBusy(""); }
+  }
   const sessions = [...new Set(items.map((p) => p.session))];
   const [wss, setWss] = useState<WsInfo[]>([]);
   useEffect(() => { listWorkspaces().then(setWss).catch(() => {}); }, []);
@@ -62,7 +70,7 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
       <span style={{ fontWeight: 600, color: "var(--ink-2)" }}>{cta} ›</span>
     </a>
   );
-  if (!items.length && !asks.length && !finished.length && !conflicts.length) {
+  if (!items.length && !all.length && !finished.length && !conflicts.length) {
     return (
       <div className="main">
         <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{t("Nothing needs you right now.")}</p></div></header>
@@ -72,7 +80,7 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
   }
   return (
     <div className="main">
-      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + asks.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} {" "}{t("finished")}</p></div></header>
+      <header className="header"><div className="titles"><h1>{t("Inbox")}</h1><p className="sub">{sessions.length + all.length + conflicts.length} {" "}{t("need you ·")}{" "}{finished.length} {" "}{t("finished")}</p></div></header>
       {items.length > 0 && (
         <section className="card card--list">
           <div className="li"><h2>{t("Approvals · {length}", { length: items.length })}</h2><span className="small">{t("Nothing leaves your own copy until you approve")}</span></div>
@@ -81,6 +89,23 @@ export function Inbox({ asks, finished }: { asks: Ask[]; finished: { title: stri
             const d = describe(mine[0]);
             return row(s, "var(--warn-dot)", mine.length > 1 ? t("{title} and {x} more", { title: d.title, x: mine.length - 1 }) : d.title, `${who(s)} · ${ago(mine[0].since_ms)}`, t("Review"), () => go({ page: "inbox", approve: s } as Route));
           })}
+        </section>
+      )}
+      {ideas.length > 0 && (
+        <section className="card card--list">
+          <div className="li"><h2>{t("Ideas to try · {length}", { length: ideas.length })}</h2><span className="small">{t("A Harness job waits for your answer before it tries a change")}</span></div>
+          {ideas.map((a) => (
+            <div key={a.term} className="li" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+              <span className="row" style={{ gap: 8 }}><span className="dot" style={{ background: "var(--warn-dot)" }} /><b style={{ flex: 1, minWidth: 0 }}>{t("{name}: the coach suggests a change", { name: a.name })}</b><a onClick={() => go(a.route)}>{t("Open the job ›")}</a></span>
+              {a.idea!.reason && <span className="small">{a.idea!.reason}</span>}
+              {a.idea!.diff && <Diff diff={a.idea!.diff} />}
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <button type="button" className="btn btn--primary btn--sm" disabled={busy === a.idea!.job} onClick={() => answer(a.idea!.job, true)}>{t("Keep trying it")}</button>
+                <button type="button" className="btn btn--secondary btn--sm" disabled={busy === a.idea!.job} onClick={() => answer(a.idea!.job, false)}>{t("Skip this idea")}</button>
+                <span className="small">{t("If you try it, it is kept only when your examples show it helps.")}</span>
+              </div>
+            </div>
+          ))}
         </section>
       )}
       {asks.length > 0 && (
