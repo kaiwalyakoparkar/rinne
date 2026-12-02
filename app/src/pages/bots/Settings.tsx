@@ -10,6 +10,7 @@ import { Confirm } from "./Roster";
 import { bytes } from "./rows";
 import { TableList } from "./Tables";
 import { ExportBot } from "./Transfer";
+import { TaughtList } from "./Teach";
 import { TableRef } from "./table";
 import { canSpeak, hush, speak, useVoices, Voice, voicePref } from "./voice";
 
@@ -141,7 +142,7 @@ export function Settings({ b, onTable, onClose, onRefresh, onError }: { b: BotIn
         <Sec title="Model and effort"><ModelEffort b={f} set={set} backup /></Sec>
         <Sec title="Instructions"><label className="field">What it helps with<textarea className="textarea" rows={8} value={f.job} onChange={(e) => set({ ...f, job: e.target.value })} /></label><span className="small">Kept in bot.md. A chat keeps the instructions it began with: new ones apply from the next new chat.</span><button className="btn btn--secondary btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => invoke("bot_reveal", { slug: b.slug, what: "bot" }).catch((e) => onError(failed("open Finder", e)))}>Show bot.md in Finder</button></Sec>
         <Sec title="Memories"><Memories b={b} onError={onError} /></Sec>
-        <Sec title="Skills"><Skills b={b} f={f} set={set} onError={onError} /></Sec>
+        <Sec title="Skills"><TaughtList slug={b.slug} onError={onError} /><Skills b={b} f={f} set={set} onError={onError} /></Sec>
         <Sec title="Tables"><TableList bot={b.slug} onOpen={onTable} onError={onError} /></Sec>
         <Sec title="Files"><FilesSec b={b} onError={onError} /></Sec>
         <Sec title="Routines"><BotRoutines bot={b.slug} onError={onError} /></Sec>

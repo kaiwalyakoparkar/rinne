@@ -335,7 +335,7 @@ fn system_prompt(b: &Bot, memory_path: &Path, memory: &str) -> String {
     if b.plan_first {
         s += "\nBefore you change anything, show a short plan and wait for the user to say go.\n";
     }
-    s + &format!("\nYour notes so far:\n{memory}")
+    s + &bots::taught_note(&home(), &b.slug) + &format!("\nYour notes so far:\n{memory}")
 }
 
 // ---- start, stop ----
@@ -1070,12 +1070,10 @@ pub async fn bot_allow_folder(slug: String, folder: String, st: State<'_, AppSta
 /// A one-shot answer about this chat that never enters it: no tools, nothing saved, the prompt on stdin.
 #[tauri::command]
 pub async fn bot_side_question(slug: String, question: String) -> Result<String, String> {
-    use tokio::io::AsyncWriteExt;
     if question.trim().is_empty() {
         return Err("Write a question first.".into());
     }
     let b = bots::read(&home(), &slug).map_err(e)?;
-    let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
     let mut talk = String::new();
     if let Some(c) = chat_of(&slug) {
         let items: Vec<&Item> = c.items.iter().filter(|i| i.kind != "step").collect();
@@ -1084,9 +1082,17 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
         }
     }
     let prompt = format!("You are {}, {}. Answer the user's side question briefly, from the conversation below and what you know. You have no tools here.\n\nConversation so far:\n{talk}\nSide question: {}", b.name, b.role, question.trim());
+    one_shot(&b, &prompt).await
+}
+
+/// One `claude -p` answer with no tools, nothing saved, the prompt on stdin, run in the bot's own folder.
+async fn one_shot(b: &Bot, prompt: &str) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt;
+    let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
+    let slug = &b.slug;
     let mut cmd = tokio::process::Command::new(claude);
     cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(&b.model, "")?);
-    cmd.current_dir(bots::dir(&home(), &slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
+    cmd.current_dir(bots::dir(&home(), slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
     for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         cmd.env_remove(k);
     }
@@ -1100,6 +1106,78 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
         return Err(format!("Claude Code gave no answer: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(&text)));
     }
     Ok(text)
+}
+
+// ---- teach (H6) ----
+
+/// A chat as plain lines for a prompt: what you asked, what it did (tool steps), what it answered; the newest part.
+fn as_text(c: &Chat, bot: &str) -> String {
+    let lines: Vec<String> = c.items.iter().map(|i| match i.kind.as_str() {
+        "user" => format!("User: {}", i.text.chars().take(3000).collect::<String>()),
+        "step" => format!("  [step] {}{}", i.text, if i.step.as_ref().is_some_and(|s| s.failed) { " (failed)" } else { "" }),
+        _ => format!("{bot}: {}", i.text.chars().take(3000).collect::<String>()),
+    }).collect();
+    let mut out = String::new();
+    for l in lines.iter().rev() {
+        if out.len() + l.len() > 60_000 { break; }
+        out = format!("{l}\n{out}");
+    }
+    out
+}
+
+/// Turn a finished chat (`chat` = its id, None = the running one) into a draft skill. Nothing is saved: you read and
+/// edit the draft first.
+#[tauri::command]
+pub async fn bot_teach_draft(slug: String, chat: Option<String>) -> Result<String, String> {
+    let b = bots::read(&home(), &slug).map_err(e)?;
+    let c = match chat {
+        Some(id) => { let f = chat_files(&slug)?.into_iter().find(|f| f.id == id).ok_or("That chat is gone.")?; parsed(&f.path, &f.copy) }
+        None => chat_of(&slug).ok_or("This bot has no chat yet.")?,
+    };
+    if c.items.iter().filter(|i| i.kind == "user").count() == 0 {
+        return Err("This chat has nothing to learn from yet.".into());
+    }
+    let prompt = format!(
+        "Below is a finished chat between the user and {name}, a bot. Write a reusable skill from it: how to do this kind of task \
+         again, the way the user wanted it, including corrections the user made. Output only the skill file, in this form:\n\n\
+         ---\nname: <short-name-with-dashes>\ndescription: <one line: when to use this skill>\n---\n\n# <Title>\n\n## When\n...\n## Steps\n1. ...\n## Watch out\n- ...\n\n\
+         Keep it short and concrete. Leave out names, secrets and one-off details.\n\nThe chat:\n{}",
+        as_text(&c, &b.name), name = b.name
+    );
+    one_shot(&b, &prompt).await
+}
+
+/// The name a draft gives itself (its front matter), made safe; "" when it gives none.
+fn draft_name(text: &str) -> String {
+    let n = text.lines().find_map(|l| l.strip_prefix("name:")).map(|n| bots::slugify(n.trim())).unwrap_or_default();
+    n.chars().take(60).collect::<String>().trim_end_matches('-').to_owned()
+}
+
+#[derive(Serialize)]
+pub struct Taught {
+    name: String,
+    text: String,
+}
+
+#[tauri::command(async)]
+pub fn bot_taught(slug: String) -> Result<Vec<Taught>, String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    Ok(bots::taught(&home(), &slug).into_iter().map(|(name, text)| Taught { name, text }).collect())
+}
+
+/// Save a skill you read and edited into the bot's own skills/ folder. It applies from its next new chat.
+#[tauri::command(async)]
+pub fn bot_teach_save(slug: String, name: String, text: String) -> Result<String, String> {
+    let name = if name.trim().is_empty() { draft_name(&text) } else { name.trim().to_owned() };
+    bots::teach(&home(), &slug, &name, &text).map_err(e)?;
+    Ok(name)
+}
+
+/// A taught skill → Trash.
+#[tauri::command(async)]
+pub fn bot_taught_delete(slug: String, name: String) -> Result<(), String> {
+    bots::read(&home(), &slug).map_err(e)?;
+    trash(&bots::taught_path(&home(), &slug, &name).map_err(e)?)
 }
 
 // ---- settings: memories, skills, files ----
@@ -1401,6 +1479,14 @@ mod tests {
         assert!(turn_of("one-turn-b").try_lock_owned().is_ok());
         drop(a);
         assert!(turn_of("one-turn-a").try_lock_owned().is_ok());
+    }
+
+    #[test]
+    fn a_draft_names_itself_safely() {
+        assert_eq!(draft_name("---\nname: Weekly Report!\ndescription: x\n---"), "weekly-report");
+        assert_eq!(draft_name("name: ../../etc"), "etc");
+        assert_eq!(draft_name("# no front matter"), "");
+        assert!(bots::valid_taught(&draft_name(&format!("name: {}", "a".repeat(200)))));
     }
 
     #[test]

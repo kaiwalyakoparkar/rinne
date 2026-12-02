@@ -15,6 +15,7 @@ import { duration, Item, rowsOf } from "./rows";
 import { BotInfo, ChatRow, ChatView, dayOf, pref, timeOf } from "./types";
 import { hush, speak, useSpeaking, voicePref } from "./voice";
 import { AttachChip, pasteFiles, useDrop } from "./attach";
+import { Teach } from "./Teach";
 
 const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔"];
 /** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
@@ -122,7 +123,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const [text, setText] = useState("");
   const [local, setLocal] = useState<{ text: string; at: number }[]>([]);
   const [files, setFiles] = useState<string[]>([]);
-  const [pop, setPop] = useState<"chats" | "pins" | "side" | null>(null);
+  const [pop, setPop] = useState<"chats" | "pins" | "side" | "teach" | null>(null);
   const [find, setFind] = useState<string | null>(null);
   const [hitAt, setHitAt] = useState(0);
   const [jump, setJump] = useState<string | null>(null);
@@ -237,6 +238,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
           <button className="btn--icon" aria-label="New chat" title="New chat" disabled={!!busy} onClick={newChat}>{icons.plus}</button>
           <Menu label="More" icon={icons.more}>{(close) => <>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("side"); }}>Side question</button>
+            {items.some((i) => i.kind === "user") && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("teach"); }}>Teach a skill from this chat…</button>}
             {b.workspace && b.terminal && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => go({ page: "sessions", session: b.terminal ?? undefined })}>Open session</button>}
             {live && !working && !blocked && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); run("bot_resume", {}, "resume the bot"); }}>Resume</button>}
             {(v?.hidden.length ?? 0) > 0 && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); Promise.all(v!.hidden.map((id) => invoke("bot_mark", { slug: b.slug, kind: "hide", id }))).then(() => load.current(), (e) => onError(failed("show hidden messages", e))); }}>Show {v!.hidden.length} hidden</button>}
@@ -250,6 +252,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
       <div className="bt-body">
         {pop === "chats" && <Chats b={b} view={v} onNew={newChat} onError={onError} onOpen={(r, msg) => { setPop(null); setChat(r.current ? null : r.id); if (msg) setJump(msg); }} />}
         {pop === "pins" && <div className="bt-chats card" role="dialog" aria-label="Pinned messages">{pins.map((p) => <div key={p.id} className="bt-row"><button className="bt-rowbtn" onClick={() => { setPop(null); setJump(p.id); }}><span className="sx-text"><span className="bt-clamp">{p.text}</span><span className="small">{dayOf(p.at)} {timeOf(p.at)}</span></span></button><button className="btn btn--ghost btn--sm" onClick={() => mark("pin", p.id)}>Unpin</button></div>)}{!pins.length && <p className="small" style={{ padding: 8 }}>Nothing pinned.</p>}</div>}
+        {pop === "teach" && <Teach slug={b.slug} chat={current ? null : v?.id ?? null} botName={b.name} onClose={() => setPop(null)} onError={onError} />}
         {pop === "side" && <form className="bt-chats card" role="dialog" aria-label="Side question" onSubmit={(e) => { e.preventDefault(); if (side.q.trim() && !side.busy) ask(); }}>
           <b>Side question</b><span className="small">One quick answer from this chat’s context. It does not enter the chat, and uses no tools.</span>
           <textarea className="textarea" rows={2} autoFocus aria-label="Side question" value={side.q} onChange={(e) => setSide({ ...side, q: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (side.q.trim() && !side.busy) ask(); } }} />

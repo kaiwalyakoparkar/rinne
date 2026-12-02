@@ -510,3 +510,4 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .bt-import { max-width: 560px; }
 .bt-import-body { max-height: 60vh; overflow: auto; gap: 10px; }
 .bt-import-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.bt-teach { width: min(640px, calc(100% - 32px)); overflow: auto; }
