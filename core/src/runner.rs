@@ -49,7 +49,9 @@ pub async fn call(c: &Call<'_>) -> Result<CallResult> {
     // dontAsk refuses anything not pre-approved, so these scoped rules are what limit where a run can write.
     // The walls and the reach-out check then catch anything that still slips through.
     cmd.arg("--tools").arg(c.tools);
-    cmd.arg("--allowedTools").args(c.allow.split_whitespace());
+    if !c.allow.trim().is_empty() {
+        cmd.arg("--allowedTools").args(c.allow.split_whitespace());
+    }
     cmd.arg("--").arg(c.prompt);
     cmd.current_dir(c.cwd).envs(c.env.iter().cloned()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(c.timeout, cmd.output())
@@ -97,6 +99,14 @@ const HARNESS: &str = "import json,sys\nd=json.load(sys.stdin)\ng={}\nexec(d['co
 
 /// Run the score code on one output. Returns (score 0–1, names of failed checks). Never sees a label it returns.
 pub async fn score(python: &Path, code: &str, output: &str, label: &Value) -> Result<(f64, Vec<String>)> {
+    let v = score_value(python, code, output, label).await?;
+    let s = v["score"].as_f64().ok_or_else(|| anyhow!("score code returned no number"))?;
+    let failed = v["failed"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned)).collect();
+    Ok((s.clamp(0.0, 1.0), failed))
+}
+
+/// What the score code printed, whole (Harness "Try the check" also shows its `reason`, which never reaches the tuner).
+pub async fn score_value(python: &Path, code: &str, output: &str, label: &Value) -> Result<Value> {
     let mut child = Command::new(python)
         .args(["-I", "-c", HARNESS])
         .stdin(Stdio::piped())
@@ -113,10 +123,7 @@ pub async fn score(python: &Path, code: &str, output: &str, label: &Value) -> Re
     if !out.status.success() {
         bail!("score code failed: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""));
     }
-    let v: Value = serde_json::from_slice(&out.stdout).context("score code must print {score, failed}")?;
-    let s = v["score"].as_f64().ok_or_else(|| anyhow!("score code returned no number"))?;
-    let failed = v["failed"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned)).collect();
-    Ok((s.clamp(0.0, 1.0), failed))
+    serde_json::from_slice(&out.stdout).context("score code must print {score, failed}")
 }
 
 #[cfg(test)]
