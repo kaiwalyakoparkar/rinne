@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { failed } from "../../api";
 import { listen } from "@tauri-apps/api/event";
-import { base, beside, FileNode, ide, IdeDiff, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
+import { base, beside, FileNode, ide, IdeDiff, ideSelect, OPEN_FILE, OpenFile, Place, proj, TabProps } from "./client";
 import { DiffView } from "./Code";
 import { hasDraft, Viewer } from "./Viewer";
 
@@ -125,7 +125,7 @@ export function ProjectFiles({ ws, onError, show }: TabProps & { show?: { at: st
         </div>
       </aside>
       <Grip label="Resize the file list" value={side} min={180} max={480} from="left" onChange={setSide} onReset={() => setSide(null)} />
-      {file ? <Viewer key={`${at}\n${file.rel}`} slug={slug} at={at} rel={file.rel} line={file.line} onError={onError} onMoved={(to) => { setVersion((v) => v + 1); setFile(to ? { rel: to } : null); setSel(to); }} />
+      {file ? <Viewer key={`${at}\n${file.rel}`} slug={slug} at={at} rel={file.rel} line={file.line} onError={onError} onSelect={ideSelect(slug, at, file.rel)} onMoved={(to) => { setVersion((v) => v + 1); setFile(to ? { rel: to } : null); setSel(to); }} />
         : <div className="empty" style={{ flex: 1 }}><p>Choose a file to read or edit it. A session's copy shows that session's work; Repo is your own folder.</p></div>}
     </div>
   );
@@ -152,12 +152,6 @@ export function FilePanel({ onError }: { onError: (m: string) => void }) {
     const un = listen("ide", load);
     return () => { un.then((f) => f()).catch(() => {}); };
   }, []);
-  const said = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const select = (sel: [number, number, number, number] | null, text: string) => {
-    if (!at) return;
-    clearTimeout(said.current);
-    said.current = setTimeout(() => ide.selection(at.slug, at.at, at.rel, sel, text).catch(() => {}), 250);
-  };
   const answer = async (d: IdeDiff, accept: boolean) => {
     setBusy(true);
     try { await ide.answer(d.id, accept); setDiffs((l) => l.filter((x) => x.id !== d.id)); } catch (e) { onError(failed(accept ? `save the change to ${base(d.rel)}` : "answer Claude Code", e)); } finally { setBusy(false); }
@@ -175,7 +169,7 @@ export function FilePanel({ onError }: { onError: (m: string) => void }) {
             <button className="btn btn--primary btn--sm" disabled={busy} autoFocus onClick={() => answer(d, true)}>Accept</button></div>
           <div className="pj-vbody"><DiffView patch={d.patch} side={false} /></div>
         </section>
-      ) : at && <Viewer key={`${at.slug}\n${at.at}\n${at.rel}\n${at.n}`} slug={at.slug} at={at.at} rel={at.rel} line={at.line} onError={onError} onSelect={select} onClose={() => setAt(null)} onMoved={(to) => setAt(to ? { ...at, rel: to, line: undefined } : null)} />}
+      ) : at && <Viewer key={`${at.slug}\n${at.at}\n${at.rel}\n${at.n}`} slug={at.slug} at={at.at} rel={at.rel} line={at.line} onError={onError} onSelect={ideSelect(at.slug, at.at, at.rel)} onClose={() => setAt(null)} onMoved={(to) => setAt(to ? { ...at, rel: to, line: undefined } : null)} />}
     </aside>
   </>;
 }

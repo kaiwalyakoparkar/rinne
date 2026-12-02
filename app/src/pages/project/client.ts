@@ -70,6 +70,13 @@ export const ide = {
   /** Lines and characters from 0: [start line, start char, end line, end char]; null = just the open file. */
   selection: (slug: string, at: string, rel: string, sel: [number, number, number, number] | null, text: string) => invoke<void>("ide_selection", { slug, at, rel, sel, text }),
 };
+let selTimer: ReturnType<typeof setTimeout> | undefined;
+/** A Viewer's onSelect for a file: tells the editor link a quarter second after the last change (Rinne sends it only to
+ * a linked session whose own copy holds the file). */
+export const ideSelect = (slug: string, at: string, rel: string) => (sel: [number, number, number, number] | null, text: string) => {
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => ide.selection(slug, at, rel, sel, text).catch(() => {}), 250);
+};
 /** Line and character (from 0) of a position in text. */
 export const lineChar = (text: string, pos: number): [number, number] => { const before = text.slice(0, pos).split("\n"); return [before.length - 1, before[before.length - 1].length]; };
 

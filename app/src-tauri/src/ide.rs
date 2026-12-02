@@ -106,8 +106,12 @@ impl Ide {
         loop {
             match ws.read() {
                 Ok(Message::Text(t)) => {
-                    if let Some(out) = serde_json::from_str::<Value>(t.as_str()).ok().and_then(|m| self.handle(id, &m)) {
-                        if ws.send(Message::text(out.to_string())).is_err() { return; }
+                    let m = serde_json::from_str::<Value>(t.as_str()).ok();
+                    note("in", m.as_ref(), t.len());
+                    if let Some(out) = m.and_then(|m| self.handle(id, &m)) {
+                        let out = out.to_string();
+                        note("out", serde_json::from_str(&out).ok().as_ref(), out.len());
+                        if ws.send(Message::text(out)).is_err() { return; }
                     }
                 }
                 Ok(Message::Close(_)) => return,
@@ -116,6 +120,7 @@ impl Ide {
                 Err(_) => return,
             }
             while let Ok(out) = rx.try_recv() {
+                note("out", serde_json::from_str(&out).ok().as_ref(), out.len());
                 if ws.send(Message::text(out)).is_err() { return; }
             }
             match ws.flush() {
@@ -217,11 +222,14 @@ impl Ide {
     }
 
     /// The file panel's file and selection, to the sessions of that project only.
-    pub fn selection(&self, slug: &str, path: &Path, sel: Option<[u32; 4]>, text: &str) {
+    /// Only to the session whose own copy holds the file. Claude Code 2.1.334 drops a selection_changed without
+    /// selection.start and .end, so a file that is only open goes as an empty selection at its start.
+    pub fn selection(&self, path: &Path, sel: Option<[u32; 4]>, text: &str) {
         let at = |l: u32, c: u32| json!({"line": l, "character": c});
-        let selection = sel.map(|[a, b, c, d]| json!({"start": at(a, b), "end": at(c, d), "isEmpty": a == c && b == d}));
-        let msg = json!({"jsonrpc": "2.0", "method": "selection_changed", "params": {"selection": selection, "text": text.chars().take(100_000).collect::<String>(), "filePath": path}}).to_string();
-        for c in self.conns.lock().unwrap().values().filter(|c| c.sess.as_ref().is_some_and(|s| s.slug == slug)) {
+        let [a, b, c, d] = sel.unwrap_or([0; 4]);
+        let file_url = format!("file://{}", path.to_string_lossy().split('/').map(url_part).collect::<Vec<_>>().join("/"));
+        let msg = json!({"jsonrpc": "2.0", "method": "selection_changed", "params": {"selection": {"start": at(a, b), "end": at(c, d), "isEmpty": a == c && b == d}, "text": text.chars().take(100_000).collect::<String>(), "filePath": path, "fileUrl": file_url}}).to_string();
+        for c in self.conns.lock().unwrap().values().filter(|c| c.sess.as_ref().is_some_and(|s| path.starts_with(&s.copy))) {
             let _ = c.tx.send(msg.clone());
         }
     }
@@ -267,6 +275,42 @@ fn patch(old: &str, new: &str, rel: &str) -> Result<String, String> {
     })();
     let _ = std::fs::remove_dir_all(&t);
     r
+}
+
+/// A path part for a file:// URL: anything but plain letters percent-encoded.
+fn url_part(p: &str) -> String {
+    p.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Debug log of the editor link: direction, method (or reply id) and size only, never file text. Owner-only, kept
+/// under 1 MB by moving the old one to ide.log.1. Off until the link starts in the app (never in tests).
+static LOG: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn note(dir: &str, m: Option<&Value>, size: usize) {
+    let Some(p) = LOG.lock().unwrap().clone() else { return };
+    let what = m.map_or("(not JSON)".to_string(), |m| match (m["method"].as_str(), m.get("id")) {
+        (Some(x), _) if x == "tools/call" => format!("tools/call {}", m["params"]["name"].as_str().unwrap_or("?")),
+        (Some(x), _) => x.to_string(),
+        (None, Some(id)) => format!("reply to {id}{}", if m.get("error").is_some() { " (error)" } else { "" }),
+        _ => "?".into(),
+    });
+    log_line(&p, &format!("{} {dir} {what} {size} bytes", now_s()));
+}
+
+fn now_s() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+pub(crate) fn log_line(p: &Path, line: &str) {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    if let Some(d) = p.parent() { let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d); }
+    if std::fs::metadata(p).is_ok_and(|m| m.len() > 1024 * 1024) {
+        let _ = std::fs::rename(p, p.with_extension("log.1"));
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(p) {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------- the app
@@ -320,6 +364,7 @@ pub fn init(app: tauri::AppHandle) {
 /// A session of a project with the switch on is starting in `copy`: the port for CLAUDE_CODE_SSE_PORT. Starts the
 /// server the first time, and writes the lock file with this copy in it now.
 pub fn launching(copy: &Path) -> Result<u16, String> {
+    *LOG.lock().unwrap() = Some(home().join("logs").join("ide.log"));
     let ide = {
         let mut g = IDE.lock().unwrap();
         match g.as_ref() {
@@ -371,7 +416,7 @@ pub fn ide_selection(slug: String, at: String, rel: String, sel: Option<[u32; 4]
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
     if !project::state(&ws).is_ok_and(|s| s.ide) { return Ok(()) }
     let (path, _) = project::open(&project::root(&ws, &at).map_err(|e| format!("{e:#}"))?, &rel).map_err(|e| format!("{e:#}"))?;
-    ide.selection(&slug, &path, sel, &text);
+    ide.selection(&path, sel, &text);
     Ok(())
 }
 
@@ -393,6 +438,20 @@ mod tests {
     fn call(ws: &mut WebSocket<TcpStream>, v: Value) -> Value {
         ws.send(Message::text(v.to_string())).unwrap();
         loop { if let Message::Text(t) = ws.read().unwrap() { return serde_json::from_str(t.as_str()).unwrap(); } }
+    }
+
+    #[test]
+    fn the_debug_log_is_owner_only_and_rotates_at_1_mb() {
+        let d = std::env::temp_dir().join(format!("rinne-ide-log-{}", std::process::id()));
+        let p = d.join("logs/ide.log");
+        log_line(&p, "one");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::write(&p, vec![b'x'; 1024 * 1024 + 1]).unwrap();
+        log_line(&p, "two");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "two\n");
+        assert!(d.join("logs/ide.log.1").exists());
+        assert_eq!(url_part("a b%"), "a%20b%25");
     }
 
     #[test]
@@ -467,8 +526,8 @@ mod tests {
         assert_eq!(both, [Some(7), Some(8)]);
         assert!([&r7, &r8].iter().all(|r| r["result"]["content"][0]["text"] == "TAB_CLOSED"));
         assert!(ide.diffs().is_empty());
-        ide.selection("other", Path::new("/x"), None, "");
-        ide.selection("lantern", &copy.join("src/a.rs"), Some([0, 0, 0, 3]), "one");
+        ide.selection(Path::new("/x/a.rs"), None, ""); // not in its copy: not sent
+        ide.selection(&copy.join("src/a.rs"), Some([0, 0, 0, 3]), "one");
         let r = loop { if let Message::Text(t) = ws.read().unwrap() { break serde_json::from_str::<Value>(t.as_str()).unwrap(); } };
         assert_eq!((r["method"].as_str(), r["params"]["text"].as_str(), r["params"]["selection"]["end"]["character"].as_u64()), (Some("selection_changed"), Some("one"), Some(3)));
 
