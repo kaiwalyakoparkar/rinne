@@ -34,7 +34,7 @@ function AgentRows({ env, onRecheck }: { env: EnvCheck | null; onRecheck: () => 
     <div className="card card--list">
       <div className="li"><Tile ch="C" logo="claude" /><span style={{ flex: 1 }}><b>{t("Claude Code")}</b><br /><span className="small">{!env ? t("Checking…") : env.claude_found ? t("Found on this Mac{x}. Uses your own sign-in.", { x: env.claude_version ? ` · ${env.claude_version}` : "" }) : t("Not found. Install Claude Code, then check again.")}</span></span>
         {env && <Ok yes={env.claude_found && env.claude_signed_in} ok={t("Signed in")} no={env.claude_found ? t("Not signed in") : t("Not found")} />}</div>
-      {env?.claude_found && !env.claude_signed_in && <div className="li small">{t("Run")}{" "}<span className="mono">claude</span> {" "}{t("in a terminal and sign in, then")}{" "}<a onClick={onRecheck}>{t("check again")}</a>.</div>}
+      {env?.claude_found && !env.claude_signed_in && <div className="li small">{t("Run {cmd} in a terminal and sign in, then {again}.", { cmd: <span className="mono">claude</span>, again: <a onClick={onRecheck}>{t("check again")}</a> })}</div>}
       <div className="li"><Tile ch="X" /><span style={{ flex: 1 }}><b>{t("Codex")}</b><br /><span className="small">{t("Coming in a later version")}</span></span><span className="chip chip--neutral">{t("Planned")}</span></div>
       <div className="li"><Tile ch={t("Py")} /><span style={{ flex: 1 }}><b>{t("Python 3.10+")}</b><br /><span className="small">{t("Runs score code for the loop.")}{env?.python_version ? t(" Found {python_version}.", { python_version: env.python_version }) : ""}</span></span>
         {env && <Ok yes={env.python_ok} ok={t("Ready")} no={env.python_found ? t("Too old") : t("Not found")} />}</div>
@@ -103,7 +103,7 @@ export function Onboarding({ onDone, onError }: { onDone: () => void; onError: (
           <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>{t("Inbox")}</span><span className="small">{t("Anything that leaves the copy, like a push, a comment or a pull request, waits in the Inbox for your OK.")}</span></div>
           <div className="row" style={{ alignItems: "flex-start" }}><StatusChip s="needs" /><span className="small">{t("Marks whatever is waiting for you, in the rail, the lists and the bar at the bottom. Then come Finished, Working and Idle.")}</span></div>
           <div className="row" style={{ alignItems: "flex-start" }}><span className="chip chip--neutral" style={{ flex: "none" }}>{t("Mac")}</span><span className="small" style={{ flex: 1 }}>{t("While Rinne is in the background, the Dock icon counts what needs you and a notification says when something needs you or finishes. No sounds unless you turn them on. Change this in Settings.")}</span><TestNotice /></div>
-          <span className="small">{t("Press")}{" "}<kbd>{t("⌘K")}</kbd> {" "}{t("to jump anywhere and")}{" "}<kbd>⌘/</kbd> {" "}{t("for all shortcuts.")}</span>
+          <span className="small">{t("Press {palette} to jump anywhere and {keys} for all shortcuts.", { palette: <kbd>⌘K</kbd>, keys: <kbd>⌘/</kbd> })}</span>
         </section>
         </>
       )}

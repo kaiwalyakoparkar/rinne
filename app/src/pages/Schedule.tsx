@@ -183,7 +183,7 @@ function Row({ s, act, onEdit }: { s: ScheduleInfo; act: (what: string, cmd: str
       {ran && <p role="status" className="small" style={{ color: ran.result === "failed" ? "var(--danger)" : undefined }}>{RESULT[ran.result][0]}. {ran.reason} {route && <a role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go(route)} onClick={() => go(route)}>{t("Open")}</a>}</p>}
       {deleting && (
         <div role="alert" className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <span className="small" style={{ flex: 1, minWidth: 200 }}>{t("Delete")}{" "}{s.name}{t("? It stops running")}{s.webhook ? t(" and its webhook address stops working") : ""}{t(". Sessions it started stay, and so does its history in the calendar.")}</span>
+          <span className="small" style={{ flex: 1, minWidth: 200 }}>{s.webhook ? t("Delete {name}? It stops running and its webhook address stops working. Sessions it started stay, and so does its history in the calendar.", { name: s.name }) : t("Delete {name}? It stops running. Sessions it started stay, and so does its history in the calendar.", { name: s.name })}</span>
           <button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => act(`delete ${s.name}`, "schedule_delete", { id: s.id })}>{t("Delete schedule")}</button>
           <button className="btn btn--ghost btn--sm" onClick={() => setDeleting(false)}>{t("Keep it")}</button>
         </div>

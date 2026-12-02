@@ -75,41 +75,89 @@ pub fn glance(terms: &HashMap<String, (String, Option<String>)>, waiting: &[Stri
 #[derive(Default)]
 pub struct Glance(Mutex<Vec<Item>>);
 
-/// Every 3 seconds while either is on.
+/// The two switches and the panel's choices, from settings.json. Hide-when-idle is off unless set: turning the panel on
+/// shows it at once, saying nothing is working.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Want {
+    pub tray: bool,
+    pub dock: bool,
+    pub hide_idle: bool,
+    pub place: String,
+}
+
+pub fn wanted(s: &serde_json::Value) -> Want {
+    Want {
+        tray: s["menu_bar"] == true,
+        dock: s["dock_panel"] == true,
+        hide_idle: s["dock_hide_idle"] == true,
+        place: s["dock_place"].as_str().filter(|p| PLACES.contains(p)).unwrap_or("top-center").into(),
+    }
+}
+
+/// Every 3 seconds: settings are read again each time, so a switch takes effect within one tick, no restart.
+/// macOS makes status items and windows only on the main thread, so all of that goes through run_on_main_thread.
 pub fn run(app: AppHandle) {
     app.manage(Glance::default());
     tauri::async_runtime::spawn(async move {
         let mut mem = Memory::default();
         let mut shown = String::new();
         loop {
-            let s = crate::setup::settings_get();
-            let (tray, dock) = (s["menu_bar"] == true, s["dock_panel"] == true);
-            if tray || dock {
-                let items = look(&app, &mut mem).await;
-                let sig = serde_json::to_string(&items).unwrap_or_default();
-                *app.state::<Glance>().0.lock().unwrap() = items.clone();
-                if sig != shown {
-                    let _ = app.emit_to("dock", "glance", &items);
-                }
-                if tray {
-                    menu_bar(&app, &items, sig != shown);
-                }
-                dock_window(&app, dock, &s, &items);
-                shown = sig;
-            } else {
-                shown.clear();
+            let want = wanted(&crate::setup::settings_get());
+            let items = if want.tray || want.dock { look(&app, &mut mem).await } else { vec![] };
+            let sig = serde_json::to_string(&items).unwrap_or_default();
+            *app.state::<Glance>().0.lock().unwrap() = items.clone();
+            if (want.tray || want.dock) && sig != shown {
+                let _ = app.emit_to("dock", "glance", &items);
             }
-            if !tray {
-                let _ = app.remove_tray_by_id("rinne");
-            }
-            if !dock {
-                if let Some(w) = app.get_webview_window("dock") {
-                    let _ = w.close();
-                }
+            let changed = sig != shown;
+            shown = if want.tray || want.dock { sig } else { String::new() };
+            let a = app.clone();
+            if let Err(x) = app.run_on_main_thread(move || apply(&a, &want, &items, changed)) {
+                log(&format!("main thread: {x}"));
             }
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
     });
+}
+
+/// On the main thread: make, update or remove the menu bar icon and the panel window.
+fn apply(app: &AppHandle, want: &Want, items: &[Item], changed: bool) {
+    if want.tray {
+        menu_bar(app, items, changed);
+    } else if app.remove_tray_by_id("rinne").is_some() {
+        log("menu bar icon removed");
+    }
+    if want.dock {
+        dock_window(app, want, items);
+    } else if let Some(w) = app.get_webview_window("dock") {
+        match w.destroy() {
+            Ok(()) => log("panel closed"),
+            Err(x) => log(&format!("panel close: {x}")),
+        }
+    }
+}
+
+/// <RINNE_HOME>/logs/panel.log, owner-only, short lines; the same line twice in a row is written once. Kept small.
+pub(crate) fn log(line: &str) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    {
+        let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+        if *last == line {
+            return;
+        }
+        *last = line.to_owned();
+    }
+    let p = crate::loops::home().join("logs/panel.log");
+    let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+    if std::fs::metadata(&p).is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = std::fs::rename(&p, p.with_extension("log.old"));
+    }
+    let line: String = line.chars().filter(|c| !c.is_control()).take(300).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&p) {
+        let _ = writeln!(f, "{} {line}", rinne_core::schedule::now());
+    }
 }
 
 async fn look(app: &AppHandle, mem: &mut Memory) -> Vec<Item> {
@@ -140,17 +188,18 @@ fn menu_bar(app: &AppHandle, items: &[Item], changed: bool) {
     let needs = items.iter().filter(|i| i.state == "needs").count();
     let (tray, changed) = match app.tray_by_id("rinne") {
         Some(t) => (t, changed),
-        None => match TrayIconBuilder::with_id("rinne").icon(ring()).icon_as_template(true).build(app) {
-            Ok(t) => (t, true),
-            Err(x) => return eprintln!("rinne: menu bar icon: {x}"),
+        None => match TrayIconBuilder::with_id("rinne").icon(ring()).icon_as_template(true).show_menu_on_left_click(true).build(app) {
+            Ok(t) => { log("menu bar icon made"); (t, true) }
+            Err(x) => return log(&format!("menu bar icon: {x}")),
         },
     };
     let _ = tray.set_title(Some(if needs > 0 { needs.to_string() } else { String::new() }));
     let working = items.iter().filter(|i| i.state == "working").count();
     let _ = tray.set_tooltip(Some(format!("Rinne: {needs} need you, {working} working")));
     if changed {
-        if let Ok(m) = tray_menu(app, items) {
-            let _ = tray.set_menu(Some(m));
+        match tray_menu(app, items).and_then(|m| tray.set_menu(Some(m))) {
+            Ok(()) => {}
+            Err(x) => log(&format!("menu bar menu: {x}")),
         }
     }
 }
@@ -197,13 +246,12 @@ pub fn place(area: (f64, f64, f64, f64), size: (f64, f64), at: &str) -> (f64, f6
 
 const WIDTH: f64 = 300.0;
 
-fn dock_window(app: &AppHandle, on: bool, s: &serde_json::Value, items: &[Item]) {
-    let hide_idle = s["dock_hide_idle"] != false;
-    let at = s["dock_place"].as_str().filter(|p| PLACES.contains(p)).unwrap_or("top-center");
+fn dock_window(app: &AppHandle, want: &Want, items: &[Item]) {
+    let at = want.place.as_str();
     let height = (44.0 + 36.0 * items.len().clamp(1, 8) as f64).min(340.0);
     let w = match app.get_webview_window("dock") {
         Some(w) => w,
-        None if on => match WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("index.html".into()))
+        None => match WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("index.html".into()))
             .title("Rinne panel")
             .inner_size(WIDTH, height)
             .decorations(false)
@@ -215,10 +263,9 @@ fn dock_window(app: &AppHandle, on: bool, s: &serde_json::Value, items: &[Item])
             .visible(false)
             .build()
         {
-            Ok(w) => w,
-            Err(x) => return eprintln!("rinne: dock panel: {x}"),
+            Ok(w) => { log("panel made"); w }
+            Err(x) => return log(&format!("panel: {x}")),
         },
-        None => return,
     };
     let _ = w.set_size(tauri::LogicalSize::new(WIDTH, height));
     if let Ok(Some(mon)) = w.primary_monitor() {
@@ -227,9 +274,11 @@ fn dock_window(app: &AppHandle, on: bool, s: &serde_json::Value, items: &[Item])
         let (x, y) = place((a.position.x as f64 / k, a.position.y as f64 / k, a.size.width as f64 / k, a.size.height as f64 / k), (WIDTH, height), at);
         let _ = w.set_position(tauri::LogicalPosition::new(x, y));
     }
-    let show = !(hide_idle && items.is_empty());
+    let show = !(want.hide_idle && items.is_empty());
     if show != w.is_visible().unwrap_or(false) {
-        let _ = if show { w.show() } else { w.hide() };
+        if let Err(x) = if show { w.show() } else { w.hide() } {
+            log(&format!("panel {}: {x}", if show { "show" } else { "hide" }));
+        }
     }
 }
 
@@ -285,6 +334,18 @@ mod tests {
         glance(&one, &[], &names, &mut mem, 20);
         let g = glance(&t(&[("w--x", "finished", None)]), &[], &names, &mut mem, 30);
         assert_eq!(g.iter().map(|i| i.state).collect::<Vec<_>>(), ["finished"]);
+    }
+
+    #[test]
+    fn switches_and_their_defaults() {
+        use serde_json::json;
+        assert_eq!(wanted(&json!({})), Want { tray: false, dock: false, hide_idle: false, place: "top-center".into() }, "both off; the panel, once on, shows at once");
+        let w = wanted(&json!({"menu_bar": true, "dock_panel": true, "dock_place": "bottom-left"}));
+        assert!(w.tray && w.dock && !w.hide_idle && w.place == "bottom-left");
+        assert!(wanted(&json!({"dock_hide_idle": true})).hide_idle);
+        assert!(!wanted(&json!({"menu_bar": "true", "dock_panel": 1, "dock_hide_idle": "yes"})).tray, "only a real true turns a switch on");
+        assert!(!wanted(&json!({"dock_panel": 1})).dock && !wanted(&json!({"dock_hide_idle": "yes"})).hide_idle);
+        assert_eq!(wanted(&json!({"dock_place": "../x"})).place, "top-center");
     }
 
     #[test]

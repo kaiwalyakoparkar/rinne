@@ -526,6 +526,7 @@ pub fn run() {
             project::template_apply,
             project::template_trash,
             project::project_ide,
+            project::change_diff,
             ide::ide_diffs,
             ide::ide_answer,
             ide::ide_selection,

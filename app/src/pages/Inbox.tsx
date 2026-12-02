@@ -7,6 +7,7 @@ import { Ask, askWhat, Route, useNav } from "../shell/nav";
 import { listWorkspaces, WsInfo } from "./Sessions";
 import { since } from "../status";
 import { TABLE_WRITE, TableWrite, tableWriteSummary } from "./bots/TableWrite";
+import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { t } from "../i18n";
 
 export type Pending = { id: number; session: string; tool_name: string; tool_input: Record<string, unknown>; cwd: string; since_ms: number };
@@ -186,7 +187,9 @@ export function Approval({ session, onError }: { session: string; onError: (m: s
                 </>
               ) : (
                 <>
-                  {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} /> : <div className="trace" style={{ maxHeight: 260 }}>{d.body || t("(empty)")}</div>}
+                  {p.tool_name === TABLE_WRITE ? <TableWrite session={p.session} input={p.tool_input} />
+                    : FILE_TOOLS.includes(p.tool_name) ? <CallDiff session={p.session} tool={p.tool_name} input={p.tool_input} plain={<div className="trace" style={{ maxHeight: 260 }}>{d.body || t("(empty)")}</div>} />
+                    : <div className="trace" style={{ maxHeight: 260 }}>{d.body || t("(empty)")}</div>}
                   <button className="btn btn--ghost btn--sm" style={{ alignSelf: "flex-start" }} onClick={() => { setEditing(p.id); setDraft(p.tool_name === "Bash" ? String((p.tool_input as { command?: string }).command ?? "") : JSON.stringify(p.tool_input, null, 2)); }}>{t("Edit")}</button>
                 </>
               )}

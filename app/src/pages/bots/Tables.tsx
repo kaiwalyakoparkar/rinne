@@ -142,7 +142,7 @@ export function TablePage({ at, bots, onClose, onError }: { at: TableRef; bots: 
         <button className="btn btn--primary btn--sm" disabled={!ask.text.trim()}>{ask.kind === "rename" ? tr("Rename") : tr("Save view")}</button><button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsk(null)}>{tr("Cancel")}</button>
       </form>}
       <div className="tb-body">
-        {!t.rows.length && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{tr("No rows yet")}</h2><p>{tr("Press Add row, import a CSV, or ask")}{" "}{owner ? owner.name : tr("a bot")} {" "}{tr("to fill it in. A bot’s changes wait in the Inbox unless you let it change this table freely below.")}</p></div>}
+        {!t.rows.length && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{tr("No rows yet")}</h2><p>{tr("Press Add row, import a CSV, or ask {bot} to fill it in. A bot’s changes wait in the Inbox unless you let it change this table freely below.", { bot: owner ? owner.name : tr("a bot") })}</p></div>}
         {t.rows.length > 0 && !rows.length && <p className="small" style={{ padding: 16 }}>{tr("No row has “{trim}”. Clear the filter to see all {length}.", { trim: v.filter.trim(), length: t.rows.length })}</p>}
         {board ? (
           <div className="tb-board">{lanes(t, v, rows).map(([lane, rs]) => {

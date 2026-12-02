@@ -13,6 +13,7 @@ import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
 import type { Template } from "./project/client";
+import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 import { t, t as tr } from "../i18n";
 
@@ -132,6 +133,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [naming, setNaming] = useState(false);
   const [tasks, setTasks] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+  /** The waiting file change shown under a pane's "Needs you" bar. */
+  const [peek, setPeek] = useState<number | null>(null);
   const [newTrack, setNewTrack] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
   const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); started.current?.(null); return new Promise<string | null>((r) => { started.current = r; }); };
@@ -433,12 +436,17 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             {shown.length > 1 && <button className="btn--icon" aria-label={t("Close pane")} title={t("Close this pane. The session keeps running.")} onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
         </div>
-        {s && isWaiting(s) && (
-          <div role="alert" className="row" style={{ padding: "8px 12px", background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13 }}>
-            <span style={{ flex: 1, minWidth: 0 }}><b>{t("Needs you.")}</b> {" "}{t("A call is waiting for your approval.")}</span>
-            <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => go({ page: "inbox", approve: s.terminal })}>{t("Review")}</button>
-          </div>
-        )}
+        {s && isWaiting(s) && (() => {
+          const call = pending.find((p) => p.session === s.terminal && FILE_TOOLS.includes(p.tool_name));
+          return <>
+            <div role="alert" className="row" style={{ padding: "8px 12px", background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13 }}>
+              <span style={{ flex: 1, minWidth: 0 }}><b>{t("Needs you.")}</b> {call ? t("It wants to change {pop}.", { pop: String(call.tool_input.file_path ?? t("a file")).split("/").pop() }) : t("A call is waiting for your approval.")}</span>
+              {call && <button className="btn btn--ghost btn--sm" style={{ flex: "none" }} aria-expanded={peek === call.id} onClick={() => setPeek(peek === call.id ? null : call.id)}>{peek === call.id ? t("Hide change") : t("Show change")}</button>}
+              <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => go({ page: "inbox", approve: s.terminal })}>{t("Review")}</button>
+            </div>
+            {call && peek === call.id && <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)", background: "var(--surface)" }}><CallDiff session={call.session} tool={call.tool_name} input={call.tool_input} plain={null} /></div>}
+          </>;
+        })()}
         {s && s.state === "live" && s.activity === "trust" && <div style={{ padding: 12, minWidth: 0 }}><TrustCard id={term} copy={s.copy} onError={onError} /></div>}
         {!s ? <div className="empty" style={{ flex: 1 }}><p>{t("Starting…")}</p></div>
           : s.state === "live"
@@ -493,14 +501,14 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
               <div className="sx-tabs" role="tablist" aria-label={t("Project")}>
                 {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => { setDiscarding(null); setFile(undefined); setView(view === v ? "sessions" : v); }}>{l}</button>)}
               </div>
-              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => newSession()}>{icons.plus}{t("New session")}{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>{t("⌘N")}</kbd></button>
+              <button className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} onClick={() => newSession()}>{icons.plus}{t("New session")}{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
               <span style={{ position: "relative" }}>
                 <button className="btn--icon" aria-label={t("More")} title={t("More")} aria-expanded={menu} onClick={() => setMenu(!menu)}>{icons.more}</button>
                 {menu && <>
                   <div style={{ position: "fixed", inset: 0, zIndex: 5 }} onMouseDown={() => setMenu(false)} />
                   <div className="card sx-menu" role="menu">
                     <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={t("Start sessions in {slug} at set times", { slug: ws.slug })} onClick={() => { setMenu(false); setScheduling(true); }}>{t("Schedules")}</button>
-                    <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={t("Every live session, with the end of its screen")} onClick={() => { setMenu(false); window.dispatchEvent(new Event("rinne-all-sessions")); }}>{t("All live sessions")}{" "}<kbd style={{ border: 0 }}>{t("⌘⇧G")}</kbd></button>
+                    <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={t("Every live session, with the end of its screen")} onClick={() => { setMenu(false); window.dispatchEvent(new Event("rinne-all-sessions")); }}>{t("All live sessions")}{" "}<kbd style={{ border: 0 }}>⌘⇧G</kbd></button>
                     <button role="menuitem" className="btn btn--ghost btn--sm" style={{ color: "var(--ink)" }} title={t("The repo’s own .vscode tasks")} onClick={() => { setMenu(false); setTasks(true); }}>{t("Tasks")}</button>
                     <ProjectMenuItems slug={ws.slug} done={isDone(ws)} snoozed={isSnoozed(ws)} onClose={() => setMenu(false)} onChanged={refresh} onError={onError} onRename={() => setNaming(true)} onRemove={() => setRemoving(true)} />
                   </div>

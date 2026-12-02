@@ -34,17 +34,38 @@ pub struct Bar {
 #[derive(Default)]
 pub struct Browser(Mutex<(Bar, u32)>);
 
-/// What the address bar or a link may open. Words without a dot become a search.
+/// A typed address without a scheme, and the scheme it gets: `example.com`, `docs.rs/serde?x#y`, `a-b.co.uk:8443/p` →
+/// https; `localhost`, `localhost:3000`, an IPv4 address (with port/path) → http. Anything else (spaces, one word,
+/// `user@host`, a number with a dot) is None: a search.
+pub fn bare_address(s: &str) -> Option<&'static str> {
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let hostport = s.split(['/', '?', '#']).next().unwrap_or("");
+    let (host, port) = match hostport.rsplit_once(':') { Some((h, p)) => (h, Some(p)), None => (hostport, None) };
+    if port.is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let host = host.to_ascii_lowercase();
+    let ipv4 = { let p: Vec<&str> = host.split('.').collect(); p.len() == 4 && p.iter().all(|x| !x.is_empty() && x.len() <= 3 && x.parse::<u8>().is_ok()) };
+    if host == "localhost" || ipv4 {
+        return Some("http");
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    let label_ok = |l: &&str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let tld = labels.last().copied().unwrap_or("");
+    (labels.len() >= 2 && labels.iter().all(label_ok) && tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic())).then_some("https")
+}
+
+/// What the address bar or a link may open. Text that does not look like an address becomes a search.
 pub fn web_url(input: &str) -> Result<Url, String> {
     let s = input.trim();
     if s.is_empty() {
         return Err("Type an address.".into());
     }
-    let bare = !s.contains("://") && !s.contains(char::is_whitespace) && (s.contains('.') || s.starts_with("localhost"));
     let u = if s.contains("://") || s.starts_with("about:") || s.split(':').next().is_some_and(|x| ["file", "javascript", "data", "tauri", "asset", "ipc", "blob"].contains(&x.to_ascii_lowercase().as_str())) {
         Url::parse(s).map_err(|_| "That is not a web address.".to_string())?
-    } else if bare {
-        let scheme = if s.starts_with("localhost") || s.starts_with("127.0.0.1") { "http" } else { "https" };
+    } else if let Some(scheme) = bare_address(s) {
         Url::parse(&format!("{scheme}://{s}")).map_err(|_| "That is not a web address.".to_string())?
     } else {
         let mut u = Url::parse("https://duckduckgo.com/").expect("fixed");
@@ -292,6 +313,21 @@ pub fn browser_clear(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_addresses_open_and_words_search() {
+        for (typed, want) in [
+            ("example.com", "https://example.com/"), ("Example.COM", "https://example.com/"), ("docs.rs/serde?x=1#y", "https://docs.rs/serde?x=1#y"),
+            ("a-b.co.uk:8443/p", "https://a-b.co.uk:8443/p"), ("sub.example.io/", "https://sub.example.io/"),
+            ("localhost", "http://localhost/"), ("localhost:3000", "http://localhost:3000/"), ("localhost:3000/api", "http://localhost:3000/api"),
+            ("127.0.0.1:8080", "http://127.0.0.1:8080/"), ("192.168.1.20", "http://192.168.1.20/"),
+        ] {
+            assert_eq!(web_url(typed).unwrap().as_str(), want, "{typed}");
+        }
+        for typed in ["example", "example.com is down", "how to tie a knot", "rust 1.80", "3.14", "user@example.com", "-a.com", "a-.com", "a..com", "example.c", "example.c0m", "localhost:", "localhost:abc", "example.com:123456", "999.1.1.1", "what's example.com?"] {
+            assert!(web_url(typed).unwrap().as_str().starts_with("https://duckduckgo.com/?q="), "{typed} should search");
+        }
+    }
 
     #[test]
     fn only_web_addresses_open() {
