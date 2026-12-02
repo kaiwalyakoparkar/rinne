@@ -59,7 +59,7 @@ async fn generated_check_practice_page_story_and_undo() {
     assert!(o.misses.is_empty() && o.binary);
     assert_eq!(o.learned[0].verdict, "kept");
     let keys: Vec<String> = hx::story(&wf).iter().map(|l| l.text_key.clone()).collect();
-    assert_eq!(keys.first().map(String::as_str), Some("harness.story.final"));
+    assert_eq!((keys.first().map(String::as_str), keys.last().map(String::as_str)), (Some("harness.story.trying"), Some("harness.story.final")), "oldest first");
     for k in ["trying", "result", "thinking", "idea", "testing", "kept", "final_check", "done"] {
         assert!(keys.contains(&format!("harness.story.{k}")), "{k} missing in {keys:?}");
     }
