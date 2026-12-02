@@ -361,6 +361,51 @@ pub fn locate(ws: &Workspace, session: &str, text: &str) -> Result<(String, Stri
     bail!("{text} is not a file of this project.")
 }
 
+/// Where an absolute path a session's tool call names is, for showing that change: (root name, relative path, its
+/// text now; None = a new file). Only the session's copy, the repo, the notes or an attached folder, by real place; a
+/// file need not exist yet, but its folder must.
+pub fn place(ws: &Workspace, session: &str, abs: &str) -> Result<(String, String, Option<String>)> {
+    let p = Path::new(abs);
+    if !p.is_absolute() {
+        bail!("{abs} is not a full path.");
+    }
+    let (dir, leaf) = (p.parent().context("No folder.")?.canonicalize().with_context(|| format!("{abs}: its folder does not exist."))?, p.file_name().context("No file name.")?);
+    let st = state(ws)?;
+    let mut names = vec![format!("session:{session}"), "repo".to_string(), "notes".to_string()];
+    names.extend((0..st.folders.len()).map(|i| format!("folder:{i}")));
+    for n in names {
+        let Ok(r) = root(ws, &n) else { continue };
+        let Ok(rel) = dir.join(leaf).strip_prefix(&r).map(|x| x.to_string_lossy().into_owned()) else { continue };
+        parts(&rel)?;
+        let old = if fs::symlink_metadata(r.join(&rel)).is_ok() { Some(read_text(&r, &rel)?) } else { None };
+        return Ok((n, rel, old));
+    }
+    bail!("{abs} is not a file of this project, so Rinne does not show its contents.")
+}
+
+/// The text an Edit, MultiEdit or Write call would leave, as Claude Code applies it: Edit replaces old_string once
+/// (or everywhere with replace_all) and must find it; an empty old_string on a new file writes new_string.
+pub fn proposed(tool: &str, input: &Value, old: Option<&str>) -> Result<String> {
+    let s = |v: &Value, k: &str| v[k].as_str().map(str::to_owned).with_context(|| format!("The call has no {k}."));
+    let edit = |text: String, e: &Value| -> Result<String> {
+        let (from, to) = (s(e, "old_string")?, s(e, "new_string")?);
+        if from.is_empty() {
+            return if text.is_empty() { Ok(to) } else { bail!("The call replaces nothing in a file that has text.") };
+        }
+        if !text.contains(&from) {
+            bail!("The text it wants to replace is not in the file now.");
+        }
+        Ok(if e["replace_all"] == true { text.replace(&from, &to) } else { text.replacen(&from, &to, 1) })
+    };
+    let now = old.unwrap_or("").to_owned();
+    match tool {
+        "Write" => s(input, "content"),
+        "Edit" => edit(now, input),
+        "MultiEdit" => input["edits"].as_array().context("The call has no edits.")?.iter().try_fold(now, edit),
+        t => bail!("{t} is not a file change."),
+    }
+}
+
 // ------------------------------------------------------------------------------------------------------- git
 
 /// Read-only git: runs no hook, no helper program named in a repo's settings, takes no locks.
@@ -1443,6 +1488,29 @@ mod tests {
         // A template that is a link to elsewhere is not read.
         symlink(f.base.join("user"), f.home.join("templates/Linked")).unwrap();
         assert!(apply_template(&f.home, &ws2, "Linked").is_err());
+    }
+
+    #[test]
+    fn a_file_change_waiting_for_approval_is_shown_only_for_this_projects_files() {
+        let f = fix();
+        let copy = f.root("session:upload-bug");
+        let repo = f.root("repo");
+        let at = |p: PathBuf| p.to_string_lossy().into_owned();
+        assert_eq!(place(&f.ws, "upload-bug", &at(repo.join("README.md"))).unwrap(), ("repo".into(), "README.md".into(), Some("one\ntwo\n".into())));
+        assert_eq!(place(&f.ws, "upload-bug", &at(copy.join("src/new.rs"))).unwrap(), ("session:upload-bug".into(), "src/new.rs".into(), None));
+        fs::write(f.base.join("secret.txt"), "s").unwrap();
+        symlink(f.base.join("secret.txt"), repo.join("link.txt")).unwrap();
+        for bad in [at(f.base.join("secret.txt")), at(repo.join("link.txt")), at(repo.join(".git/config")), "relative.txt".into(), at(repo.join("nofolder/x"))] {
+            assert!(place(&f.ws, "upload-bug", &bad).is_err(), "{bad}");
+        }
+        let e = |o: &str, n: &str, all: bool| serde_json::json!({"old_string": o, "new_string": n, "replace_all": all});
+        assert_eq!(proposed("Edit", &e("o", "0", false), Some("foo")).unwrap(), "f0o");
+        assert_eq!(proposed("Edit", &e("o", "0", true), Some("foo")).unwrap(), "f00");
+        assert!(proposed("Edit", &e("x", "y", false), Some("foo")).is_err());
+        assert_eq!(proposed("Edit", &e("", "new", false), None).unwrap(), "new");
+        assert_eq!(proposed("MultiEdit", &serde_json::json!({"edits": [e("a", "b", false), e("b", "c", true)]}), Some("ab")).unwrap(), "cc");
+        assert_eq!(proposed("Write", &serde_json::json!({"content": "all"}), Some("old")).unwrap(), "all");
+        assert!(proposed("Bash", &serde_json::json!({}), None).is_err());
     }
 
     #[test]

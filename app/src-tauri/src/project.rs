@@ -280,6 +280,26 @@ fn session_of(term: &str) -> Result<(Workspace, String), String> {
     Err("That session does not belong to a project.".into())
 }
 
+#[derive(Serialize)]
+pub struct Change {
+    at: String,
+    rel: String,
+    /// Unified diff of the file now against what the call would leave.
+    patch: String,
+    new_file: bool,
+}
+
+/// An Edit, MultiEdit or Write call waiting for approval, as a diff: the file as it is now in the session's project
+/// (copy, repo, notes or an attached folder, by real place) against what the call would make of it. Reads only.
+#[tauri::command(async)]
+pub fn change_diff(term: String, tool: String, input: serde_json::Value) -> Result<Change, String> {
+    let (w, session) = session_of(&term)?;
+    let path = input["file_path"].as_str().ok_or("The call names no file.")?;
+    let (at, rel, old) = project::place(&w, &session, path).map_err(e)?;
+    let new = project::proposed(&tool, &input, old.as_deref()).map_err(e)?;
+    Ok(Change { patch: crate::ide::patch(old.as_deref().unwrap_or(""), &new, &rel)?, new_file: old.is_none(), at, rel })
+}
+
 /// A file dropped (`path`) or a picture pasted (`name` + base64 `data`) on a session: copied into the project's
 /// added-files. Returns the copy's full path, which the page types into the prompt (and never sends by itself).
 #[tauri::command(async)]

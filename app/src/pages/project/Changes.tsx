@@ -1,7 +1,29 @@
-import { useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { failed } from "../../api";
 import type { WsInfo } from "../Sessions";
+import { DiffView } from "./Code";
+
+export const FILE_TOOLS = ["Edit", "MultiEdit", "Write"];
+
+/** An Edit, MultiEdit or Write call waiting for approval, as a diff of the file now against what it would become
+ * (src-tauri project.rs change_diff, which checks the path). Falls back to `plain` when it cannot be shown. */
+export function CallDiff({ session, tool, input, plain }: { session: string; tool: string; input: Record<string, unknown>; plain: ReactNode }) {
+  const [c, setC] = useState<{ at: string; rel: string; patch: string; new_file: boolean } | string | null>(null);
+  const [side, setSide] = useState(false);
+  useEffect(() => { setC(null); invoke<{ at: string; rel: string; patch: string; new_file: boolean }>("change_diff", { term: session, tool, input }).then(setC, (e) => setC(String(e))); }, [session, tool, JSON.stringify(input)]);
+  if (c == null) return <p className="small">Comparing with the file…</p>;
+  if (typeof c === "string") return <><p className="small">No diff to show: {c}</p>{plain}</>;
+  return (
+    <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+      <div className="row small" style={{ gap: 8, flexWrap: "wrap" }}>
+        <span className="mono in-trunc in-grow" title={c.rel}>{c.new_file ? "New file " : ""}{c.rel} · {c.at === "repo" ? "repo" : c.at.startsWith("session:") ? "its own copy" : c.at === "notes" ? "project notes" : "attached folder"}</span>
+        <div className="seg sx-seg" role="tablist" aria-label="Show changes">{([false, true] as const).map((s) => <button key={String(s)} role="tab" aria-selected={side === s} onClick={() => setSide(s)}>{s ? "Side by side" : "Inline"}</button>)}</div>
+      </div>
+      <div style={{ maxHeight: 320, overflow: "auto", display: "flex", border: "1px solid var(--line)", borderRadius: 8 }}><DiffView patch={c.patch} side={side} /></div>
+    </div>
+  );
+}
 
 /** Files two sessions changed, with a message to both; then every file the active sessions changed. */
 export function ProjectChanges({ ws, onError, onOpenFile }: { ws: WsInfo; onError: (m: string) => void; onOpenFile?: (at: string, rel: string) => void }) {

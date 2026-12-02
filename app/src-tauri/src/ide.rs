@@ -263,7 +263,7 @@ impl Ide {
 }
 
 /// A unified diff of old and new, by git, from files in a private temp folder that is removed after.
-fn patch(old: &str, new: &str, rel: &str) -> Result<String, String> {
+pub(crate) fn patch(old: &str, new: &str, rel: &str) -> Result<String, String> {
     use std::os::unix::fs::DirBuilderExt;
     static N: AtomicU64 = AtomicU64::new(0);
     let t = std::env::temp_dir().join(format!("rinne-diff-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));

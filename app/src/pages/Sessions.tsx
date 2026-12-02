@@ -13,6 +13,7 @@ import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
 import type { Template } from "./project/client";
+import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string };
@@ -132,6 +133,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [naming, setNaming] = useState(false);
   const [tasks, setTasks] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+  /** The waiting file change shown under a pane's "Needs you" bar. */
+  const [peek, setPeek] = useState<number | null>(null);
   const [newTrack, setNewTrack] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
   const newSession = (o?: { track?: string; prompt?: string }) => { setNewTrack(o?.track ?? ""); setNewPrompt(o?.prompt ?? ""); setDialog(true); started.current?.(null); return new Promise<string | null>((r) => { started.current = r; }); };
@@ -435,12 +438,17 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             {shown.length > 1 && <button className="btn--icon" aria-label="Close pane" title="Close this pane. The session keeps running." onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
         </div>
-        {s && isWaiting(s) && (
-          <div role="alert" className="row" style={{ padding: "8px 12px", background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13 }}>
-            <span style={{ flex: 1, minWidth: 0 }}><b>Needs you.</b> A call is waiting for your approval.</span>
-            <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => go({ page: "inbox", approve: s.terminal })}>Review</button>
-          </div>
-        )}
+        {s && isWaiting(s) && (() => {
+          const call = pending.find((p) => p.session === s.terminal && FILE_TOOLS.includes(p.tool_name));
+          return <>
+            <div role="alert" className="row" style={{ padding: "8px 12px", background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13 }}>
+              <span style={{ flex: 1, minWidth: 0 }}><b>Needs you.</b> {call ? `It wants to change ${String(call.tool_input.file_path ?? "a file").split("/").pop()}.` : "A call is waiting for your approval."}</span>
+              {call && <button className="btn btn--ghost btn--sm" style={{ flex: "none" }} aria-expanded={peek === call.id} onClick={() => setPeek(peek === call.id ? null : call.id)}>{peek === call.id ? "Hide change" : "Show change"}</button>}
+              <button className="btn btn--secondary btn--sm" style={{ flex: "none" }} onClick={() => go({ page: "inbox", approve: s.terminal })}>Review</button>
+            </div>
+            {call && peek === call.id && <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)", background: "var(--surface)" }}><CallDiff session={call.session} tool={call.tool_name} input={call.tool_input} plain={null} /></div>}
+          </>;
+        })()}
         {s && s.state === "live" && s.activity === "trust" && <div style={{ padding: 12, minWidth: 0 }}><TrustCard id={term} copy={s.copy} onError={onError} /></div>}
         {!s ? <div className="empty" style={{ flex: 1 }}><p>Starting…</p></div>
           : s.state === "live"
