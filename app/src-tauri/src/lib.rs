@@ -270,8 +270,9 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            // Files dropped on the window: kept in drop.rs, so their paths never come from the page.
-            // Only the main window's: a drop on the browser or dock window attaches nothing.
+            // Drops arrive here only when the page is the window's own content (tauri without "unstable"); with
+            // "unstable" they come as webview events (on_webview_event below). A drop takes one of the two ways,
+            // never both (tauri-runtime-wry: WindowContent → window event, WindowChild → webview event).
             if let tauri::WindowEvent::DragDrop(d) = ev {
                 if w.label() == "main" { drop::on_event(w, d); }
             }
@@ -286,6 +287,15 @@ pub fn run() {
                     if let Ok(hc) = st.client().await { for ch in gone { let _ = hc.detach(ch).await; } }
                 });
             }
+        })
+        // Files dropped on the main window: kept in drop.rs, so their paths never come from the page. This must be
+        // the WEBVIEW event: with tauri's "unstable" feature (child webviews for browser.rs) even the main window's
+        // page is a child webview, and its drops are sent only as WebviewEvent::DragDrop, never as a window event;
+        // the window hook alone never saw a drop (no drop.log, "Rinne did not get the dropped files"). Only the
+        // "main" page's: a drop on the browser's tabs or the dock attaches nothing.
+        .on_webview_event(|w, ev| {
+            let tauri::WebviewEvent::DragDrop(d) = ev else { return };
+            if w.label() == "main" { drop::on_event(w, d); }
         })
         .setup(|app| {
             #[cfg(target_os = "macos")]

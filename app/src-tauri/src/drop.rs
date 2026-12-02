@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{DragDropEvent, Emitter};
+use tauri::{DragDropEvent, Emitter, Runtime};
 
 /// A drop counts once and for this long.
 const KEEP: Duration = Duration::from_secs(30);
@@ -14,7 +14,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static KEPT: Mutex<Vec<(u64, Instant, Vec<PathBuf>)>> = Mutex::new(Vec::new());
 static OVER: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 struct Dropped {
     id: u64,
     x: f64,
@@ -31,8 +31,16 @@ fn names(paths: &[PathBuf]) -> String {
     n.join(", ").chars().filter(|c| !c.is_control()).take(300).collect()
 }
 
-/// The main window's drag-and-drop events (lib.rs, on_window_event).
-pub(crate) fn on_event(w: &tauri::Window, ev: &DragDropEvent) {
+/// A drag-and-drop event on the main window's page (lib.rs: on_webview_event, and on_window_event when the page is
+/// not a child webview): logs it, and on a drop keeps the paths and tells the page `files-dropped`.
+pub(crate) fn on_event<R: Runtime>(to: &impl Emitter<R>, ev: &DragDropEvent) {
+    if let Some(d) = handle(ev) {
+        let _ = to.emit_to("main", "files-dropped", d);
+    }
+}
+
+/// What one event does; the page's message for a drop.
+fn handle(ev: &DragDropEvent) -> Option<Dropped> {
     match ev {
         DragDropEvent::Enter { paths, .. } => {
             OVER.store(false, Ordering::Relaxed);
@@ -44,11 +52,11 @@ pub(crate) fn on_event(w: &tauri::Window, ev: &DragDropEvent) {
         DragDropEvent::Leave => log("leave"),
         DragDropEvent::Drop { paths, position } => {
             log(&format!("drop {} file(s) at {:.0},{:.0}", paths.len(), position.x, position.y));
-            let id = keep(paths.clone());
-            let _ = w.emit_to("main", "files-dropped", Dropped { id, x: position.x, y: position.y });
+            return Some(Dropped { id: keep(paths.clone()), x: position.x, y: position.y });
         }
         _ => {}
     }
+    None
 }
 
 fn keep(paths: Vec<PathBuf>) -> u64 {
@@ -83,8 +91,19 @@ mod tests {
         assert_eq!(take(b, "t"), vec![PathBuf::from("/x/b.txt")]);
         assert!(take(b, "t").is_empty(), "a drop counts once");
         assert!(take(9_999_999, "t").is_empty());
-        KEPT.lock().unwrap().iter_mut().for_each(|e| e.1 = Instant::now() - KEEP - Duration::from_secs(1));
+        KEPT.lock().unwrap().iter_mut().filter(|e| e.0 == a).for_each(|e| e.1 = Instant::now() - KEEP - Duration::from_secs(1)); // only its own: tests run in parallel
         assert!(take(a, "t").is_empty(), "an old drop is not taken");
         assert_eq!(names(&["/p/one.png".into(), "/p/two".into()]), "one.png, two");
+    }
+
+    #[test]
+    fn a_drop_event_keeps_the_paths_and_tells_the_page_its_number() {
+        let p = vec![PathBuf::from("/x/c.pdf")];
+        assert_eq!(handle(&DragDropEvent::Enter { paths: p.clone(), position: tauri::PhysicalPosition::new(1.0, 2.0) }), None);
+        assert_eq!(handle(&DragDropEvent::Over { position: tauri::PhysicalPosition::new(1.0, 2.0) }), None);
+        let d = handle(&DragDropEvent::Drop { paths: p.clone(), position: tauri::PhysicalPosition::new(40.0, 60.0) }).expect("a drop is sent to the page");
+        assert_eq!((d.x, d.y), (40.0, 60.0));
+        assert_eq!(take(d.id, "t"), p, "the page gets the paths by the number it was told");
+        assert_eq!(handle(&DragDropEvent::Leave), None);
     }
 }
