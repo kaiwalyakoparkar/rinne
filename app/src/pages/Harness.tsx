@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import type { Labels, Overview, Version } from "../api";
+import type { Labels, Version } from "../api";
 import { invoke } from "@tauri-apps/api/core";
 import { ChooseButton } from "../pick";
-import { api, Batch, count, err, failed, fmt, fmtSigned, range, WorkflowFiles, WorkflowInfo } from "../api";
+import { api, Batch, count, err, failed, fmt, fmtSigned, range, WorkflowFiles } from "../api";
 import { icons } from "../shell/Shell";
 import { useNav } from "../shell/nav";
 import { answerReview, startLoop, stopLoop, useLive } from "./loopStore";
@@ -16,65 +16,6 @@ const verdictChip = (v: string) =>
   : v.startsWith("wall") ? <span className="chip chip--danger" title={v}>{t("Hit a wall")}</span>
   : <span className="chip chip--neutral">{t("No change")}</span>;
 
-/** H0 · All workflows */
-export function HarnessList({ onError }: { onError: (m: string) => void }) {
-  const go = useNav();
-  const [list, setList] = useState<WorkflowInfo[] | null>(null);
-  const [q, setQ] = useState("");
-  useEffect(() => { api.workflowList().then(setList).catch((e) => onError(err(e))); }, []);
-  const rows = (list ?? []).filter((w) => w.name.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <div className="main">
-      <header className="header">
-        <div className="titles">
-          <h1>{t("All workflows")}</h1>
-          <p className="sub">{t("Each workflow scores against its own labels. The tuner improves its worker one change at a time.")}</p>
-        </div>
-        <div className="actions"><button className="btn btn--primary" onClick={() => go({ page: "newworkflow" })}>{t("{plus}New workflow", { plus: icons.plus })}</button></div>
-      </header>
-      <section className="card" style={{ padding: "12px 16px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
-        <span className="eyebrow" style={{ marginRight: 8 }}>{t("How a round works")}</span>
-        {[t("Worker runs"), t("Scored in the vault"), t("Score and failed checks"), t("Tuner"), t("One change to one worker")].map((s, i, a) => (
-          <span key={s} className="row" style={{ gap: 8 }}><span className="chip chip--neutral">{s}</span>{i < a.length - 1 && <span style={{ color: "var(--line-strong)" }}>›</span>}</span>
-        ))}
-      </section>
-      <section className="card card--list">
-        <div style={{ padding: "12px 16px" }}>
-          <input className="input" style={{ width: "100%" }} type="search" placeholder={t("Search workflows")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        {list && rows.length === 0 ? (
-          <div className="empty">
-            <h2 style={{ color: "var(--ink)" }}>{list.length ? t("No workflows match") : t("No workflows yet")}</h2>
-            <p>{list.length ? t("Try another name.") : t("Bring past examples with the right answers, and the loop tunes a worker on them. Press New workflow to start.")}</p>
-            {!list.length && <button className="btn btn--secondary" onClick={() => go({ page: "newworkflow" })}>{t("New workflow")}</button>}
-          </div>
-        ) : (
-          <table className="t">
-            <thead><tr><th>{t("Workflow")}</th><th>{t("Cases")}</th><th className="num">{t("Score")}</th><th>{t("Last round")}</th><th>{t("Status")}</th></tr></thead>
-            <tbody>
-              {rows.map((w) => {
-                const s = w.summary;
-                const last = s?.rounds[s.rounds.length - 1];
-                return (
-                  <tr key={w.name}>
-                    <td><a onClick={() => go({ page: "workflow", name: w.name })} style={{ fontWeight: 600 }}>{w.name}</a></td>
-                    <td className="small">{w.has_cases ? `${w.cases} training` : "—"}</td>
-                    <td className="num">{fmt(s?.final_score)}{s && <span className="small">{" "}{t("{fmtSigned} since baseline", { fmtSigned: fmtSigned(s.final_score - s.baseline) })}</span>}</td>
-                    <td className="small">{last ? <>R{last.round} {verdictChip(last.verdict)}</> : "—"}</td>
-                    <td>{!w.has_cases ? <span className="chip chip--warn">{t("Needs labels")}</span> : w.running ? <span className="chip chip--warn">{t("Loop running")}</span> : s?.holdout ? <span className="chip chip--ok">{t("Holdout checked")}</span> : s ? <span className="chip chip--ok">{t("Ready")}</span> : <span className="chip chip--neutral">{t("Not run yet")}</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <OverviewCard />
-      <p className="small">{t("Score code is never shared, and each holdout stays sealed until its final check.")}</p>
-    </div>
-  );
-}
-
 const SCORE_TEMPLATE = `def score(output, label):
     """output: the worker's final answer (text). label: your answer for this case (from the cases file).
     Return {"score": 0..1, "failed": [names of failed checks]}. The tuner sees only these."""
@@ -82,56 +23,10 @@ const SCORE_TEMPLATE = `def score(output, label):
     return {"score": 1.0 if ok else 0.0, "failed": [] if ok else ["exact match"]}
 `;
 
-/** H1 · Set up: name, worker instructions, score code, labelled cases, holdout size. */
-export function NewWorkflow({ onError }: { onError: (m: string) => void }) {
-  const go = useNav();
-  const [f, setF] = useState({ name: "", instructions: "", scorePy: SCORE_TEMPLATE, casesPath: "", holdout: 20 });
-  const [busy, setBusy] = useState(false);
-  const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === "holdout" ? Number(e.target.value) : e.target.value });
-  async function create() {
-    setBusy(true);
-    try {
-      await api.workflowCreate({ ...f, name: f.name.trim() });
-      go({ page: "workflow", name: f.name.trim() });
-    } catch (e) { onError(failed(t("create the workflow"), e)); } finally { setBusy(false); }
-  }
-  return (
-    <div className="main--centered"><div>
-      <header className="header">
-        <div className="titles">
-          <h1>{t("Show it what good looks like")}</h1>
-          <p className="sub">{t("Past cases with the right answers. The newest ones are sealed until the end.")}</p>
-        </div>
-        <div className="actions"><button className="btn btn--primary" disabled={busy || !f.name.trim() || !f.casesPath.trim() || !f.instructions.trim()} onClick={create}>{t("Create workflow")}</button></div>
-      </header>
-      <section className="card card--pad">
-        <label className="field">{t("Name")}<input className="input" value={f.name} onChange={up("name")} placeholder="issue-triage" /></label>
-        <label className="field">{t("Worker instructions")}<textarea className="textarea" rows={6} value={f.instructions} onChange={up("instructions")} placeholder={t("You label GitHub issues for this repository. Choose every label from the allowed list that applies.")} />
-          <span className="small" style={{ fontWeight: 400 }}>{t("Saved as worker/CLAUDE.md. The tuner changes this one rule at a time.")}</span>
-        </label>
-      </section>
-      <section className="card card--pad">
-        <h2>{t("Labels")}</h2>
-        <label className="field">{t("Cases file")}<div className="row" style={{ gap: 8 }}><input className="input mono" style={{ flex: 1 }} value={f.casesPath} onChange={up("casesPath")} placeholder="/path/to/cases.jsonl" /><ChooseButton kind="file" title={t("Choose the cases file (JSON Lines)")} onPick={(p) => setF({ ...f, casesPath: p })} /></div>
-          <span className="small" style={{ fontWeight: 400 }}>{t("JSON Lines, one case per line:")}{" "}{`{"id": "452", "created": "2026-11-02", "input": "…", "label": …}`}</span>
-        </label>
-        <label className="field" style={{ maxWidth: 240 }}>{t("Holdout: newest cases sealed until the final check")}<input className="input" type="number" min={1} value={f.holdout} onChange={up("holdout")} />
-        </label>
-      </section>
-      <section className="card card--pad">
-        <div className="row"><h2>{t("Score code")}</h2><span className="chip chip--lock">{t("{lock}Sealed", { lock: icons.lock })}</span></div>
-        <textarea className="textarea mono" rows={9} value={f.scorePy} onChange={up("scorePy")} spellCheck={false} />
-        <span className="small">{t("Plain Python 3.10+, no AI. Each finished run is scored once.")}</span>
-      </section>
-      <p className="small">{t("Labels, holdout cases and score code stay sealed in ~/Rinne/vault/")}{f.name.trim() || t("<name>")}{t("/. The worker never sees them.")}</p>
-    </div></div>
-  );
-}
-
 const TABS = [["run", t("Run")], ["rounds", t("Rounds")], ["runs", t("Every run")], ["rules", t("Failures & rules")], ["labels", t("Labels")], ["score", t("Score settings")], ["walls", t("Walls & proposals")], ["final", t("Final check")]] as const;
 
-/** H2–H7 on one page, tabbed like the canvas "Rounds, rules and labels" board. */
-export function WorkflowPage({ name, tab, onError }: { name: string; tab?: string; onError: (m: string) => void }) {
+/** H2–H7, tabbed like the canvas "Rounds, rules and labels" board: the "Details" of a Harness job's page (pages/harness/Job.tsx). */
+export function WorkflowDetails({ name, tab, onError }: { name: string; tab?: string; onError: (m: string) => void }) {
   const go = useNav();
   const [files, setFiles] = useState<WorkflowFiles | null>(null);
   const live = useLive(name);
@@ -139,11 +34,11 @@ export function WorkflowPage({ name, tab, onError }: { name: string; tab?: strin
   const reload = () => api.workflowRead(name).then(setFiles).catch((e) => onError(err(e)));
   useEffect(() => { reload(); }, [name]);
   useEffect(() => { if (live?.summary || live?.rounds.length) reload(); }, [live?.summary, live?.rounds.length]);
-  if (!files) return <div className="main"><p className="sub">{tr("Loading…")}</p></div>;
+  if (!files) return <p className="sub">{tr("Loading…")}</p>;
   const s = live?.summary ?? files.summary;
   const running = !!live && !live.summary && !live.error;
   return (
-    <div className="main">
+    <div className="stack" style={{ gap: 24 }}>
       <nav aria-label={tr("Harness steps")} className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "8px 12px", whiteSpace: "nowrap", fontSize: 13 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-3)", marginRight: 8 }}>{name}</span>
         {TABS.map(([k, label], i) => (
@@ -467,32 +362,6 @@ function AddCases({ name, onError, onDone }: { name: string; onError: (m: string
       </section>
       <p className="small">{t("Labels, holdout cases and score code stay sealed in ~/Rinne/vault/{name}/. The worker never sees them.", { name: name })}</p>
     </>
-  );
-}
-
-function OverviewCard() {
-  const go = useNav();
-  const [o, setO] = useState<Overview | null>(null);
-  useEffect(() => { api.overview().then(setO).catch(() => {}); }, []);
-  if (!o || (!o.patterns.length && !o.latest.length)) return null;
-  return (
-    <div className="grid2">
-      <section className="card card--pad">
-        <div className="stack" style={{ gap: 4 }}><h2>{t("Patterns across workflows")}</h2><span className="small">{t("Checks that fail most in each workflow’s latest runs. Counted by code; the tuner sees these names, never labels.")}</span></div>
-        {o.patterns.slice(0, 5).map(([check, wfs, n]) => (
-          <div key={check} className="row"><b style={{ flex: 1 }}>{check}</b><span className="small">{count(n, "failed run")} · {wfs.join(", ")}</span></div>
-        ))}
-        {!o.patterns.length && <span className="small">{t("No failed checks yet.")}</span>}
-      </section>
-      <section className="card card--pad">
-        <h2>{t("Latest rounds")}</h2>
-        {o.latest.map(([wf, r, v, why]) => (
-          <a key={wf + r} className="row" onClick={() => go({ page: "workflow", name: wf })} style={{ textDecoration: "none", color: "var(--ink)" }}>
-            <span className="mono" style={{ minWidth: 120 }}>{t("{wf} · R{r}", { wf: wf, r: r })}</span><span className="small" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{why}</span>{verdictChip(v)}
-          </a>
-        ))}
-      </section>
-    </div>
   );
 }
 

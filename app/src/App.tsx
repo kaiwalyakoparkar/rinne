@@ -6,7 +6,7 @@ import { Connections, Home, Onboarding } from "./pages/Setup";
 import { api, who, WorkflowInfo } from "./api";
 import { Attention, Rail, TitleBar } from "./shell/Shell";
 import { Ask, askWhat, NavContext, Route } from "./shell/nav";
-import { HarnessList, NewWorkflow, WorkflowPage } from "./pages/Harness";
+import { HarnessHome, JobPage, NewJob } from "./pages/harness/index";
 import Sessions from "./pages/Sessions";
 import { Bots, NewBot, listBots, BotInfo, botStatus, mayNotify } from "./pages/Bots";
 import { AllSessions } from "./pages/sessions/AllSessions";
@@ -30,7 +30,7 @@ const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, {
 
 const TITLES: Record<Route["page"], string> = {
   home: t("Home"), inbox: t("Inbox"), bots: t("Bots"), newbot: t("New bot"), sessions: t("Sessions"), harness: t("Harness"),
-  workflow: t("Harness"), newworkflow: t("New workflow"), connections: t("Connections"), onboarding: t("Welcome"),
+  workflow: t("Harness"), newworkflow: t("New Harness job"), connections: t("Connections"), onboarding: t("Welcome"),
   schedules: t("Schedules"),
   library: t("Library"), usage: t("Usage"), search: t("Search"),
   flows: t("Flows"), activity: "Activity", settings: t("Settings"),
@@ -172,7 +172,7 @@ export default function App() {
     { group: t("Action"), label: t("New flow"), run: () => go({ page: "flows", flow: "new" }) },
     { group: t("Action"), label: t("New session"), run: () => go({ page: "sessions", create: true }) },
     { group: t("Action"), label: t("New bot"), run: () => go({ page: "newbot" }) },
-    { group: t("Action"), label: t("New workflow"), run: () => go({ page: "newworkflow" }) },
+    { group: t("Action"), label: t("New Harness job"), run: () => go({ page: "newworkflow" }) },
     { group: t("Action"), label: t("Switch to {x} mode", { x: theme === "light" ? "dark" : "light" }), run: flipTheme },
     { group: t("Action"), label: t("Open a web page in Rinne’s browser"), run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
     { group: t("Action"), label: t("Keyboard shortcuts"), run: () => setTimeout(() => setSheet("keys")) },
@@ -194,9 +194,9 @@ export default function App() {
     case "home": page = <Home asks={asks} onError={setError} />; break;
     case "connections": page = <Connections onError={setError} />; break;
     case "onboarding": page = <Onboarding onDone={() => setTick(tick + 1)} onError={setError} />; break;
-    case "harness": page = <HarnessList onError={setError} />; break;
-    case "newworkflow": page = <NewWorkflow onError={setError} />; break;
-    case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
+    case "harness": page = <HarnessHome onError={setError} />; break;
+    case "newworkflow": page = <NewJob draft={route.draft} template={route.template} onError={setError} />; break;
+    case "workflow": page = <JobPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: t("Loop done · see the rounds and the final check"), route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;

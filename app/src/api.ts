@@ -21,7 +21,6 @@ export type LoopSettings = { rounds: number; repeats: number; parallel: number; 
 export type Proposal = { round: number; reason: string; predict: string; diff: string };
 export type Labels = { training: { id: string; input: string; label: unknown }[]; holdout_count: number; holdout_used: boolean };
 export type Version = { name: string; commit: string; when: string };
-export type Overview = { patterns: [string, string[], number][]; latest: [string, number, string, string][] };
 
 export const api = {
   workflowList: () => invoke<WorkflowInfo[]>("workflow_list"),
@@ -43,7 +42,6 @@ export const api = {
   setScoreCode: (name: string, code: string) => invoke<void>("workflow_set_score_code", { name, code }),
   versions: (name: string) => invoke<Version[]>("workflow_versions", { name }),
   useVersion: (name: string, version: string) => invoke<void>("workflow_use_version", { name, version }),
-  overview: () => invoke<Overview>("harness_overview"),
   progress: (name: string, slug: string, session: string) => invoke<{ steps: string[]; step: number; last: string; state: string | null; activity: string | null }>("workflow_progress", { name, slug, session }),
   feedback: (name: string, good: boolean, note: string, run: string) => invoke<string>("workflow_feedback", { name, good, note, run }),
   workflowInputs: (name: string) => invoke<string[]>("workflow_inputs", { name }),

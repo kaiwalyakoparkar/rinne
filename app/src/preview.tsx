@@ -9,6 +9,7 @@ import { BrowserBar } from "./pages/Browser";
 import { webviewLabel } from "./shell/nav";
 import * as P from "./pages/Project";
 import { botHandlers } from "./pages/bots/preview";
+import { harnessHandlers } from "./pages/harness/preview";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -52,7 +53,6 @@ const handlers: Record<string, (a: any) => unknown> = {
   workflow_score_code: () => "def score(output, label):\n    return {'score': 1.0, 'failed': []}\n",
   workflow_versions: () => [{ name: "v1", commit: "a1b2c3d", when: "2026-11-27T10:00:00+05:30" }, { name: "v2", commit: "e4f5a6b", when: "2026-11-27T12:00:00+05:30" }],
   workflow_inputs: () => ["Issue"],
-  harness_overview: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
   workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
@@ -140,10 +140,11 @@ Object.assign(handlers, {
 });
 const pMarks: Record<string, any> = { "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
 const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
+// Harness jobs (pages/harness/preview.ts); ?harness also leaves a half-done draft to continue.
+Object.assign(handlers, harnessHandlers(location.search.includes("harness") && !location.search.includes("empty")));
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
   for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
-  handlers.harness_overview = () => ({ patterns: [], latest: [] });
   handlers.usage_read = () => ({ rows: [], prices_read: "2026-11-03" });
   handlers.library_list = () => ({ files: [], folders: [] });
 }

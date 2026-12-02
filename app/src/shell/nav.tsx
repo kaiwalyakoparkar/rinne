@@ -9,7 +9,7 @@ export type Route =
   | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
   | { page: "harness" }
   | { page: "workflow"; name: string; tab?: string }
-  | { page: "newworkflow" }
+  | { page: "newworkflow"; draft?: string; template?: string }
   | { page: "connections" }
   | { page: "schedules" }
   | { page: "onboarding" }
