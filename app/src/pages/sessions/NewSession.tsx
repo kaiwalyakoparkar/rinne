@@ -4,10 +4,11 @@ import { failed } from "../../api";
 import { pick } from "../../pick";
 import { icons } from "../../shell/Shell";
 import type { SessInfo, WsInfo } from "../Sessions";
+import { branchOk } from "./term";
 
 /** Mirrors StartOpts in src-tauri/src/sessions.rs, which checks every value again. */
-export type StartOpts = { kind: string; model: string; effort: string; mode: string; add_dirs: string[]; chrome: boolean | null; pre: string; prompt: string; track: string };
-export const NO_OPTS: StartOpts = { kind: "", model: "", effort: "", mode: "", add_dirs: [], chrome: null, pre: "", prompt: "", track: "" };
+export type StartOpts = { kind: string; model: string; effort: string; mode: string; add_dirs: string[]; chrome: boolean | null; pre: string; prompt: string; track: string; branch: string };
+export const NO_OPTS: StartOpts = { kind: "", model: "", effort: "", mode: "", add_dirs: [], chrome: null, pre: "", prompt: "", track: "", branch: "" };
 type Defaults = { project: StartOpts | null; global: StartOpts | null; session: StartOpts | null };
 
 export const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
@@ -29,11 +30,11 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
     invoke<Defaults>("session_defaults_get", { slug: ws.slug, name: resume?.name ?? null }).then((x) => {
       setD(x);
       const from = (resume ? x?.session : x?.project ?? x?.global) ?? {};
-      setO((cur) => ({ ...NO_OPTS, ...from, prompt: cur.prompt, track: cur.track }));
+      setO((cur) => ({ ...NO_OPTS, ...from, prompt: cur.prompt, track: cur.track, branch: cur.branch }));
     }).catch(() => {});
   }, []);
   const room = nameRoom(ws.slug);
-  const valid = !!resume || (/^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-"));
+  const valid = !!resume || (/^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= room && !name.startsWith("bot-") && branchOk(o.branch));
   const shell = (resume ? resume.kind : o.kind) === "shell";
   const pre = o.pre.trim() === "" || /^[A-Za-z0-9@%+=:,./_ -]+$/.test(o.pre);
   async function start() {
@@ -60,6 +61,8 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
         <div className="row"><h2 id="ns-h" className="sx-trunc" style={{ minWidth: 0 }}>{resume ? `Resume ${resume.name} with options` : `New session in ${ws.slug}`}</h2><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">✕</button></div>
         {!resume && <label className="field">Name<input id="ns-name" className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="upload-bug" />
           {name && !valid && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>{name.startsWith("bot-") ? "Names starting with bot- are kept for bots." : name.length > room ? `At most ${room} characters in ${ws.slug}.` : "Lowercase letters, digits and dashes."}</span>}</label>}
+        {!resume && <label className="field">Branch<input className="input mono" value={o.branch} onChange={(e) => set({ branch: e.target.value.trim() })} placeholder={`rinne/${name || "<name>"}`} aria-describedby="ns-branch" />
+          <span id="ns-branch" className="small" style={{ fontWeight: 400, color: branchOk(o.branch) ? undefined : "var(--danger)" }}>{branchOk(o.branch) ? "The git branch its copy works on. Empty = the name above, after rinne/." : "Not a branch name git takes. Use letters, digits and - _ . /, like fix/upload-crash."}</span></label>}
         {!resume && <label className="field">Agent<select className="input" value={o.kind} onChange={(e) => set({ kind: e.target.value })}><option value="">Claude Code</option><option value="shell">Plain terminal, no agent</option><option disabled>Codex · planned</option></select></label>}
         {shell ? <span className="small">A terminal in this session’s own copy of the repo. Nothing in it goes through Rinne’s approvals: you type every command yourself.</span> : <>
           <label className="field">{resume ? "Say something first (optional)" : "First message (optional)"}<textarea className="textarea" rows={2} value={o.prompt} onChange={(e) => set({ prompt: e.target.value })} placeholder="What should it do?" /></label>
@@ -86,7 +89,7 @@ export function NewSession({ ws, track, prompt = "", resume, onClose, onStarted,
             <label className="field">Command before claude<input className="input mono" value={o.pre} onChange={(e) => set({ pre: e.target.value })} placeholder="aws-vault exec work --" />
               {!pre && <span className="small" style={{ color: "var(--danger)", fontWeight: 400 }}>Plain words only: letters, digits and @ % + = : , . / _ -</span>}</label>
             {!resume && <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <button className="btn btn--secondary btn--sm" disabled={!pre} onClick={() => saveDefaults({ ...o, kind: "", prompt: "", track: "" })}>Use as this project’s defaults</button>
+              <button className="btn btn--secondary btn--sm" disabled={!pre} onClick={() => saveDefaults({ ...o, kind: "", prompt: "", track: "", branch: "" })}>Use as this project’s defaults</button>
               {d?.project && <button className="btn btn--ghost btn--sm" onClick={() => saveDefaults(null)}>Clear them</button>}
               <span className="small" role="status">{saved}</span>
             </div>}

@@ -22,6 +22,33 @@ fn repo(root: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn a_session_can_have_its_own_branch_name_checked_by_git() {
+    use rinne_core::workspace::check_branch;
+    for ok in ["fix/upload-crash", "kai/2026.12_try", "feature-1"] {
+        assert!(check_branch(ok).is_ok(), "{ok}");
+    }
+    for bad in ["", "-x", "--force", "a b", "a..b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "a.lock", "/a", "a/", "a//b", "@", "HEAD", "@{-1}", "a@{1}", ".a", "a\n", "a/.b"] {
+        assert!(check_branch(bad).is_err(), "{bad:?}");
+    }
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    let a = ws.new_session_on("one", "a", "fix/upload-crash").unwrap();
+    assert_eq!(git(&a.copy, &["branch", "--show-current"]).trim(), "fix/upload-crash");
+    assert_eq!(ws.record("one").unwrap().branch(), "fix/upload-crash");
+    assert!(ws.brief("one").unwrap().contains("on branch fix/upload-crash"));
+    assert!(ws.new_session_on("two", "b", "main").is_err(), "an existing branch is not taken over");
+    assert!(ws.new_session_on("three", "c", "a..b").is_err());
+    ws.new_session("four", "d").unwrap();
+    assert_eq!(ws.record("four").unwrap().branch(), "rinne/four");
+    fs::write(a.copy.join("a.txt"), "fixed\n").unwrap();
+    assert!(matches!(ws.merge("one").unwrap(), MergeResult::Merged { .. }));
+    assert_eq!(fs::read_to_string(ws.repo.join("a.txt")).unwrap(), "fixed\n");
+    ws.discard("four").unwrap();
+    assert!(git(&ws.repo, &["branch", "--list", "rinne/four"]).trim().is_empty());
+}
+
+#[test]
 fn sessions_get_own_copies_and_see_each_other() {
     let t = tempfile::tempdir().unwrap();
     let home = t.path().join("Rinne");

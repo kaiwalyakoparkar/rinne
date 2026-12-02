@@ -15,7 +15,7 @@ import { AskLine, RowMenu } from "./sessions/RowMenu";
 import type { Template } from "./project/client";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -599,7 +599,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         onSave={(v) => { setNaming(false); proj.label(ws.slug, v === ws.slug ? "" : v).then(refresh).catch((e) => onError(failed("rename the project", e))); }} onClose={() => setNaming(false)} />}
       {talk && <Conversation key={talk.path + talk.at} path={talk.path} at={talk.at} q={q} onClose={() => setTalk(null)} onError={onError} />}
       {ask && ws && <AskLine title={ask.kind === "title" ? `Rename ${ask.s.name}` : `Move ${ask.s.name} to a track`} label={ask.kind === "title" ? "Title" : "Track"} value={ask.kind === "title" ? title(ask.s) : ask.s.track}
-        hint={ask.kind === "title" ? `Only what Rinne shows. Its branch stays rinne/${ask.s.name}. Empty = its own title again.` : "A part of the repo, like src/upload/. Empty = no track."}
+        hint={ask.kind === "title" ? `Only what Rinne shows. Its branch stays ${ask.s.branch ?? `rinne/${ask.s.name}`}. Empty = its own title again.` : "A part of the repo, like src/upload/. Empty = no track."}
         options={ask.kind === "track" ? [...new Set(ws.sessions.map((s) => s.track).filter(Boolean))] : undefined}
         onSave={(v) => { const a = ask; setAsk(null); edit(a.s, a.kind === "title" ? { title: v === (a.s.task || a.s.name) ? "" : v } : { track: v }); }} onClose={() => setAsk(null)} />}
     </div>

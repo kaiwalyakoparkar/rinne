@@ -17,6 +17,9 @@ export function findAll(t: Buf, q: string): [number, number][] {
 /** The match to select (1-based) of `n`: `step` 0 = the newest, 1 = next, -1 = previous, wrapping around. */
 export const stepTo = (at: number, n: number, step: 0 | 1 | -1) => (step === 0 ? n : ((Math.min(Math.max(at, 1), n) - 1 + step + n) % n) + 1);
 
+/** A quick look at a branch name while typing ("" = the default). Rinne checks it again with git check-ref-format. */
+export const branchOk = (b: string) => !b || (b.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(b) && !/^[-/]|\/$|\.\.|\/\/|\.lock$|(^|\/)\.|^HEAD$/.test(b));
+
 /** A path as a Mac terminal types a dropped file: anything but plain letters gets a backslash, so a space stays in. */
 export const typedPath = (p: string) => p.replace(/[^\w@%+=:,./-]/g, "\\$&");
 

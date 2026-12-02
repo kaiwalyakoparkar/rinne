@@ -114,6 +114,8 @@ pub struct SessInfo {
     bot: Option<String>,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
+    /// Its git branch.
+    branch: String,
 }
 
 #[derive(Serialize)]
@@ -226,6 +228,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                 let copy = ws.session(&s.name).copy;
                 SessInfo {
                     last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
+                    branch: s.branch(),
                     title: s.title.clone(), star: s.star, archived: s.archived, mark: s.mark.clone(), kind: s.kind.clone(),
                     bot: bots.iter().find(|b| rinne_core::bots::owns(&ws.slug, b, &bots, &s.name)).cloned(),
                     name: s.name.clone(), task: s.task.clone(), status: s.status.clone(), created_ms: s.created_ms,
@@ -315,6 +318,9 @@ pub struct StartOpts {
     pub prompt: String,
     #[serde(skip_serializing)]
     pub track: String,
+    /// The new session's git branch; "" = rinne/<name>. Only when it is made.
+    #[serde(skip_serializing)]
+    pub branch: String,
 }
 
 /// The words that go before `claude`. Each is also quoted, so nothing here reaches the shell as syntax; the rest keeps
@@ -387,8 +393,8 @@ fn start_args(o: &StartOpts, user_home: &Path, rinne: &Path) -> Result<(Vec<Stri
 /// session starts, not what it does, so no prompt, track or kind.
 pub fn check_defaults(v: &Value) -> Result<(), String> {
     let o: StartOpts = serde_json::from_value(v.clone()).map_err(|e| format!("Those defaults can't be used: {e}."))?;
-    if !o.kind.is_empty() || !o.prompt.is_empty() || !o.track.is_empty() {
-        return Err("Defaults can't have a first message, a track or a kind of session.".into());
+    if !o.kind.is_empty() || !o.prompt.is_empty() || !o.track.is_empty() || !o.branch.is_empty() {
+        return Err("Defaults can't have a first message, a track, a branch or a kind of session.".into());
     }
     checked(&o).map(|_| ())
 }
@@ -489,8 +495,12 @@ pub async fn start_session(st: &AppState, slug: &str, name: &str, task: &str, op
     rinne_core::bots::check_session_name(&home(), slug, name).map_err(x)?;
     let ws = Workspace::open(&home(), slug).map_err(x)?;
     all_args(&ws, name, opts)?; // before a copy is made for nothing
+    let branch = opts.branch.trim();
+    if !branch.is_empty() {
+        rinne_core::workspace::check_branch(branch).map_err(x)?;
+    }
     st.client().await?;
-    let s = ws.new_session(name, task).map_err(x)?;
+    let s = ws.new_session_on(name, task, branch).map_err(x)?;
     ws.edit(name, |r| (r.track, r.kind) = (opts.track.trim().into(), opts.kind.clone())).map_err(x)?;
     save_opts(&s.dir, opts)?;
     launch(st, &ws, &s, opts, &[], Some(&opts.prompt)).await
@@ -709,10 +719,12 @@ pub fn session_pr(slug: String, name: String) -> Result<String, String> {
         git(&["add", "-A"])?;
         git(&["-c", "user.name=Rinne", "-c", "user.email=rinne@localhost", "commit", "-q", "-m", &format!("Work from session {name}")])?;
     }
-    git(&["push", "-u", "origin", &format!("rinne/{name}")])?;
-    let task = ws.registry().ok().and_then(|r| r.sessions.into_iter().find(|s| s.name == name)).map(|s| s.task).unwrap_or_default();
+    let rec = ws.record(&name).map_err(|e| format!("{e:#}"))?;
+    let branch = rec.branch();
+    git(&["push", "-u", "origin", &branch])?;
+    let task = rec.task;
     let title = if task.is_empty() { format!("Work from session {name}") } else { task.lines().next().unwrap_or("").chars().take(70).collect() };
-    let url = run(&gh.to_string_lossy(), &["pr", "create", "--head", &format!("rinne/{name}"), "--base", &ws.base, "--title", &title, "--body", &format!("Opened from Rinne session `{name}`.")])?;
+    let url = run(&gh.to_string_lossy(), &["pr", "create", "--head", &branch, "--base", &ws.base, "--title", &title, "--body", &format!("Opened from Rinne session `{name}`.")])?;
     crate::activity::session(&slug, &name, "You", "pull request", &url);
     Ok(url)
 }

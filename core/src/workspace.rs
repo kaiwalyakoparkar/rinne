@@ -38,10 +38,34 @@ pub struct SessionRec {
     /// "" = Claude Code, "shell" = a plain terminal.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
+    /// Its git branch, chosen when it was made; "" = rinne/<name>.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub branch: String,
+}
+
+impl SessionRec {
+    pub fn branch(&self) -> String {
+        if self.branch.is_empty() { format!("rinne/{}", self.name) } else { self.branch.clone() }
+    }
 }
 
 fn is_zero(n: &u64) -> bool {
     *n == 0
+}
+
+/// A branch name you typed: what `git check-ref-format` takes for a branch, and nothing git would read as an option,
+/// a revision or HEAD. It goes to git as one argument, never through a shell.
+pub fn check_branch(b: &str) -> Result<()> {
+    let bad = || anyhow::anyhow!("{b:?} can't be a branch name. Use letters, digits and - _ . /, like fix/upload-crash.");
+    if b.is_empty() || b.len() > 200 || b.starts_with('-') || b.contains("@{") || b == "HEAD" || b == "@" || b.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(bad());
+    }
+    let ok = std::process::Command::new("git").args(["check-ref-format", &format!("refs/heads/{b}")]).stdin(std::process::Stdio::null()).output()
+        .context("running git")?.status.success();
+    if !ok {
+        return Err(bad());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -252,20 +276,33 @@ impl Workspace {
     }
 
     pub fn new_session(&self, name: &str, task: &str) -> Result<Session> {
-        self.session_from(name, task, &self.base)
+        self.session_from(name, task, &self.base, "")
     }
 
-    fn session_from(&self, name: &str, task: &str, start: &str) -> Result<Session> {
+    /// `branch`: "" = rinne/<name>.
+    pub fn new_session_on(&self, name: &str, task: &str, branch: &str) -> Result<Session> {
+        self.session_from(name, task, &self.base, branch)
+    }
+
+    fn session_from(&self, name: &str, task: &str, start: &str, branch: &str) -> Result<Session> {
         valid_name(name)?;
+        if !branch.is_empty() {
+            check_branch(branch)?;
+        }
         let _one = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
         let mut reg = self.registry()?;
         if reg.sessions.iter().any(|s| s.name == name) {
             bail!("A session named {name} already exists in this workspace.");
         }
+        let rec = SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into(), track: String::new(), title: String::new(), star: false, archived: false, mark: String::new(), opened_ms: 0, kind: String::new(), branch: branch.into() };
+        let b = rec.branch();
+        if git(&self.repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]).is_ok() {
+            bail!("The repo already has a branch named {b}. Choose another name.");
+        }
         let s = self.session(name);
         fs::create_dir_all(&s.dir)?;
-        git(&self.repo, &["worktree", "add", "-q", "-b", &format!("rinne/{name}"), &s.copy.to_string_lossy(), start])?;
-        reg.sessions.push(SessionRec { name: name.into(), task: task.into(), created_ms: now_ms(), status: "active".into(), track: String::new(), title: String::new(), star: false, archived: false, mark: String::new(), opened_ms: 0, kind: String::new() });
+        git(&self.repo, &["worktree", "add", "-q", "-b", &b, &s.copy.to_string_lossy(), start])?;
+        reg.sessions.push(rec);
         self.write_registry(&reg)?;
         Ok(s)
     }
@@ -294,7 +331,7 @@ impl Workspace {
             with(&["commit-tree", &tree, "-p", "HEAD", "-m", &format!("Work from session {from}")])
         })();
         let _ = fs::remove_file(&index);
-        let s = self.session_from(name, &rec.task, &snapshot?)?;
+        let s = self.session_from(name, &rec.task, &snapshot?, "")?;
         gitc(&s.copy, &["reset", "-q", "HEAD^"])?;
         self.edit(name, |r| (r.track, r.title) = (rec.track, rec.title))?;
         Ok(s)
@@ -359,7 +396,7 @@ impl Workspace {
         if current != self.base {
             bail!("The repo has {current} checked out, not {}. Switch it back to {} to merge.", self.base, self.base);
         }
-        git(&self.repo, &["merge", "-q", "--ff-only", &format!("rinne/{name}")])
+        git(&self.repo, &["merge", "-q", "--ff-only", &self.record(name)?.branch()])
             .with_context(|| format!("{} has uncommitted changes in the way", self.base))?;
         self.set_status(name, "merged")?;
         Ok(MergeResult::Merged { commits: ahead })
@@ -419,7 +456,7 @@ impl Workspace {
         if s.copy.exists() {
             git(&self.repo, &["worktree", "remove", "--force", &s.copy.to_string_lossy()])?;
         }
-        let _ = git(&self.repo, &["branch", "-D", &format!("rinne/{name}")]);
+        let _ = git(&self.repo, &["branch", "-D", &self.record(name).map(|r| r.branch()).unwrap_or_else(|_| format!("rinne/{name}"))]);
         self.set_status(name, "discarded")
     }
 
@@ -429,9 +466,9 @@ impl Workspace {
         let others: Vec<SessionRec> = all.iter().filter(|s| s.name != name && s.kind != "shell").cloned().collect();
         let track = all.iter().find(|s| s.name == name).map(|s| s.track.clone()).unwrap_or_default();
         let mut s = format!(
-            "Rinne: you are session '{name}' in {}, working in your own copy on branch rinne/{name}. Writes inside your copy \
+            "Rinne: you are session '{name}' in {}, working in your own copy on branch {}. Writes inside your copy \
              need no approval; anything else waits for the user in Rinne.\n",
-            self.repo.display()
+            self.repo.display(), all.iter().find(|s| s.name == name).map(|s| s.branch()).unwrap_or_else(|| format!("rinne/{name}"))
         );
         if !track.is_empty() {
             s += &format!("Your track: {track} — keep your changes inside it where you can.\n");

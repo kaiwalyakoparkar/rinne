@@ -33,7 +33,7 @@ export function ProjectGit({ ws, onError, onOpenFile, waiting, discard, onDiscar
           return (
             <div key={s.name} className="li" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
               <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                <span className="mono in-grow in-trunc" style={{ color: "var(--ink)" }}>rinne/{s.name}</span>
+                <span className="mono in-grow in-trunc" style={{ color: "var(--ink)" }}>{s.branch ?? `rinne/${s.name}`}</span>
                 <span className="small">{count(s.ahead, "commit")} ahead · {count(s.changes.length, "file")}</span>
                 {s.status === "merged" && onSaveWorkflow && <button className="btn btn--ghost btn--sm" onClick={() => onSaveWorkflow(s.name)}>Save as workflow</button>}
                 {s.status === "merged" ? <span className="chip chip--ok">In {ws.base}</span> : waiting?.(s) ? <StatusChip s="needs" /> : overlap.length ? <span className="chip chip--warn">Overlaps {overlap.join(", ")}</span> : ready ? <span className="chip chip--ok">Ready</span> : <span className="chip chip--neutral">No changes yet</span>}
