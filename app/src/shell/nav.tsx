@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { t } from "../i18n";
 
 export type Route =
   | { page: "home" }
@@ -21,7 +22,7 @@ export type Route =
 
 /** A session or bot that needs you. `what` it wants; none = Claude Code asks whether to trust its new copy's folder. `term` is its terminal. */
 export type Ask = { term: string; name: string; route: Route; what?: string };
-export const askWhat = (a: Ask) => a.what ?? "asks to trust its folder";
+export const askWhat = (a: Ask) => a.what ?? t("asks to trust its folder");
 
 /** Which webview this page runs in ("main", "dock", "browser-ui"); in the browser preview, the #hash picks one. */
 export function webviewLabel(): string {

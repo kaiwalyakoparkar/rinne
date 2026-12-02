@@ -1,4 +1,5 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
+import { t } from "./i18n";
 
 export type Paired = { gain: number; lo: number; hi: number; n: number };
 export type RoundResult = { round: number; verdict: string; reason: string; predict: string; diff: string; old: number | null; new: number | null; paired: Paired | null };
@@ -52,12 +53,13 @@ export const api = {
 /** Scores: two decimals. Changes: always signed with a true minus (canvas rule C2). */
 export const fmt = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2));
 export const fmtSigned = (x: number) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2);
-export const range = (p: Paired) => `likely range ${fmtSigned(p.lo)} to ${fmtSigned(p.hi)}`;
+export const range = (p: Paired) => t("likely range {lo} to {hi}", { lo: fmtSigned(p.lo), hi: fmtSigned(p.hi) });
 export const err = (e: unknown) => String(e);
-/** Error banner text for a failed action: "Could not start the bot. <reason>". */
-export const failed = (what: string, e: unknown) => `Could not ${what}. ${String(e).replace(/^Error:\s*/, "")}`;
-/** "1 round", "3 rounds". */
-export const count = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+/** Error banner text for a failed action: "Could not start the bot. <reason>". `what` comes translated; the reason is
+ * the backend's, in English. */
+export const failed = (what: string, e: unknown) => `${t("Could not {what}.", { what })} ${String(e).replace(/^Error:\s*/, "")}`;
+/** "1 round", "3 rounds": the keys are "1 round" and "{n} rounds" (scripts/i18n-check.mjs finds them). */
+export const count = (k: number, word: string) => (k === 1 ? t(`1 ${word}`) : t(`{n} ${word}s`, { n: k }));
 /** Gate items are keyed workspace--session; people read "session · workspace". */
 export const who = (key: string) => { const i = key.indexOf("--"); return i < 0 ? key : `${key.slice(i + 2)} · ${key.slice(0, i)}`; };
 

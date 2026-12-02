@@ -23,17 +23,17 @@ import { Activity } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
 import { keyLabel, loadPrefs, pressed, setPref, shortcuts, themeNow, usePrefs } from "./prefs";
 import { Search, paletteFind } from "./pages/Search";
-import { language } from "./i18n";
+import { current, t } from "./i18n";
 
 /** In rail order; the first nine are ⌘1–⌘9. */
 const PAGES: Route[] = [{ page: "home" }, { page: "inbox" }, { page: "bots" }, { page: "sessions" }, { page: "harness" }, { page: "schedules" }, { page: "library" }, { page: "usage" }, { page: "search" }, { page: "connections" }, { page: "flows" }, { page: "activity" }];
 
 const TITLES: Record<Route["page"], string> = {
-  home: "Home", inbox: "Inbox", bots: "Bots", newbot: "New bot", sessions: "Sessions", harness: "Harness",
-  workflow: "Harness", newworkflow: "New workflow", connections: "Connections", onboarding: "Welcome",
-  schedules: "Schedules",
-  library: "Library", usage: "Usage", search: "Search",
-  flows: "Flows", activity: "Activity", settings: "Settings",
+  home: t("Home"), inbox: t("Inbox"), bots: t("Bots"), newbot: t("New bot"), sessions: t("Sessions"), harness: t("Harness"),
+  workflow: t("Harness"), newworkflow: t("New workflow"), connections: t("Connections"), onboarding: t("Welcome"),
+  schedules: t("Schedules"),
+  library: t("Library"), usage: t("Usage"), search: t("Search"),
+  flows: t("Flows"), activity: "Activity", settings: t("Settings"),
 };
 
 /** A render error shows here instead of blanking the window; the rail stays usable. Keyed by route, so moving on resets it. */
@@ -45,10 +45,10 @@ class ErrorBoundary extends Component<{ children: ReactNode; onHome: () => void 
     return (
       <div className="main--centered" style={{ flex: 1 }}><div>
         <section className="card card--pad card--bad" role="alert">
-          <h2>Something went wrong on this page</h2>
-          <p className="small">The rest of Rinne still works. Your sessions and bots keep running.</p>
+          <h2>{t("Something went wrong on this page")}</h2>
+          <p className="small">{t("The rest of Rinne still works. Your sessions and bots keep running.")}</p>
           <div className="trace" style={{ maxHeight: 200 }}>{String(this.state.error.message || this.state.error)}</div>
-          <div className="row"><button className="btn btn--primary" onClick={() => this.setState({ error: null })}>Try again</button><button className="btn btn--secondary" onClick={() => { this.setState({ error: null }); this.props.onHome(); }}>Go Home</button></div>
+          <div className="row"><button className="btn btn--primary" onClick={() => this.setState({ error: null })}>{t("Try again")}</button><button className="btn btn--secondary" onClick={() => { this.setState({ error: null }); this.props.onHome(); }}>{t("Go Home")}</button></div>
         </section>
       </div></div>
     );
@@ -63,9 +63,7 @@ export default function App() {
   const setError = (m: string) => setErrorText(m.replace(/\s*\(os error \d+\)/g, ""));
   const prefs = usePrefs();
   const theme = themeNow(prefs);
-  // A new language draws every page again: t() reads it while drawing.
-  const lang = language(prefs.language);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => { document.documentElement.lang = current; }, []);
   const keys = shortcuts(prefs);
   const flipTheme = () => setPref("theme", theme === "light" ? "dark" : "light").catch((e) => setError(String(e)));
   useEffect(() => { loadPrefs(); }, []);
@@ -106,7 +104,7 @@ export default function App() {
   // Dock badge and macOS notices. Notices only while the window is in the background, so never for what you see.
   // `kind` goes on to Settings' own choice; a bot's choice and mute come first.
   const notify = (term: string, body: string, kind = "") => { if (isTauri() && !document.hasFocus() && mayNotify(bots.find((b) => b.terminal === term), kind === "needs")) invoke("app_notify", { title: nameOf(term), body, kind }).catch(() => {}); };
-  const needs = [...waiting.map((s) => `Needs your approval|${s}`), ...asks.map((a) => `${askWhat(a)[0].toUpperCase()}${askWhat(a).slice(1)}|${a.term}`)];
+  const needs = [...waiting.map((s) => t("Needs your approval|{s}", { s: s })), ...asks.map((a) => `${askWhat(a)[0].toUpperCase()}${askWhat(a).slice(1)}|${a.term}`)];
   const seenNeeds = useRef<string[] | null>(null);
   useEffect(() => {
     if (isTauri()) getCurrentWindow().setBadgeCount(needs.length || undefined).catch(() => {});
@@ -117,7 +115,7 @@ export default function App() {
   useEffect(() => {
     const now: Record<string, string | null> = Object.fromEntries(terms.map(([n, s, a]) => [n, s === "live" ? a : s]));
     for (const n in now) if (seenActivity.current[n] === "working" && (now[n] === "done" || now[n] === "finished"))
-      invoke<boolean>("reply_quiet", { terminal: n }).catch(() => false).then((quiet) => { if (!quiet) notify(n, "Finished"); }); // a reply of only [[no-update]]
+      invoke<boolean>("reply_quiet", { terminal: n }).catch(() => false).then((quiet) => { if (!quiet) notify(n, t("Finished")); }); // a reply of only [[no-update]]
     seenActivity.current = now;
   }, [terms]);
 
@@ -168,29 +166,29 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, [route.page, JSON.stringify(keys)]);
   const cmds: Cmd[] = [
-    ...PAGES.map((r, i) => ({ group: keys[`go-${i + 1}`] ? `Page · ${keyLabel(keys[`go-${i + 1}`])}` : "Page", label: TITLES[r.page], run: () => go(r) })),
-    { group: "Page", label: "Plans and agent files", run: () => go({ page: "library", tab: "plans" }) },
-    { group: "Page · ⌘,", label: "Settings", run: () => go({ page: "settings" }) },
-    { group: "Action", label: "New flow", run: () => go({ page: "flows", flow: "new" }) },
-    { group: "Action", label: "New session", run: () => go({ page: "sessions", create: true }) },
-    { group: "Action", label: "New bot", run: () => go({ page: "newbot" }) },
-    { group: "Action", label: "New workflow", run: () => go({ page: "newworkflow" }) },
-    { group: "Action", label: `Switch to ${theme === "light" ? "dark" : "light"} mode`, run: flipTheme },
-    { group: "Action", label: "Open a web page in Rinne’s browser", run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
-    { group: "Action", label: "Keyboard shortcuts", run: () => setTimeout(() => setSheet("keys")) },
-    { group: "Action", label: "Show the welcome again", run: () => go({ page: "onboarding" }) },
-    ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: `Session · ${w.slug}`, label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
-    ...bots.map((b) => ({ group: "Bot", label: b.name, run: () => go({ page: "bots", bot: b.slug }) })),
-    ...workflows.map((w) => ({ group: "Workflow", label: w.name, run: () => go({ page: "workflow", name: w.name }) })),
+    ...PAGES.map((r, i) => ({ group: keys[`go-${i + 1}`] ? t("Page · {keyLabel}", { keyLabel: keyLabel(keys[`go-${i + 1}`]) }) : t("Page"), label: TITLES[r.page], run: () => go(r) })),
+    { group: t("Page"), label: t("Plans and agent files"), run: () => go({ page: "library", tab: "plans" }) },
+    { group: t("Page · ⌘,"), label: t("Settings"), run: () => go({ page: "settings" }) },
+    { group: t("Action"), label: t("New flow"), run: () => go({ page: "flows", flow: "new" }) },
+    { group: t("Action"), label: t("New session"), run: () => go({ page: "sessions", create: true }) },
+    { group: t("Action"), label: t("New bot"), run: () => go({ page: "newbot" }) },
+    { group: t("Action"), label: t("New workflow"), run: () => go({ page: "newworkflow" }) },
+    { group: t("Action"), label: t("Switch to {x} mode", { x: theme === "light" ? "dark" : "light" }), run: flipTheme },
+    { group: t("Action"), label: t("Open a web page in Rinne’s browser"), run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
+    { group: t("Action"), label: t("Keyboard shortcuts"), run: () => setTimeout(() => setSheet("keys")) },
+    { group: t("Action"), label: t("Show the welcome again"), run: () => go({ page: "onboarding" }) },
+    ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: t("Session · {slug}", { slug: w.slug }), label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
+    ...bots.map((b) => ({ group: t("Bot"), label: b.name, run: () => go({ page: "bots", bot: b.slug }) })),
+    ...workflows.map((w) => ({ group: t("Workflow"), label: w.name, run: () => go({ page: "workflow", name: w.name }) })),
   ];
   const small = { color: "inherit", minHeight: 24, padding: "0 8px" };
   const banner = <>
-    {gateOff && <div className="banner banner--warn" role="alert"><b>Approvals are off:</b> {gateOff} Until then, anything a session or bot tries to send outside its own copy is refused.</div>}
+    {gateOff && <div className="banner banner--warn" role="alert"><b>{t("Approvals are off:")}</b> {gateOff} {" "}{t("Until then, anything a session or bot tries to send outside its own copy is refused.")}</div>}
     {error && <div className="banner row" role="alert" style={{ gap: 8 }}><span style={{ flex: 1, minWidth: 0 }}>{error}</span>
-      {/terminal engine/.test(error) && <button className="btn btn--ghost btn--sm" style={small} onClick={() => { setError(""); setReload((r) => r + 1); }}>Retry</button>}
-      <button className="btn btn--ghost btn--sm" style={small} aria-label="Dismiss" onClick={() => setError("")}>✕</button></div>}
+      {/terminal engine/.test(error) && <button className="btn btn--ghost btn--sm" style={small} onClick={() => { setError(""); setReload((r) => r + 1); }}>{t("Retry")}</button>}
+      <button className="btn btn--ghost btn--sm" style={small} aria-label={t("Dismiss")} onClick={() => setError("")}>✕</button></div>}
   </>;
-  const title = route.page === "workflow" ? `Harness · ${route.name}` : TITLES[route.page];
+  const title = route.page === "workflow" ? t("Harness · {name}", { name: route.name }) : TITLES[route.page];
   let page: React.ReactNode = null;
   switch (route.page) {
     case "home": page = <Home asks={asks} onError={setError} />; break;
@@ -199,7 +197,7 @@ export default function App() {
     case "harness": page = <HarnessList onError={setError} />; break;
     case "newworkflow": page = <NewWorkflow onError={setError} />; break;
     case "workflow": page = <WorkflowPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
-    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: "Loop done · see the rounds and the final check", route: { page: "workflow", name: n } }))} />; break;
+    case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} finished={finished.map((n) => ({ title: `${n} finished`, sub: t("Loop done · see the rounds and the final check"), route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
@@ -214,8 +212,8 @@ export default function App() {
   if (route.page === "onboarding") {
     return (
       <NavContext.Provider value={go}>
-        <div key={lang} className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
-          <TitleBar title="Welcome to Rinne" />
+        <div className="app" data-theme={theme} style={{ gridTemplateColumns: "1fr" }}>
+          <TitleBar title={t("Welcome to Rinne")} />
           <div className="content">{banner}<div className="scroll"><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div></div>
         </div>
       </NavContext.Provider>
@@ -223,7 +221,7 @@ export default function App() {
   }
   return (
     <NavContext.Provider value={go}>
-      <div key={lang} className="app" data-theme={theme} data-page={route.page}>
+      <div className="app" data-theme={theme} data-page={route.page}>
         <TitleBar title={title} />
         <Rail
           active={route.page}
@@ -238,8 +236,8 @@ export default function App() {
           {banner}
           <div className={route.page === "sessions" || route.page === "bots" ? "" : "scroll"} style={route.page === "sessions" || route.page === "bots" ? { flex: 1, minHeight: 0, display: "flex" } : undefined}><ErrorBoundary key={JSON.stringify(route) + reload} onHome={() => go({ page: "home" })}>{page}</ErrorBoundary></div>
           <Attention
-            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> wants your approval</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> {askWhat(a)}</>, route: a.route })))}
-            summary={running.length ? { text: `${running.length} loop${running.length > 1 ? "s" : ""} running`, route: { page: "workflow", name: running[0] } } : undefined}
+            items={waiting.map((s) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{who(s)}</span> {" "}{t("wants your approval")}</>, route: { page: "inbox", approve: s } as Route })).concat(asks.map((a) => ({ label: <><span className="mono" style={{ fontSize: 13 }}>{a.name}</span> {askWhat(a)}</>, route: a.route })))}
+            summary={running.length ? { text: t("{length} loop{x} running", { length: running.length, x: running.length > 1 ? "s" : "" }), route: { page: "workflow", name: running[0] } } : undefined}
           />
         </div>
         {sheet === "palette" && <Palette cmds={cmds} find={(q) => paletteFind(q, go)} onClose={() => setSheet(null)} />}

@@ -5,6 +5,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
 import type { StartOpts } from "./pages/sessions/NewSession";
 import { liveTerms } from "./pages/SessionView";
+import { t } from "./i18n";
 
 /** The parts of StartOpts (pages/sessions/NewSession.tsx) that have defaults. */
 export type SessionDefaults = Partial<Pick<StartOpts, "model" | "effort" | "mode" | "chrome" | "add_dirs" | "pre">>;
@@ -17,12 +18,12 @@ export type Prefs = {
 
 /** Changeable shortcuts; the same list as SHORTCUTS in core/src/settings.rs. Pages are in rail order. */
 export const ACTIONS: [string, string, string][] = [
-  ["palette", "Open the command palette", "Cmd+K"], ["keys", "Show the shortcuts", "Cmd+/"], ["new-session", "New session", "Cmd+N"], ["new-bot", "New bot", ""], ["new-workflow", "New workflow", ""], ["theme", "Light or dark", ""],
-  ...["Home", "Inbox", "Bots", "Sessions", "Harness", "Schedules", "Library", "Usage", "Search"].map((p, i) => [`go-${i + 1}`, `Go to ${p}`, `Cmd+${i + 1}`] as [string, string, string]),
+  ["palette", t("Open the command palette"), "Cmd+K"], ["keys", t("Show the shortcuts"), "Cmd+/"], ["new-session", t("New session"), "Cmd+N"], ["new-bot", t("New bot"), ""], ["new-workflow", t("New workflow"), ""], ["theme", t("Light or dark"), ""],
+  ...[t("Home"), t("Inbox"), t("Bots"), t("Sessions"), t("Harness"), t("Schedules"), t("Library"), t("Usage"), t("Search")].map((p, i) => [`go-${i + 1}`, t("Go to {p}", { p: p }), `Cmd+${i + 1}`] as [string, string, string]),
 ];
 
 /** Not changeable: a page's own key handler owns these. */
-export const FIXED: [string, string][] = [["Cmd+\\", "Show or hide the sessions list"], ["Shift+Cmd+G", "See every live session"], ["Cmd+F", "Find in the terminal (when it has focus)"]];
+export const FIXED: [string, string][] = [["Cmd+\\", t("Show or hide the sessions list")], ["Shift+Cmd+G", t("See every live session")], ["Cmd+F", t("Find in the terminal (when it has focus)")]];
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
 const cached = (): Prefs => { try { return JSON.parse(store.get("rinne-prefs") ?? "{}"); } catch { return {}; } };
@@ -100,9 +101,6 @@ export async function setPref<K extends keyof Prefs>(key: K, value: Prefs[K] | n
   await invoke("settings_set", { key, value });
   await loadPrefs();
 }
-
-/** The settings now, outside React (i18n.ts). */
-export const prefsNow = () => prefs;
 
 export const usePrefs = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => prefs);
 

@@ -1,14 +1,15 @@
+import { t } from "./i18n";
 /** One status vocabulary for sessions, bots and loops. Every chip, list and note reads its words from here. */
 export type Status = "needs" | "finished" | "working" | "idle" | "new" | "stopped" | "merged";
 
 export const STATUS: Record<Status, { label: string; chip: string; hint: string }> = {
-  needs: { label: "Needs you", chip: "chip--warn", hint: "Waiting on your approval or answer" },
-  finished: { label: "Finished", chip: "chip--ok", hint: "Done for now; have a look" },
-  working: { label: "Working", chip: "chip--neutral", hint: "The agent is busy" },
-  idle: { label: "Idle", chip: "chip--neutral", hint: "At its prompt, nothing to do" },
-  new: { label: "Not started", chip: "chip--neutral", hint: "Has not run yet" },
-  stopped: { label: "Stopped", chip: "chip--danger", hint: "Its process ended; its copy is kept" },
-  merged: { label: "Merged", chip: "chip--ok", hint: "Its work is in the base branch" },
+  needs: { label: t("Needs you"), chip: "chip--warn", hint: t("Waiting on your approval or answer") },
+  finished: { label: t("Finished"), chip: "chip--ok", hint: t("Done for now; have a look") },
+  working: { label: t("Working"), chip: "chip--neutral", hint: t("The agent is busy") },
+  idle: { label: t("Idle"), chip: "chip--neutral", hint: t("At its prompt, nothing to do") },
+  new: { label: t("Not started"), chip: "chip--neutral", hint: t("Has not run yet") },
+  stopped: { label: t("Stopped"), chip: "chip--danger", hint: t("Its process ended; its copy is kept") },
+  merged: { label: t("Merged"), chip: "chip--ok", hint: t("Its work is in the base branch") },
 };
 
 /** List order: what needs you first, then what finished, then what is busy. */
@@ -18,7 +19,7 @@ export const byStatus = <T,>(f: (x: T) => Status) => (a: T, b: T) => RANK[f(a)] 
 /** "<1m", "5m", "2h", "3d" since a timestamp in ms. */
 export const since = (ms: number) => {
   const m = Math.floor((Date.now() - ms) / 60000);
-  return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+  return m < 1 ? t("<1m") : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 };
 
 export function StatusChip({ s, live, title }: { s: Status; live?: boolean; title?: string }) {

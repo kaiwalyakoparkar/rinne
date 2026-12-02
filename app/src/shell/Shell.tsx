@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { Route, useNav } from "./nav";
 import { STATUS } from "../status";
 import { keyLabel, shortcuts, usePrefs } from "../prefs";
+import { t } from "../i18n";
 
 const I = (d: string[], extra?: ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
@@ -68,18 +69,18 @@ export function Rail(p: {
   const go = useNav();
   const keys = shortcuts(usePrefs());
   const nav: [Route["page"], string, ReactNode, Route][] = [
-    ["home", "Home", icons.home, { page: "home" }],
-    ["inbox", "Inbox", icons.inbox, { page: "inbox" }],
-    ["bots", "Bots", icons.bots, { page: "bots" }],
-    ["sessions", "Sessions", icons.sessions, { page: "sessions" }],
-    ["harness", "Harness", icons.harness, { page: "harness" }],
-    ["schedules", "Schedules", icons.clock, { page: "schedules" }],
-    ["library", "Library", icons.library, { page: "library" }],
-    ["usage", "Usage", icons.usage, { page: "usage" }],
-    ["search", "Search", icons.search, { page: "search" }],
-    ["connections", "Connections", icons.connections, { page: "connections" }],
-    ["flows", "Flows", icons.flow, { page: "flows" }],
-    ["activity", "Activity", icons.activity, { page: "activity" }],
+    ["home", t("Home"), icons.home, { page: "home" }],
+    ["inbox", t("Inbox"), icons.inbox, { page: "inbox" }],
+    ["bots", t("Bots"), icons.bots, { page: "bots" }],
+    ["sessions", t("Sessions"), icons.sessions, { page: "sessions" }],
+    ["harness", t("Harness"), icons.harness, { page: "harness" }],
+    ["schedules", t("Schedules"), icons.clock, { page: "schedules" }],
+    ["library", t("Library"), icons.library, { page: "library" }],
+    ["usage", t("Usage"), icons.usage, { page: "usage" }],
+    ["search", t("Search"), icons.search, { page: "search" }],
+    ["connections", t("Connections"), icons.connections, { page: "connections" }],
+    ["flows", t("Flows"), icons.flow, { page: "flows" }],
+    ["activity", t("Activity"), icons.activity, { page: "activity" }],
   ];
   const item = (on: boolean): React.CSSProperties => ({
     display: "flex", alignItems: "center", gap: 12, minHeight: 32, padding: "0 12px", borderRadius: 10, border: 0, width: "100%", textAlign: "left", cursor: "pointer",
@@ -107,7 +108,7 @@ export function Rail(p: {
     </div>
   );
   return (
-    <nav aria-label="Main" className="rail" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
+    <nav aria-label={t("Main")} className="rail" style={{ background: "var(--surface-2)", borderRight: "1px solid var(--line)", padding: "24px 12px", display: "flex", flexDirection: "column", gap: 24, minHeight: 0, overflow: "auto" }}>
       <button className="rail-brand" onClick={() => go({ page: "home" })} style={{ alignSelf: "flex-start", padding: "0 12px", border: 0, background: "transparent", cursor: "pointer", fontFamily: "Syne, Manrope, sans-serif", fontWeight: 800, fontSize: 16, letterSpacing: "-0.02em", color: "var(--ink)" }}>rinne</button>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {nav.map(([key, label, icon, route], i) => {
@@ -115,21 +116,21 @@ export function Rail(p: {
           return (
             <button key={key} className="rail-item" style={item(on)} aria-current={on ? "page" : undefined} title={keys[`go-${i + 1}`] ? `${label} · ${keyLabel(keys[`go-${i + 1}`])}` : label} onClick={() => go(route)}>
               {icon}<span className="rail-label" style={{ flex: 1 }}>{label}</span>
-              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={`${p.inboxCount} need you`}>{p.inboxCount}</span>}
+              {key === "inbox" && p.inboxCount > 0 && <span className="chip chip--warn" aria-label={t("{inboxCount} need you", { inboxCount: p.inboxCount })}>{p.inboxCount}</span>}
             </button>
           );
         })}
       </div>
-      {group("Bots", p.bots, "bots", "New bot", { page: "newbot" })}
-      {group("Workflows", p.workflows, "workflow", "New workflow", { page: "newworkflow" })}
+      {group(t("Bots"), p.bots, "bots", t("New bot"), { page: "newbot" })}
+      {group(t("Workflows"), p.workflows, "workflow", t("New workflow"), { page: "newworkflow" })}
       <div className="rail-foot" style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
         <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
         <span className="rail-you" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>You</span>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>{t("You")}</span>
           {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
         </span>
-        <button className="btn--icon" onClick={() => go({ page: "settings" })} aria-label="Settings" title="Settings · ⌘," aria-current={p.active === "settings" ? "page" : undefined}>{icons.settings}</button>
-        <button className="btn--icon" onClick={p.onTheme} aria-label={p.theme === "light" ? "Switch to dark mode" : "Switch to light mode"}>{p.theme === "light" ? icons.moon : icons.sun}</button>
+        <button className="btn--icon" onClick={() => go({ page: "settings" })} aria-label={t("Settings")} title={t("Settings · ⌘,")} aria-current={p.active === "settings" ? "page" : undefined}>{icons.settings}</button>
+        <button className="btn--icon" onClick={p.onTheme} aria-label={p.theme === "light" ? t("Switch to dark mode") : t("Switch to light mode")}>{p.theme === "light" ? icons.moon : icons.sun}</button>
       </div>
     </nav>
   );
@@ -141,8 +142,8 @@ export function Attention({ items, summary }: { items: AttentionItem[]; summary?
   const go = useNav();
   if (!items.length && !summary) return null;
   return (
-    <footer aria-label="Needs you" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minHeight: 52, padding: "8px 24px", borderTop: "1px solid var(--line)", background: "var(--surface)", fontSize: 13 }}>
-      <a className="eyebrow" style={{ marginRight: 8, textDecoration: "none" }} onClick={() => go({ page: "inbox" })}>Needs you</a>
+    <footer aria-label={t("Needs you")} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minHeight: 52, padding: "8px 24px", borderTop: "1px solid var(--line)", background: "var(--surface)", fontSize: 13 }}>
+      <a className="eyebrow" style={{ marginRight: 8, textDecoration: "none" }} onClick={() => go({ page: "inbox" })}>{t("Needs you")}</a>
       {items.map((it, i) => (
         <button key={i} className={`pill-link ${it.danger ? "pill-link--danger" : ""}`} onClick={() => go(it.route)}>
           {it.danger ? icons.alert : <span className="dot" style={{ background: "var(--warn-dot)" }} />}{it.label}
