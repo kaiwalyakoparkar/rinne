@@ -187,6 +187,80 @@ pub async fn quick_task(prompt: String) -> Result<String, String> {
     Ok(text)
 }
 
+/// One tool server Claude Code itself has (from `claude mcp list`). `where_` is only a URL's host or a command's
+/// program name: never a path, query string or argument, which can carry keys.
+#[derive(Clone, Serialize, PartialEq, Debug)]
+pub struct ClaudeTool {
+    name: String,
+    /// "claude.ai", "plugin" or "yours".
+    source: &'static str,
+    /// "ready", "sign_in", "failed" or "unknown".
+    status: &'static str,
+    #[serde(rename = "where")]
+    where_: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct ClaudeTools {
+    /// false: `claude` is not on the PATH.
+    found: bool,
+    tools: Vec<ClaudeTool>,
+}
+
+/// `claude mcp list` lines: `name: target - <status>`. Lines of another shape (its "Checking…" header) are skipped,
+/// and so is everything from its "MCP config diagnostics" part on.
+fn parse_mcp_list(text: &str) -> Vec<ClaudeTool> {
+    text.lines().take_while(|l| !l.starts_with("MCP config diagnostics")).filter_map(|l| {
+        let (name, rest) = l.split_once(": ")?;
+        let (target, status) = rest.split_once(" - ")?;
+        let (source, name) = if let Some(n) = name.strip_prefix("claude.ai ") {
+            ("claude.ai", n)
+        } else if let Some(rest) = name.strip_prefix("plugin:") {
+            ("plugin", rest.split_once(':').map_or(rest, |(_, n)| n))
+        } else {
+            ("yours", name)
+        };
+        let target = target.trim().trim_end_matches("(HTTP)").trim_end_matches("(SSE)").trim();
+        let where_ = match target.split_once("://") {
+            Some((_, rest)) => rest.split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("").to_owned(),
+            None => target.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_owned(),
+        };
+        let s = status.to_lowercase();
+        let status = if s.contains("connected") { "ready" } else if s.contains("auth") { "sign_in" } else if s.contains("fail") { "failed" } else { "unknown" };
+        Some(ClaudeTool { name: name.trim().to_owned(), source, status, where_ })
+    }).collect()
+}
+
+static CLAUDE_TOOLS: tokio::sync::Mutex<Option<(std::time::Instant, ClaudeTools)>> = tokio::sync::Mutex::const_new(None);
+
+/// The tool servers Claude Code has on its own (claude.ai connectors, plugins, the user's), which Rinne's sessions and
+/// bots also load. `claude mcp list` takes about 20 s, so an answer is kept 10 minutes; `fresh` asks again.
+#[tauri::command]
+pub async fn connections_claude(fresh: bool) -> Result<ClaudeTools, String> {
+    let asked = std::time::Instant::now();
+    let mut cache = CLAUDE_TOOLS.lock().await; // one `claude mcp list` at a time
+    if let Some((at, v)) = cache.as_ref() {
+        // A fresh ask that waited for one already running takes its answer.
+        if *at >= asked || (!fresh && at.elapsed() < std::time::Duration::from_secs(600)) {
+            return Ok(v.clone());
+        }
+    }
+    let Some(claude) = which("claude") else { return Ok(ClaudeTools { found: false, tools: vec![] }) };
+    let mut cmd = tokio::process::Command::new(claude);
+    cmd.args(["mcp", "list"]).current_dir(home_dir_or_tmp()).envs(crate::loops::login_path().map(|p| ("PATH", p)));
+    for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
+        cmd.env_remove(k);
+    }
+    cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(45), cmd.output()).await.map_err(|_| "Claude Code did not answer within 45 seconds. Check again later.")?.map_err(e)?;
+    if !out.status.success() {
+        return Err("Claude Code could not list its tools. Run claude mcp list in a terminal to see why.".into());
+    }
+    let v = ClaudeTools { found: true, tools: parse_mcp_list(&String::from_utf8_lossy(&out.stdout)) };
+    *cache = Some((std::time::Instant::now(), v.clone()));
+    Ok(v)
+}
+
 fn home_dir_or_tmp() -> PathBuf {
     let h = home();
     if fs::create_dir_all(&h).is_ok() { h } else { Path::new("/tmp").to_path_buf() }
@@ -260,7 +334,39 @@ pub fn project_context() -> Vec<Context> {
 
 #[cfg(test)]
 mod tests {
-    use super::gh_account;
+    use super::{gh_account, parse_mcp_list};
+
+    #[test]
+    fn mcp_list_lines_become_names_sources_states_and_bare_places() {
+        let text = "Checking MCP server health...\n\n\
+            claude.ai Slack: https://mcp.slack.com/mcp - ✔ Connected\n\
+            claude.ai Gmail: https://gmail.example.com/mcp?key=s3cret&x=1 - ! Needs authentication\n\
+            plugin:context7:context7: npx -y @upstash/context7-mcp --api-key s3cret - ✔ Connected\n\
+            local: /Users/kai/bin/tool serve --token s3cret - ✗ Failed to connect\n\
+            old: node /x/y.js - ✘ Failed to connect\n\
+            api: https://user:pw@api.example.com:8443/v1/mcp (HTTP) - ✔ Connected\n\
+            my:odd: uvx thing - ⏸ Paused\n\
+            plugin:work:google calendar:  (HTTP) - - Not configured\n\
+            tokensave: /opt/bin/tokensave serve - ✘ Failed to connect — CONNECTION_CLOSED: Connection closed\n\n\
+            MCP config diagnostics ⚠\n\
+            Location: /Users/kai/.claude.json\n\
+            ghost: [Warning] something - else\n";
+        let got: Vec<_> = parse_mcp_list(text).into_iter().map(|t| (t.name, t.source, t.status, t.where_)).collect();
+        let want = [
+            ("Slack", "claude.ai", "ready", "mcp.slack.com"),
+            ("Gmail", "claude.ai", "sign_in", "gmail.example.com"),
+            ("context7", "plugin", "ready", "npx"),
+            ("local", "yours", "failed", "tool"),
+            ("old", "yours", "failed", "node"),
+            ("api", "yours", "ready", "api.example.com:8443"),
+            ("my:odd", "yours", "unknown", "uvx"),
+            ("google calendar", "plugin", "unknown", ""),
+            ("tokensave", "yours", "failed", "tokensave"),
+        ];
+        assert_eq!(got, want.map(|(a, b, c, d)| (a.to_string(), b, c, d.to_string())));
+        assert!(!format!("{got:?}").contains("s3cret") && !format!("{got:?}").contains("pw"));
+        assert!(parse_mcp_list("No MCP servers configured. Use `claude mcp add` to add a server.\n").is_empty());
+    }
 
     #[test]
     fn gh_account_picks_the_active_name_and_drops_the_rest() {
