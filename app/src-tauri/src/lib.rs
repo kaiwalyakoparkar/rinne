@@ -524,7 +524,10 @@ pub fn run() {
             bots::bot_dictate,
             bots::bot_attach_dropped,
             bots::bot_attach_bytes,
-            bots::bot_attachment_thumb
+            bots::bot_attachment_thumb,
+            bots::bot_export,
+            bots::bot_import_pick,
+            bots::bot_import
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

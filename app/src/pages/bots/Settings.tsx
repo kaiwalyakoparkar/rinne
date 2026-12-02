@@ -9,6 +9,7 @@ import { BotRoutines } from "./BotRoutines";
 import { Confirm } from "./Roster";
 import { bytes } from "./rows";
 import { TableList } from "./Tables";
+import { ExportBot } from "./Transfer";
 import { TableRef } from "./table";
 import { canSpeak, hush, speak, useVoices, Voice, voicePref } from "./voice";
 
@@ -162,6 +163,7 @@ export function Settings({ b, onTable, onClose, onRefresh, onError }: { b: BotIn
           <label className="row" style={{ fontWeight: 500 }}><input type="checkbox" checked={f.plan_first} onChange={(e) => set({ ...f, plan_first: e.target.checked })} />Show a plan first, then wait for my go</label>
           <label className="field">Repo<input className="input mono" value={f.repo} onChange={(e) => set({ ...f, repo: e.target.value })} /></label>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}><button className="btn btn--secondary btn--sm" onClick={() => setSure("chat")}>New chat</button><button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={() => setSure("history")}>Delete chat history…</button></div>
+          <ExportBot b={b} onError={onError} />
         </Sec>
         {notGit && <NotGit path={notGit} onDone={save} onCancel={() => setNotGit(null)} onError={onError} />}
       </div>

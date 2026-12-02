@@ -7,6 +7,7 @@ import { byStatus, since, Status, STATUS } from "../../status";
 import { describe, Pending } from "../Inbox";
 import { Avatar } from "./face";
 import { TableList } from "./Tables";
+import { ImportBot } from "./Transfer";
 import { TableRef } from "./table";
 import { BotInfo, botStatus, Channel, pref } from "./types";
 
@@ -65,6 +66,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
   const [closed, setClosed] = useState<string[]>(() => pref("bots-closed").split("\n").filter(Boolean));
   const [editing, setEditing] = useState<{ old: string; name: string } | null>(null);
   const [del, setDel] = useState<BotInfo | null>(null);
+  const [importing, setImporting] = useState(false);
   const all = bots ?? [];
   const st = (b: BotInfo): Status => botStatus(b, waitingFor(b).length > 0);
   const call = (cmd: string, args: object, what: string) => invoke(cmd, args as Record<string, unknown>).then(() => onRefresh(), (e) => onError(failed(what, e)));
@@ -126,6 +128,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
         <div className="row" style={{ gap: 8 }}><input className="input sx-search" type="search" placeholder="Search bots" aria-label="Search bots" value={q} onChange={(e) => setQ(e.target.value)} />
           <Menu label="New" icon={icons.plus}>{(close) => <>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => go({ page: "newbot" })}>Create a bot</button>
+            <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setImporting(true); }}>Import a bot…</button>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); onChannel(""); }}>Create a channel</button>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setEditing({ old: "", name: "" }); }}>Create a folder</button>
           </>}</Menu>
@@ -163,6 +166,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
           {!closed.includes("\u0003") && <div style={{ padding: "0 4px" }}><TableList bot="" onOpen={onTable} onError={onError} /></div>}
         </section>
       </div>
+      {importing && <ImportBot onClose={() => setImporting(false)} onDone={onRefresh} onError={onError} />}
       {del && <Confirm title={`Delete ${del.name}?`} action={`Delete ${del.name}`} onNo={() => setDel(null)} onYes={() => { const b = del; setDel(null); invoke("bot_delete", { slug: b.slug }).then(() => onDeleted(b.slug), (e) => onError(failed("delete the bot", e))); }} body={<>
         <span>Goes to the Trash: its settings, memories and attachments.</span>
         <span>Gone for good: its own copy of the repo, with any work that was not merged.</span>

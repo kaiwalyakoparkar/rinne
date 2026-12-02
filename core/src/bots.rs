@@ -482,6 +482,124 @@ pub fn valid_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
+// ---- export, import (H5) ----
+
+pub const PACK_FORMAT: &str = "rinne-bot/1";
+
+/// One file that carries a bot to another Mac or a friend: who it is, its instructions and memories, the tables you
+/// chose, its routines and taught skills. Never chats, attachments, secrets or this Mac's folders.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pack {
+    pub format: String,
+    pub bot: Bot,
+    pub memory: String,
+    pub tables: Vec<crate::tables::Table>,
+    pub routines: Vec<crate::schedule::Schedule>,
+    /// (name, SKILL text)
+    pub skills: Vec<(String, String)>,
+}
+
+pub fn export(home: &Path, slug: &str, tables: &[String]) -> Result<Pack> {
+    let mut bot = read(home, slug)?;
+    (bot.add_dirs, bot.deny_dirs, bot.pinned) = (vec![], vec![], false); // this Mac's folders
+    let mut ts = vec![];
+    for id in tables {
+        let mut t = crate::tables::read(home, slug, id)?;
+        t.free.clear();
+        ts.push(t);
+    }
+    let routines = crate::schedule::Store::new(home).load()?.into_iter().map(|r| r.s)
+        .filter(|s| matches!(&s.target, crate::schedule::Target::Bot { slug: b, .. } if b == slug))
+        .map(|s| crate::schedule::Schedule { id: String::new(), on: false, ..s }).collect();
+    Ok(Pack { format: PACK_FORMAT.into(), memory: fs::read_to_string(dir(home, slug).join("memory.md")).unwrap_or_default(), bot, tables: ts, routines, skills: taught(home, slug) })
+}
+
+/// Read a pack and set its permissions to the safest: plan first (reads, then asks before it changes anything), no
+/// shell or web, no extra folders, nothing changes a table without asking, routines off.
+pub fn open_pack(bytes: &[u8]) -> Result<Pack> {
+    if bytes.len() > 20 * 1024 * 1024 {
+        bail!("That file is over 20 MB, too big for a bot.");
+    }
+    let mut p: Pack = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("That file is not a Rinne bot."))?;
+    if p.format != PACK_FORMAT {
+        bail!("That file is not a Rinne bot (or comes from a newer Rinne).");
+    }
+    let b = &mut p.bot;
+    (b.mode, b.tools, b.add_dirs, b.deny_dirs, b.when_busy, b.plan_first, b.pinned, b.slug, b.repo) = ("plan".into(), vec![], vec![], vec![], String::new(), true, false, String::new(), String::new());
+    for t in &mut p.tables {
+        t.free.clear();
+        t.check()?;
+    }
+    for s in &mut p.routines {
+        (s.id, s.on) = (String::new(), false);
+    }
+    p.skills.retain(|(n, t)| valid_taught(n) && t.len() < 100_000);
+    Ok(p)
+}
+
+/// A new bot from an opened pack, named `name`, working on `repo`. Returns its slug. Its routines are left to the
+/// caller (they go through the schedules' own checks), pointed at this slug.
+pub fn import(home: &Path, p: &Pack, name: &str, repo: &str) -> Result<String> {
+    let mut b = p.bot.clone();
+    (b.name, b.repo) = (name.trim().into(), repo.into());
+    let slug = save(home, &b, Some(&p.memory), true)?;
+    for t in &p.tables {
+        crate::tables::create(home, &slug, &mut t.clone())?;
+    }
+    for (n, text) in &p.skills {
+        teach(home, &slug, n, text)?;
+    }
+    Ok(slug)
+}
+
+// ---- taught skills (H6) ----
+
+pub fn valid_taught(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 60 && !n.starts_with('-') && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn taught_dir(home: &Path, slug: &str) -> PathBuf {
+    dir(home, slug).join("skills")
+}
+
+/// Skills taught to this bot from its chats: (name, text), from <bot>/skills/<name>.md.
+pub fn taught(home: &Path, slug: &str) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = fs::read_dir(taught_dir(home, slug)).into_iter().flatten().flatten().filter_map(|e| {
+        let n = e.file_name().into_string().ok()?.strip_suffix(".md")?.to_owned();
+        valid_taught(&n).then(|| Some((n, fs::read_to_string(e.path()).ok()?)))?
+    }).collect();
+    v.sort();
+    v
+}
+
+pub fn taught_path(home: &Path, slug: &str, name: &str) -> Result<PathBuf> {
+    valid_slug(slug)?;
+    if !valid_taught(name) {
+        bail!("Skill names use a-z, 0-9 and dashes.");
+    }
+    Ok(taught_dir(home, slug).join(format!("{name}.md")))
+}
+
+pub fn teach(home: &Path, slug: &str, name: &str, text: &str) -> Result<PathBuf> {
+    read(home, slug)?;
+    if text.trim().is_empty() || text.len() > 100_000 {
+        bail!("A skill is 1 to 100,000 characters.");
+    }
+    let p = taught_path(home, slug, name)?;
+    write_private(&p, text.as_bytes())?;
+    Ok(p)
+}
+
+/// The lines a bot's system prompt gets about what it was taught: read the file when a task matches.
+pub fn taught_note(home: &Path, slug: &str) -> String {
+    let lines: Vec<String> = taught(home, slug).into_iter().map(|(n, text)| {
+        let about = text.lines().find_map(|l| l.strip_prefix("description:")).map(|d| d.trim().to_owned()).unwrap_or_else(|| text.lines().find(|l| !l.trim().is_empty() && !l.starts_with("---")).unwrap_or("").trim_start_matches('#').trim().to_owned());
+        format!("- {n}: {about} (read {} when a task matches)", taught_dir(home, slug).join(format!("{n}.md")).display())
+    }).collect();
+    if lines.is_empty() { String::new() } else { format!("\nSkills you were taught (follow them when a task matches):\n{}\n", lines.join("\n")) }
+}
+
 // ---- skills ----
 
 /// Installed Claude Code skills as (name, where): yours, the repo's, and those of installed plugins.
@@ -706,6 +824,33 @@ Suggest labels.".into(), effort: "high".into(), pinned: true, ..Bot::default() }
         let pasted = attach_bytes(t.path(), "a", "../../Screen Shot.png", b"png").unwrap();
         assert_eq!(pasted.file_name().unwrap().to_str(), Some("-..-Screen Shot.png"), "a pasted name stays a plain name inside attachments/");
         assert!(attach_bytes(t.path(), "a", "big", &vec![0; 20 * 1024 * 1024 + 1]).is_err());
+    }
+
+    #[test]
+    fn a_bot_travels_without_secrets_and_arrives_with_the_safest_permissions() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        let b = Bot { name: "Helper".into(), repo: "/r/x".into(), job: "j".into(), tools: vec!["shell".into(), "web".into()], mode: "acceptEdits".into(), add_dirs: vec!["/secret/place".into()], when_busy: "interrupt".into(), ..Bot::default() };
+        save(h, &b, Some("- remember me\n"), true).unwrap();
+        let mut tb = crate::tables::contacts().remove(0);
+        tb.free = vec!["helper".into()];
+        crate::tables::create(h, "helper", &mut tb).unwrap();
+        teach(h, "helper", "weekly-report", "---\nname: weekly-report\ndescription: How to write the weekly report\n---\nSteps").unwrap();
+        crate::schedule::Store::new(h).save(&[]).unwrap();
+        let p = export(h, "helper", std::slice::from_ref(&tb.id)).unwrap();
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("/secret/place") && !text.contains("chat.json"));
+        assert!(p.tables[0].free.is_empty() && p.skills.len() == 1);
+        let o = open_pack(text.as_bytes()).unwrap();
+        assert_eq!((o.bot.mode.as_str(), o.bot.tools.len(), o.bot.plan_first, o.bot.when_busy.as_str(), o.bot.repo.as_str()), ("plan", 0, true, "", ""));
+        assert!(import(h, &o, "Helper", "/r/y").is_err(), "a name already taken is refused");
+        let s = import(h, &o, "Helper two", "/r/y").unwrap();
+        assert_eq!(read(h, &s).unwrap().mode, "plan");
+        assert_eq!(fs::read_to_string(dir(h, &s).join("memory.md")).unwrap(), "- remember me\n");
+        assert_eq!(crate::tables::list(h, &s).len(), 1);
+        assert!(taught_note(h, &s).contains("weekly-report: How to write the weekly report"));
+        assert!(open_pack(b"{}").is_err() && open_pack(b"not json").is_err());
+        for bad in ["", "../x", "A", "a b", "-x"] { assert!(taught_path(h, &s, bad).is_err(), "{bad}"); }
     }
 
     #[test]

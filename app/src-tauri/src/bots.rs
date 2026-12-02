@@ -1265,6 +1265,70 @@ pub fn bot_open_link(url: String) -> Result<(), String> {
     Ok(())
 }
 
+// ---- export, import (H5) ----
+
+/// Save the bot as one file where you choose: identity, instructions, memories, the tables you picked, routines and
+/// taught skills. false = cancelled.
+#[tauri::command(async)]
+pub fn bot_export(slug: String, tables: Vec<String>, app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = bots::export(&home(), &slug, &tables).map_err(e)?;
+    let Some(f) = app.dialog().file().set_title("Export the bot").set_file_name(format!("{slug}.rinnebot")).blocking_save_file() else { return Ok(false) };
+    std::fs::write(f.into_path().map_err(e)?, serde_json::to_vec_pretty(&p).map_err(e)?).map_err(e)?;
+    Ok(true)
+}
+
+/// Opened packs waiting for your OK, by token. Their file came from macOS's dialog, never from the page.
+static PACKS: Mutex<Option<HashMap<String, bots::Pack>>> = Mutex::new(None);
+
+#[derive(Serialize)]
+pub struct ImportPreview {
+    token: String,
+    pack: bots::Pack,
+    /// The name is free here, or what to call it instead.
+    name_free: bool,
+}
+
+/// Pick a .rinnebot file and see everything it would add, with permissions already set to the safest. None = cancelled.
+#[tauri::command(async)]
+pub fn bot_import_pick(app: tauri::AppHandle) -> Result<Option<ImportPreview>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(f) = app.dialog().file().set_title("Import a bot").add_filter("Rinne bot", &["rinnebot", "json"]).blocking_pick_file() else { return Ok(None) };
+    let path = f.into_path().map_err(e)?;
+    if std::fs::metadata(&path).map_err(e)?.len() > 20 * 1024 * 1024 {
+        return Err("That file is over 20 MB, too big for a bot.".into());
+    }
+    let pack = bots::open_pack(&std::fs::read(&path).map_err(e)?).map_err(e)?;
+    let token = bots::uuid();
+    let name_free = !bots::dir(&home(), &bots::slugify(&pack.bot.name)).exists();
+    PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().insert(token.clone(), pack.clone());
+    Ok(Some(ImportPreview { token, pack, name_free }))
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    slug: String,
+    /// Off, pointed at the new bot: the page saves them through schedule_save, with its checks.
+    routines: Vec<rinne_core::schedule::Schedule>,
+}
+
+/// Add the previewed bot under `name`, working on `repo`.
+#[tauri::command(async)]
+pub fn bot_import(token: String, name: String, repo: String) -> Result<Imported, String> {
+    let pack = PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().get(&token).cloned().ok_or("Open the file again: that preview is gone.")?;
+    let repo_path = rinne_core::workspace::clean_path(&repo);
+    if !repo_path.join(".git").exists() {
+        return Err(format!("Repo: {} is not a git repository. Pick the folder that has your project's .git in it.", repo_path.display()));
+    }
+    let mut b = pack.bot.clone();
+    (b.name, b.repo) = (name.clone(), repo_path.to_string_lossy().into_owned());
+    check_settings(&mut b)?;
+    let slug = bots::import(&home(), &rinne_core::bots::Pack { bot: b, ..pack.clone() }, &name, &repo_path.to_string_lossy()).map_err(e)?;
+    PACKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_default().remove(&token);
+    let routines = pack.routines.into_iter().map(|mut s| { s.target = rinne_core::schedule::Target::Bot { slug: slug.clone(), separate: matches!(s.target, rinne_core::schedule::Target::Bot { separate: true, .. }) }; s }).collect();
+    Ok(Imported { slug, routines })
+}
+
 /// H3: macOS's own dictation, into the focused message box (the page focuses it first). Nothing is recorded by Rinne:
 /// macOS types the words, and its own permission prompt comes the first time.
 #[tauri::command]

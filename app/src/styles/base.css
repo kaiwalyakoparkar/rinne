@@ -507,3 +507,6 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .bt-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; flex: none; }
 .bt-composer[data-over] { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 12px; }
 .bt-composer[data-over]::before { content: "Drop to attach"; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.bt-import { max-width: 560px; }
+.bt-import-body { max-height: 60vh; overflow: auto; gap: 10px; }
+.bt-import-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
