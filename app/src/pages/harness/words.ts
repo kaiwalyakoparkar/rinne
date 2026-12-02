@@ -74,7 +74,7 @@ const STORY: Record<string, string> = {
   final_check: t("Checking on the {aside} set-aside examples…"),
   done: t("Finished practising: {right} of {of} right (it was {before_right} of {of} at the start)."),
   final: t("Checked on the {of} set-aside examples: {right} of {of} right (it was {before_right} of {of} before)."),
-  final_skipped: t("No set-aside examples to check at the end."),
+  final_skipped: t("Nothing changed, so there was nothing new to check on the set-aside examples."),
   undo: t("You undid the change from practice {round}. Checking again…"),
   stopped: t("Stopped. The instructions stay as the last kept change left them."),
   check_changed: t("You changed how answers are judged: {check}."),

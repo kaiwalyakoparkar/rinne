@@ -34,18 +34,19 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   const h1 = useRef<HTMLHeadingElement>(null);
   const loaded = useRef(false);
 
+  // Names already taken by a job or a draft: a starting point's name ("Tag issues") becomes "Tag issues 2" then.
+  const [taken, setTaken] = useState<string[]>([]);
+  const named = (x: Draft, tp: Template, names = taken) => (x.name.trim() || tp.id === "blank" || tp.id === "session" ? x : { ...x, name: uniqueName(TEMPLATE_WORDS[tp.id]?.title ?? tp.title, names) });
   useEffect(() => {
-    hx.templates().then((ts) => {
+    const names = Promise.all([api.workflowList().catch(() => []), hx.drafts().catch(() => [])]).then(([ws, ds]) => [...ws.flatMap((w) => [w.name, w.title]), ...ds.map((x) => x.name)]);
+    Promise.all([hx.templates(), names]).then(([ts, names]) => {
       setTemplates(ts);
+      setTaken(names);
       if (draftName) hx.draftGet(draftName).then((x) => { if (x) { setD(x); if (x.step != null && at == null) { setStep(x.step); setSeen(x.step); } } loaded.current = true; }).catch((e) => { onError(failed(t("open the draft"), e)); loaded.current = true; });
       else {
+        // Opened for one starting point ("Try it with 20 sample issues"): filled in, with a name.
         const tp = ts.find((x) => x.id === template);
-        if (tp) {
-          setD(apply(empty(), tp));
-          // Opened for one starting point ("Try it with 20 sample issues"): a name to start from, not yet taken.
-          if (tp.id !== "blank" && tp.id !== "session") Promise.all([api.workflowList().catch(() => []), hx.drafts().catch(() => [])])
-            .then(([ws, ds]) => setD((x) => (x.name ? x : { ...x, name: uniqueName(TEMPLATE_WORDS[tp.id]?.title ?? tp.title, [...ws.flatMap((w) => [w.name, w.title]), ...ds.map((d) => d.name)]) })));
-        }
+        if (tp) setD(named(apply(empty(), tp), tp, names));
         loaded.current = true;
       }
     }).catch((e) => onError(failed(t("load the starting points"), e)));
@@ -88,7 +89,7 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
         <span className="small">{t("Question {n} of 4", { n: step + 1 })}</span>
         <h1 ref={h1} tabIndex={-1}>{QUESTIONS[step]}</h1>
       </header>
-      {step === 0 && <JobStep d={d} set={set} templates={templates} from={from} onError={onError} />}
+      {step === 0 && <JobStep d={d} set={set} pick={(tp) => setD((x) => named(apply(x, tp), tp))} templates={templates} from={from} onError={onError} />}
       {step === 1 && <ExamplesStep d={d} set={set} onError={onError} />}
       {step === 2 && <CheckPicker check={d.check} setCheck={(check) => set({ check })} choices={d.choices} examples={d.examples} kind={d.answer_kind} recommended={RECOMMENDED[d.answer_kind]} onError={onError} />}
       {step === 3 && <PracticeStep d={d} set={set} onError={onError} />}
@@ -107,7 +108,7 @@ function apply(d: Draft, tp: Template): Draft {
   return { ...d, template: tp.id, job: d.job || (TEMPLATE_WORDS[tp.id]?.blurb ?? tp.blurb), instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, check: tp.check, examples: tp.sample?.length ? tp.sample : d.examples.length ? d.examples : [] };
 }
 
-function JobStep({ d, set, templates, from, onError }: { d: Draft; set: (p: Partial<Draft>) => void; templates: Template[]; from?: { slug: string; name: string }; onError: (m: string) => void }) {
+function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p: Partial<Draft>) => void; pick: (tp: Template) => void; templates: Template[]; from?: { slug: string; name: string }; onError: (m: string) => void }) {
   const [wss, setWss] = useState<WsInfo[] | null>(null);
   useEffect(() => { if (d.template === "session" && !wss) listWorkspaces().then(setWss).catch((e) => onError(failed(t("list your sessions"), e))); }, [d.template]);
   // "Make a Harness job from this" on a session: that session is already chosen.
@@ -134,7 +135,7 @@ function JobStep({ d, set, templates, from, onError }: { d: Draft; set: (p: Part
             const w = TEMPLATE_WORDS[tp.id] ?? { title: tp.title, blurb: tp.blurb };
             return (
               <label key={tp.id} className="hx-pick">
-                <input type="radio" name="hx-template" checked={d.template === tp.id} onChange={() => set(apply(d, tp))} />
+                <input type="radio" name="hx-template" checked={d.template === tp.id} onChange={() => pick(tp)} />
                 <span><b>{w.title}</b><span className="small">{w.blurb}</span>{tp.sample?.length ? <span className="small hx-has">{t("Comes with {n} sample examples", { n: tp.sample.length })}</span> : null}</span>
               </label>
             );

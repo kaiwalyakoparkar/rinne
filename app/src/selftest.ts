@@ -13,7 +13,6 @@ const steps: Step[] = [];
 const shots: string[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const text = () => document.body.innerText;
-const SCORE = "def score(output, label):\n    ok = output.strip() == label\n    return {'score': 1.0 if ok else 0.0, 'failed': [] if ok else ['exact match']}\n";
 
 async function waitFor<T>(what: string, f: () => T | null | undefined | false, ms = 20000): Promise<T> {
   const end = Date.now() + ms;
@@ -34,6 +33,11 @@ async function click(label: string | RegExp, ms = 20000) {
   b.click();
   await sleep(300);
 }
+/** Opens a Harness job's Details (the expert tabs), if it is not open. */
+async function openDetails() {
+  const b = await waitFor("Details", () => document.getElementById("hx-det-h"));
+  if (b.getAttribute("aria-expanded") !== "true") { b.click(); await sleep(300); }
+}
 /** The sessions list can be hidden (⌘\\): show it before a step that uses it. */
 async function showSessionsList() {
   if (button("Show sessions list")) await click("Show sessions list");
@@ -45,12 +49,6 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 async function fill(placeholder: string, value: string) {
   const el = await waitFor(`field ${placeholder}`, () => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[placeholder="${placeholder}"]`));
-  setValue(el, value);
-  await sleep(150);
-}
-/** The input inside the <label> whose text starts with `label`. */
-async function fillLabel(label: string, value: string) {
-  const el = await waitFor(`field ${label}`, () => [...document.querySelectorAll("label")].find((l) => l.innerText.trim().startsWith(label))?.querySelector<HTMLInputElement>("input"));
   setValue(el, value);
   await sleep(150);
 }
@@ -87,7 +85,7 @@ async function step(name: string, f: () => Promise<string | void>, ms = 420000) 
 
 export async function selftest() {
   await sleep(1500);
-  await step("onboarding shows", async () => { await waitFor("welcome", () => text().includes("Turn good chats into workflows")); await shot("01-welcome"); });
+  await step("onboarding shows", async () => { await waitFor("welcome", () => text().includes("Work with Claude Code, and teach it the jobs you repeat")); await shot("01-welcome"); });
   await step("onboarding: Claude Code and Python found", async () => {
     await click("Get started");
     await waitFor("checks finished", () => text().includes("Connect your AI") && !text().includes("Checking…"), 30000);
@@ -96,24 +94,27 @@ export async function selftest() {
     await shot("02-connect-ai");
     return "Signed in · Ready";
   });
-  await step("onboarding: GitHub status and add the example workflow", async () => {
+  await step("onboarding: GitHub status; the example is the 20 sample issues, not practised yet", async () => {
     await click("Continue");
     await waitFor("GitHub row", () => text().includes("GitHub CLI") && !text().includes("Checking…"), 30000);
     const gh = text().includes("Logged in") ? "GitHub signed in" : text().includes("Not installed") ? "gh not installed" : "gh not signed in";
     await shot("03-add-tools");
     await click(/^(Continue|Skip for now)$/);
     await click("Add example");
-    await waitFor("Added", () => text().includes("60 sample issues"), 180000);
+    await waitFor("Added", () => text().includes("16 to practise on"), 60000);
     await click("Finish");
-    await click("Tune the example");
-    await waitFor("workflow page", () => text().includes("Rounds, rules and labels"));
-    return `${gh}; issue-triage created`;
+    await click("Open the example");
+    await waitFor("its job page", () => document.querySelector(".hx-hero h1")?.textContent === "Tag issues");
+    if (!text().includes("Not practised yet") || !button("Start practising")) throw new Error("a job that never practised should say so and offer Start practising");
+    if (/\b0 %/.test(document.querySelector(".hx-hero")!.textContent ?? "")) throw new Error("shows 0 % for a job that never practised");
+    return `${gh}; Tag issues: not practised yet, Start practising offered`;
   });
-  await step("harness: labels tab decrypts training labels", async () => {
+  await step("harness: Details' tabs open; the right-answers tab decrypts them", async () => {
+    await openDetails();
     await click(/Labels$/);
-    await waitFor("labels", () => text().includes("Your labels"));
+    await waitFor("right answers", () => text().includes("Your labels"));
     const rows = document.querySelectorAll("table.t tbody tr").length;
-    if (rows !== 40) throw new Error(`expected 40 training rows, got ${rows}`);
+    if (rows !== 16) throw new Error(`expected 16 practice examples, got ${rows}`);
     await shot("04-labels");
     return `${rows} rows`;
   });
@@ -124,37 +125,74 @@ export async function selftest() {
     await click("Switch to light mode");
   });
 
-  // A small real loop: create a workflow from the UI, run one round asking first, veto, roll back to v1.
-  await step("harness: new workflow from the UI", async () => {
-    const cases = await invoke<string>("selftest_cases");
-    await click("New workflow");
-    await fill("issue-triage", "echo-probe");
-    await fill("You label GitHub issues for this repository. Choose every label from the allowed list that applies.", "Repeat the last word of the input exactly as written, nothing else.");
-    await fill("/path/to/cases.jsonl", cases);
-    await fillLabel("Holdout", "2");
-    const code = await waitFor("score code", () => document.querySelector<HTMLTextAreaElement>("textarea.mono"));
-    setValue(code, SCORE);
-    await click("Create workflow");
-    await waitFor("workflow page", () => text().includes("Rounds, rules and labels"));
+  // A small real practice: the 4 questions on the sample issues, Quick try with Ask me on, skip the coach's idea from
+  // the Inbox, then Details on the same job (it saw the run; versions roll back).
+  const JOB = "Tag issues 2";
+  let job = "";
+  const railItem = () => document.querySelector<HTMLElement>(`.rail-item[title="${JOB}"]`);
+  await step("harness: the 4 questions on the sample issues", async () => {
+    await click("Harness");
+    await click("New job");
+    const pick = await waitFor("starting point Tag issues", () => [...document.querySelectorAll<HTMLLabelElement>("label.hx-pick")].find((l) => l.innerText.trim().startsWith("Tag issues"))?.querySelector<HTMLInputElement>("input"));
+    pick.click();
+    const name = await waitFor("name filled in", () => [...document.querySelectorAll("label")].find((l) => l.innerText.trim().startsWith("Name"))?.querySelector<HTMLInputElement>("input"));
+    await waitFor(`the name ${JOB} (Tag issues is taken)`, () => name.value === JOB, 5000);
+    await click("Next");
+    await waitFor("20 examples", () => /20 examples/.test(text()));
+    await click("Next");
+    await waitFor("question 3", () => text().includes("How should an answer be judged?"));
+    await click("Next");
+    await waitFor("question 4", () => text().includes("How much should it practise?"));
+    const quick = await waitFor("Quick try", () => [...document.querySelectorAll<HTMLLabelElement>("label.hx-pick")].find((l) => l.innerText.trim().startsWith("Quick try"))?.querySelector<HTMLInputElement>("input"));
+    quick.click();
+    const ask = await waitFor("Ask me box", () => [...document.querySelectorAll("label")].find((l) => l.innerText.includes("Ask me before each change"))?.querySelector<HTMLInputElement>("input"));
+    if (!ask.checked) ask.click();
+    await shot("06-setup");
+    await click("Start practising");
+    await waitFor("the new job's page", () => document.querySelector(".hx-hero h1")?.textContent === JOB);
+    job = (await invoke<{ name: string; title: string }[]>("workflow_list")).find((w) => w.title === JOB)?.name ?? "";
+    if (!job) throw new Error(`${JOB} is not in the list`);
+    return `job ${job} practising`;
   });
-  await step("harness: real loop round asks first; Veto reverts it untested", async () => {
-    await fillLabel("Rounds", "1");
-    await fillLabel("Runs per case", "1");
-    const ask = await waitFor("ask box", () => [...document.querySelectorAll("label")].find((l) => l.innerText.includes("Ask me before testing"))?.querySelector<HTMLInputElement>("input"));
-    ask.click();
-    await click(/^Run baseline and rounds/);
-    await waitFor("proposal card", () => text().includes("The tuner proposes one change"), 300000);
-    await shot("06-proposal");
-    await click("Veto");
-    await waitFor("vetoed round", () => text().includes("Vetoed") && !text().includes("Running ·"), 120000);
-    await shot("07-rounds");
-    return "baseline ran, proposal shown, vetoed";
+  await step("harness: Ask me: the idea shows on the page, counts as needs you, Details sees the run", async () => {
+    await waitFor("Keep trying it / Skip this idea", () => button("Skip this idea") && button("Keep trying it"), 900000);
+    if (!text().includes("It waits for you")) throw new Error("the story does not say it waits");
+    await shot("07-idea");
+    const badge = () => Number(document.querySelector('[aria-label$=" need you"]')?.textContent ?? 0);
+    await waitFor("Inbox badge counts the idea", () => badge() >= 1, 5000);
+    await waitFor("rail marks the job", () => railItem()?.querySelector(".chip")?.textContent === "1", 5000);
+    await waitFor("Needs you footer lists the idea", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes(`${JOB} has an idea waiting for your answer`)), 5000);
+    await openDetails();
+    await waitFor("Details shows the run", () => text().includes("Running ·") && text().includes("Round 1 · Needs you"), 10000);
+    if (text().includes("Not run yet")) throw new Error("Details does not see the practice");
+    const again = await invoke("loop_start", { name: job, settings: { rounds: 1, repeats: 1, parallel: 1, model: "haiku", tuner_model: "sonnet", review: false } }).then(() => "started", (e) => String(e));
+    if (!/already running/.test(again)) throw new Error(`a second run was not refused: ${again}`);
+    await shot("08-details-running");
+    return `badge ${badge()}; second start refused: ${again}`;
+  }, 960000);
+  await step("harness: Skip this idea from the Inbox; the story ends", async () => {
+    await click(/^Inbox/);
+    await waitFor("idea card in the Inbox", () => text().includes(`${JOB}: the coach suggests a change`));
+    await shot("09-inbox-idea");
+    await click("Skip this idea");
+    await waitFor("idea gone from the Inbox", () => !text().includes(`${JOB}: the coach suggests a change`), 10000);
+    railItem()!.click();
+    await waitFor("story ended", () => text().includes("What happened last time") && text().includes("You skipped this idea."), 300000);
+    await waitFor("a result now", () => /of 16 right|\d+ %/.test(document.querySelector(".hx-big")?.textContent ?? ""), 10000);
+    await shot("10-story-done");
+    return `result ${document.querySelector(".hx-big")?.textContent}`;
   });
-  await step("harness: versions roll back to v1", async () => {
+  await step("harness: Details after the run: right answers decrypt, versions roll back to v1", async () => {
+    await openDetails();
+    await click(/Labels$/);
+    await waitFor("right answers", () => text().includes("Your labels"));
+    const rows = document.querySelectorAll("table.t tbody tr").length;
+    if (rows !== 16) throw new Error(`expected 16 practice examples, got ${rows}`);
     await click(/Final check$/);
     await click("Use v1");
     await waitFor("now using", () => text().includes("Now using v1."));
-    await shot("08-final");
+    await shot("11-final");
+    return `${rows} rows; v1`;
   });
 
   const repo = await invoke<string>("selftest_repo");
@@ -315,7 +353,8 @@ export async function selftest() {
       ["Files", () => click("Files")],
       ["Git", () => click("Git"), "git"],
       ["Harness", () => click("Harness")],
-      ["Rounds", async () => { await click("echo-probe"); await click(/Rounds$/); }],
+      ["Harness job", async () => { railItem()!.click(); await waitFor("job page", () => document.querySelector(".hx-hero h1")?.textContent === JOB); }],
+      ["Rounds", async () => { await openDetails(); await click(/Rounds$/); }],
       ["Final check", () => click(/Final check$/)],
       ["Connections", () => click("Connections")],
     ];
