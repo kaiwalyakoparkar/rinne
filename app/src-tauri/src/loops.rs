@@ -302,7 +302,7 @@ pub struct Overview {
 
 /// Across all workflows: failed checks that recur (plain counting, no AI) and the latest rounds.
 #[tauri::command(async)]
-pub fn harness_overview() -> Overview {
+pub fn harness_patterns() -> Overview {
     let mut checks: HashMap<String, (Vec<String>, usize)> = HashMap::new();
     let mut latest = Vec::new();
     for e in fs::read_dir(home().join("workflows")).into_iter().flatten().flatten() {

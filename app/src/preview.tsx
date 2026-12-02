@@ -52,7 +52,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   workflow_score_code: () => "def score(output, label):\n    return {'score': 1.0, 'failed': []}\n",
   workflow_versions: () => [{ name: "v1", commit: "a1b2c3d", when: "2026-11-27T10:00:00+05:30" }, { name: "v2", commit: "e4f5a6b", when: "2026-11-27T12:00:00+05:30" }],
   workflow_inputs: () => ["Issue"],
-  harness_overview: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
+  harness_patterns: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
   workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
@@ -143,7 +143,7 @@ const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_re
 // ?empty: a brand-new user with nothing set up yet.
 if (location.search.includes("empty")) {
   for (const k of ["flow_list", "flow_runs", "activity_list", "schedule_list", "schedule_history", "workflow_list", "workspace_list", "gate_list", "bot_list", "connections_list", "project_context", "docs_list", "search_all"]) handlers[k] = () => [];
-  handlers.harness_overview = () => ({ patterns: [], latest: [] });
+  handlers.harness_patterns = () => ({ patterns: [], latest: [] });
   handlers.usage_read = () => ({ rows: [], prices_read: "2026-11-03" });
   handlers.library_list = () => ({ files: [], folders: [] });
 }
@@ -204,6 +204,110 @@ Object.assign(handlers, {
   task_run: ({ accepted }: any) => { const text = "npm 'run' 'test'\n\nin /Users/you/code/lantern"; if (pOk !== text && accepted !== text) return text; pOk = text; pTask = { state: "finished", exit_code: 1 }; return null; },
   task_stop: () => null, task_output: () => "> lantern@1.0.0 test\n\n1 failing\n",
 });
+// Harness (spec4 contract): "label-issues" has finished practising, "sort-support" is practising now (its story grows
+// every 3 s and waits at an Ask-me step until harness_answer_idea). Any other name answers as label-issues.
+const hxIssues: [string, string[]][] = [
+  ["Typo in the export guide", ["docs"]], ["search fails with error E339 when the file is over 2 GB. Steps: open, search. Logs attached.", ["bug"]],
+  ["Keyboard shortcut for login", ["feature"]], ["Crash on start, no idea why", ["bug", "needs-repro"]], ["Install page links to an old version", ["docs"]],
+  ["Support dark mode in upload", ["feature"]], ["Upload stops at 99 %. Version 3.6, log below.", ["bug"]], ["App froze once yesterday", ["bug", "needs-repro"]],
+  ["Add CSV export", ["feature"]], ["README says Node 18, app needs 20", ["docs"]], ["Sync deletes renamed files. Steps: rename, sync. Log attached.", ["bug"]],
+  ["Something is wrong with sync", ["bug", "needs-repro"]], ["Let me pick the theme per window", ["feature"]], ["FAQ answer about licences is outdated", ["docs"]],
+  ["Settings window cut off at 125 % scaling, screenshot attached", ["bug"]], ["Search sometimes misses files", ["bug", "needs-repro"]],
+  ["Docs: explain the cache folder", ["docs"]], ["Export to PDF", ["feature"]], ["Login fails with SSO. Steps and log attached.", ["bug"]], ["Weird behaviour after update", ["bug", "needs-repro"]],
+];
+const hxExamples = hxIssues.map(([title, answer], i) => ({ id: `i${101 + i}`, input: `Issue #${101 + i}: ${title}`, answer: i >= 16 ? null : answer, aside: i >= 16 }));
+const hxCheck = { kind: "labels", allowed: ["bug", "docs", "feature", "needs-repro"] };
+const hxDiff = "--- a/worker/CLAUDE.md\n+++ b/worker/CLAUDE.md\n@@ -3,3 +3,4 @@\n Choose every label that applies from: bug, docs, feature, needs-repro.\n+Add needs-repro only when the issue has no steps and no logs. (F1)\n \n Answer with exactly one line: LABELS: label1, label2\n";
+const hxLine = (kind: string, text_key: string, vars: Record<string, string | number> = {}, ago = 0, diff?: string) => ({ at_ms: Date.now() - ago, kind, text_key, vars, ...(diff ? { diff } : {}) });
+const hxDone = () => [
+  hxLine("trying", "harness.story.trying", { examples: 16, repeats: 3 }, 3600e3),
+  hxLine("result", "harness.story.result", { right: 12, of: 16, pct: 75 }, 3300e3),
+  hxLine("trying", "harness.story.thinking", { round: 1 }, 3250e3),
+  hxLine("idea", "harness.story.idea", { round: 1, reason: "Add needs-repro only when there are no steps or logs.", predicted: "Fewer wrong needs-repro." }, 3200e3, hxDiff),
+  hxLine("trying", "harness.story.testing", { round: 1 }, 3200e3),
+  hxLine("kept", "harness.story.kept", { round: 1, right: 14, of: 16, pct: 87.5, before_right: 12, before_pct: 75 }, 2800e3),
+  hxLine("trying", "harness.story.thinking", { round: 2 }, 2750e3),
+  hxLine("idea", "harness.story.idea", { round: 2, reason: "Prefer one label per issue.", predicted: "Fewer extra labels." }, 2700e3),
+  hxLine("trying", "harness.story.testing", { round: 2 }, 2700e3),
+  hxLine("undone", "harness.story.not_better", { round: 2, right: 14, of: 16, pct: 87.5 }, 2300e3),
+  hxLine("trying", "harness.story.thinking", { round: 3 }, 2250e3),
+  hxLine("idea", "harness.story.idea", { round: 3, reason: "Simplify the rules.", predicted: "" }, 2200e3),
+  hxLine("blocked", "harness.story.blocked.lesson", { round: 3, why: "deleted tagged rule (F1)" }, 2200e3),
+  hxLine("trying", "harness.story.final_check", { aside: 4 }, 2100e3),
+  hxLine("final", "harness.story.final", { right: 3, of: 4, before_right: 2 }, 1800e3),
+].reverse();
+const hxLiveStart = Date.now();
+let hxAsked: boolean | null = null;
+const hxLive = () => {
+  const ask = "--- a/worker/CLAUDE.md\n+++ b/worker/CLAUDE.md\n@@ -2,2 +2,3 @@\n Sort each message into one category.\n+A message that mentions an invoice or a refund is Billing.\n";
+  const all = [
+    hxLine("trying", "harness.story.trying", { examples: 12, repeats: 3 }),
+    hxLine("trying", "harness.story.progress", { done: 31, total: 36 }),
+    hxLine("result", "harness.story.result", { right: 8, of: 12, pct: 66.7 }),
+    hxLine("trying", "harness.story.thinking", { round: 1 }),
+    hxLine("idea", "harness.story.idea", { round: 1, reason: "Treat messages that mention an invoice as Billing.", predicted: "Fewer Billing messages sorted as Other." }, 0, ask),
+    hxLine("ask", "harness.story.ask", { round: 1 }, 0, ask),
+    ...(hxAsked === null ? [] : hxAsked ? [hxLine("trying", "harness.story.testing", { round: 1 }), hxLine("trying", "harness.story.progress", { done: 40, total: 72 })] : [hxLine("undone", "harness.story.skipped", { round: 1 }), hxLine("trying", "harness.story.thinking", { round: 2 })]),
+  ];
+  const n = hxAsked === null ? Math.min(6, 1 + Math.floor((Date.now() - hxLiveStart) / 3000)) : all.length;
+  return all.slice(0, n).map((l, i) => ({ ...l, at_ms: hxLiveStart + i * 3000 })).reverse();
+};
+const hxOverview = (name: string) => name === "sort-support"
+  ? { job: "Sort support messages into Billing, Bug, Account or Other.", answer_kind: "choice", binary: true, now: { right: 8, of: 12, pct: 66.7 }, before: null, history: [{ round: 0, pct: 66.7, verdict: "start" }], learned: [],
+    misses: [{ id: "m4", input: "Hi, the invoice for March is wrong, please fix.", said: "ANSWER: Other", expected: "Billing" }],
+    examples: hxExamples.slice(0, 15).map((e, i) => ({ ...e, id: `m${i + 1}`, input: `Support message ${i + 1}`, answer: i >= 12 ? null : ["Billing", "Bug", "Account", "Other"][i % 4], aside: i >= 12 })),
+    aside_count: 3, check: { kind: "exact", ignore_case: true }, final: null, running: true }
+  : { job: "Pick labels for each new GitHub issue.", answer_kind: "labels", binary: false, now: { right: 14, of: 16, pct: 87.5 }, before: { right: 12, of: 16, pct: 75 },
+    history: [{ round: 0, pct: 75, verdict: "start" }, { round: 1, pct: 87.5, verdict: "kept" }, { round: 2, pct: 87.5, verdict: "undone" }, { round: 3, pct: 87.5, verdict: "blocked" }],
+    learned: [{ round: 1, verdict: "kept", reason: "Add needs-repro only when there are no steps or logs.", predicted: "Fewer wrong needs-repro.", diff: hxDiff }, { round: 2, verdict: "undone", reason: "Prefer one label per issue.", predicted: "Fewer extra labels.", diff: "--- a/worker/CLAUDE.md\n+++ b/worker/CLAUDE.md\n@@ -4,0 +5 @@\n+Prefer one label per issue.\n" }, { round: 3, verdict: "blocked", reason: "Simplify the rules.", predicted: "", diff: "" }],
+    misses: [{ id: "i104", input: hxExamples[3].input, said: "LABELS: bug", expected: ["bug", "needs-repro"] }, { id: "i116", input: hxExamples[15].input, said: "LABELS: bug, feature", expected: ["bug", "needs-repro"] }],
+    examples: hxExamples, aside_count: 4, check: hxCheck, final: { right: 3, of: 4, before_right: 2 }, running: false };
+const hxDrafts: Record<string, any> = {};
+const hxTemplates = [
+  { id: "issues", title: "Label issues", blurb: "Pick labels for a new GitHub issue.", instructions: "You label new GitHub issues.\n\nChoose every label that applies from: bug, docs, feature, needs-repro.\n\nAnswer with exactly one line: LABELS: label1, label2\n", answer_kind: "labels", choices: ["bug", "docs", "feature", "needs-repro"], check: hxCheck, sample: hxExamples.map((e, i) => ({ ...e, answer: hxIssues[i][1], aside: false })) },
+  { id: "support", title: "Sort support messages", blurb: "Put each message in one category.", instructions: "Sort each support message into one category: Billing, Bug, Account, Other.\n\nAnswer with exactly one line: ANSWER: <category>\n", answer_kind: "choice", choices: ["Billing", "Bug", "Account", "Other"], check: { kind: "exact", ignore_case: true } },
+  { id: "fields", title: "Pull fields out of text", blurb: "For example an invoice: amount, date.", instructions: "Read the text and pull out these fields: amount, date.\n\nAnswer with one JSON object, like {\"amount\": \"\", \"date\": \"\"}.\n", answer_kind: "fields", check: { kind: "fields", fields: ["amount", "date"], ignore_case: true } },
+  { id: "summary", title: "Summarise", blurb: "Say it in a few sentences.", instructions: "Summarise the text in at most 3 sentences.\n", answer_kind: "text", check: { kind: "claude", rubric: "Covers the main point and is at most 3 sentences." } },
+  { id: "yesno", title: "Yes/no decision", blurb: "Answer yes or no.", instructions: "Decide yes or no.\n\nAnswer with exactly one line: ANSWER: yes or ANSWER: no\n", answer_kind: "yesno", choices: ["yes", "no"], check: { kind: "exact", ignore_case: true } },
+  { id: "reply", title: "Write a reply", blurb: "Draft a reply to a message.", instructions: "Write a short, friendly reply to the message.\n", answer_kind: "text", check: { kind: "claude", rubric: "Answers the question asked, is polite, and is under 120 words." } },
+  { id: "session", title: "Start from a finished session", blurb: "Use what you did in a session as the starting instructions.", instructions: "", answer_kind: "text", check: { kind: "claude", rubric: "" } },
+  { id: "blank", title: "Blank", blurb: "Start with nothing filled in.", instructions: "", answer_kind: "text", check: { kind: "exact", ignore_case: true } },
+];
+const hxTry = ({ check, expected, answer }: any) => {
+  if (check.kind === "labels" && Array.isArray(expected)) {
+    const said = String(answer).replace(/^.*?:/, "").split(",").map((s: string) => s.trim().toLowerCase()).filter(Boolean);
+    const ok = said.filter((s: string) => expected.includes(s)), extra = said.filter((s: string) => !expected.includes(s)), miss = expected.filter((e: string) => !said.includes(e));
+    const score = Math.max(0, (ok.length - extra.length) / Math.max(1, expected.length));
+    return { score, right: score >= 0.999, reason: score >= 0.999 ? "All right." : [...miss.map((m: string) => `missing: ${m}`), ...extra.map((x: string) => `not right: ${x}`)].join("; ") };
+  }
+  if (check.kind === "claude") return { score: 0.6, right: false, reason: "Mentions the main point but is 4 sentences long." };
+  const right = String(answer).replace(/^ANSWER:\s*/i, "").trim().toLowerCase() === String(expected).trim().toLowerCase();
+  return { score: right ? 1 : 0, right, reason: right ? "All right." : `expected ${expected}` };
+};
+Object.assign(handlers, {
+  harness_templates: () => hxTemplates,
+  harness_draft_get: ({ name }: any) => hxDrafts[name] ?? null,
+  harness_draft_save: ({ draft }: any) => { hxDrafts[draft.name] = draft; return null; },
+  harness_import_file: () => hxExamples.slice(0, 12).map((e, i) => ({ ...e, id: `r${i + 1}`, answer: hxIssues[i][1].join(", "), aside: false })),
+  harness_import_github: ({ limit, takeLabels }: any) => hxExamples.slice(0, Math.min(limit ?? 20, 20)).map((e, i) => ({ ...e, id: `gh${101 + i}`, answer: takeLabels ? hxIssues[i][1] : null, aside: false })),
+  harness_check_try: hxTry,
+  harness_estimate: ({ draft }: any) => {
+    const n = draft.examples.length, aside = draft.examples.filter((e: any) => e.aside).length || Math.max(1, Math.round(n * 0.2));
+    const r = ({ quick: 1, normal: 3, thorough: 5 } as Record<string, number>)[draft.practice.preset] ?? 3, runs = (n - aside) * 3 * (1 + 2 * r) + aside * 6;
+    return { runs, coach_calls: r, judge_calls: draft.check.kind === "claude" ? runs : 0, minutes: Math.ceil((runs * 30 / 4 + r * 60) / 60) };
+  },
+  harness_create: ({ draft }: any) => draft.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+  harness_overview: ({ name }: any) => hxOverview(name),
+  harness_story: ({ name }: any) => (name === "sort-support" ? hxLive() : hxDone()),
+  harness_answer_idea: ({ keep }: any) => { hxAsked = keep; return null; },
+  harness_practise: () => null,
+  harness_undo: () => null, harness_fix_answer: () => null, harness_lesson: () => null,
+  harness_use: ({ input }: any) => ({ answer: /log|steps/i.test(input) ? "LABELS: bug" : "LABELS: bug, needs-repro", run_id: `u${Date.now()}` }),
+  harness_feedback: () => null,
+});
+if (location.search.includes("harness")) {
+  handlers.workflow_list = () => [{ name: "label-issues", cases: 16, has_cases: true, running: false, summary }, { name: "sort-support", cases: 12, has_cases: true, running: true, summary: null }];
+}
 function ProjectPreview() {
   const [tab, setTab] = React.useState("Overview");
   const [show, setShow] = React.useState<{ at: string; rel: string } | undefined>();

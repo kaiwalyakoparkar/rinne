@@ -16,6 +16,7 @@ mod drop;
 mod flow;
 mod gate;
 mod github;
+mod harness;
 mod ide;
 mod insight;
 mod keep;
@@ -378,7 +379,24 @@ pub fn run() {
             loops::workflow_set_score_code,
             loops::workflow_versions,
             loops::workflow_use_version,
-            loops::harness_overview,
+            loops::harness_patterns,
+            harness::harness_templates,
+            harness::harness_draft_get,
+            harness::harness_draft_save,
+            harness::harness_import_file,
+            harness::harness_import_github,
+            harness::harness_check_try,
+            harness::harness_estimate,
+            harness::harness_create,
+            harness::harness_overview,
+            harness::harness_story,
+            harness::harness_answer_idea,
+            harness::harness_practise,
+            harness::harness_undo,
+            harness::harness_fix_answer,
+            harness::harness_lesson,
+            harness::harness_use,
+            harness::harness_feedback,
             workflows::session_draft,
             workflows::workflow_save_draft,
             workflows::workflow_inputs,
