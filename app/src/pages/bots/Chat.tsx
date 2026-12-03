@@ -18,10 +18,19 @@ import { AttachChip, pasteFiles, SentFiles, useDrop } from "./attach";
 import { bubble, oneAtATime, outgoing } from "./send";
 import { Teach } from "./Teach";
 import { t } from "../../i18n";
+import type { ScheduleInfo, ScheduleRun } from "../Schedule";
 
 const EMOJI = ["👍", "❤️", "🎉", "😄", "👀", "🤔", "👎", "🙏", "🔥", "✅", "❌", "⚠️", "💡", "🚀", "😕", "😂", "💯", "⏳"];
-/** schedule::compose ends a schedule's prompt with this note; a webhook's data comes after it. */
-const SCHED = /\n\n\(Started by a Rinne schedule\.[^)]*\)/;
+/** schedule::compose ends a schedule's prompt with this note, naming the schedule (older prompts do not); a webhook's
+ * data comes after it. */
+const SCHED = /\n\n\(Started by a Rinne schedule(?: ([^\s.)]+))?\.[^)]*\)/;
+/** The id of the schedule that sent this message ("" for an older one), or null: you wrote it. */
+const schedOf = (text: string) => { const m = SCHED.exec(text); return m ? m[1] ?? "" : null; };
+const HOW: Record<string, string> = { timer: t("on time"), late: t("late"), manual: t("run by you"), webhook: t("by webhook"), github: t("from GitHub") };
+/** Open the chat at a schedule's run: `run` is the time the Schedules page logged it. */
+export type RunFocus = { run?: number; schedule: string };
+/** A schedule's run in the chat: its marker, and the bot's reply that ended the turn. */
+type Run = { id: string; mark: Item; at: number; reply?: Item };
 const CHANNEL = /^\[#([^\s\]]+) [0-9a-f]{8}\]/;
 
 /** A turn's steps: "5 steps · 1 min 4 s", opens to the list; Replay walks through them one by one. */
@@ -53,11 +62,10 @@ function Steps({ steps, working }: { steps: Item[]; working: boolean }) {
   );
 }
 
-function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: BotInfo; reactions: string[]; pinned: boolean; hit: boolean; mark: (kind: string, id: string, value?: string) => void; quote: (t: string) => void }) {
+function Message({ it, b, reactions, pinned, hit, took, mark, quote }: { it: Item; b: BotInfo; reactions: string[]; pinned: boolean; hit: boolean; took?: number; mark: (kind: string, id: string, value?: string) => void; quote: (t: string) => void }) {
   const [copied, setCopied] = useState(false);
   const ch = it.kind === "user" ? CHANNEL.exec(it.text) : null;
-  const sched = it.kind === "user" && SCHED.test(it.text);
-  if (it.kind === "bot" && it.text.trim() === "[[no-update]]") return <div className="small" style={{ paddingLeft: 40 }}>{t("Nothing to report · {timeOf}", { timeOf: timeOf(it.at) })}</div>;
+  if (it.kind === "bot" && it.text.trim() === "[[no-update]]") return <div className="small bt-msg" id={`m-${it.id}`} data-hit={hit || undefined} style={{ paddingLeft: 40 }}>{t("Nothing to report · {timeOf}", { timeOf: timeOf(it.at) })}</div>;
   const tools = (
     <div className="bt-tools" role="toolbar" aria-label={t("Message actions")}>
       <button title={t("Copy")} onClick={() => navigator.clipboard.writeText(it.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>{copied ? t("Copied") : t("Copy")}</button>
@@ -73,15 +81,41 @@ function Message({ it, b, reactions, pinned, hit, mark, quote }: { it: Item; b: 
     const m = bubble(it.text, it.files);
     return (
       <div className="bt-msg bt-msg--you" id={`m-${it.id}`} data-hit={hit || undefined}>
-        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{m.text.replace(CHANNEL, "").trim()}</span></details> : sched ? <><span className="bt-pin">{t("From a schedule")}</span>{m.text.replace(SCHED, "")}</> : m.text}<SentFiles slug={b.slug} files={m.files} pictures={m.pictures} /><span className="bt-time">{timeOf(it.at)}</span></div>
+        <div className="bt-you">{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}{ch ? <details><summary>{t("From channel #")}{ch[1]}</summary><span className="small">{m.text.replace(CHANNEL, "").trim()}</span></details> : m.text}<SentFiles slug={b.slug} files={m.files} pictures={m.pictures} /><span className="bt-time">{timeOf(it.at)}</span></div>
         {foot}{tools}
       </div>
     );
   }
   return (
     <div className="bt-msg" id={`m-${it.id}`} data-hit={hit || undefined}>
-      <div className="bt-them"><Avatar b={b} size={28} /><div style={{ flex: 1, minWidth: 0 }}>{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}<Md text={it.text} /><span className="bt-time">{timeOf(it.at)}</span>{foot}</div></div>
+      <div className="bt-them"><Avatar b={b} size={28} /><div style={{ flex: 1, minWidth: 0 }}>{pinned && <span className="bt-pin" title={t("Pinned")}>{t("pinned")}</span>}<Md text={it.text} /><span className="bt-time">{timeOf(it.at)}{took != null && t(" · replied in {d}", { d: duration(took) })}</span>{foot}</div></div>
       {tools}
+    </div>
+  );
+}
+
+/** A schedule's run: a marker, not a message from you. What it asked opens below it. */
+function RunMark({ it, name, how, hit }: { it: Item; name: string; how?: string; hit: boolean }) {
+  const asked = it.text.replace(SCHED, "").trim();
+  const first = asked.split("\n")[0];
+  return (
+    <div className="bt-run" id={`m-${it.id}`} data-hit={hit || undefined}>
+      <div className="bt-runline"><span className="bt-runtag"><span className="bt-runic" aria-hidden="true">{icons.clock}</span><b>{name}</b><span className="bt-runmeta">{how ? t("· schedule, {how} · {time}", { how, time: timeOf(it.at) }) : t("· schedule · {time}", { time: timeOf(it.at) })}</span></span></div>
+      {asked && <details className="bt-asked"><summary>{t("Asked: {x}", { x: first.length > 80 ? `${first.slice(0, 80).trimEnd()}…` : first })}</summary><div className="bt-askedbody">{asked}</div></details>}
+    </div>
+  );
+}
+
+/** The bot is on it: from the moment you send until its reply. Counts seconds from the start of the turn. */
+function Working({ b, from, step }: { b: BotInfo; from: number; step?: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const s = `${Math.max(0, Math.round((now - from) / 1000))} s`;
+  return (
+    <div className="bt-them bt-working-row"><Avatar b={b} size={28} />
+      <div className="bt-working" role="status" aria-label={t("{name} is working on it", { name: b.name })}>
+        <span className="bt-dots" aria-hidden="true"><i /><i /><i /></span><span>{t("Working")}</span><span className="bt-el">· {s}</span>{step && <span className="bt-el bt-wstep">· {step}</span>}
+      </div>
     </div>
   );
 }
@@ -127,7 +161,7 @@ function Chats({ b, view, onOpen, onNew, onError }: { b: BotInfo; view: ChatView
 
 type Past = { id: string; title: string; at_ms: number; size: number; imported: boolean };
 
-export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }: { b: BotInfo; status: Status; waiting: Pending[]; panel: boolean; onPanel: () => void; onRefresh: () => void; onError: (m: string) => void }) {
+export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onError }: { b: BotInfo; status: Status; waiting: Pending[]; panel: boolean; focus?: RunFocus; onPanel: () => void; onRefresh: () => void; onError: (m: string) => void }) {
   const go = useNav();
   const [v, setV] = useState<ChatView | null>(null);
   const [chat, setChat] = useState<string | null>(null); // null = the running chat
@@ -144,6 +178,12 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   const [sure, setSure] = useState<"new" | { resume: string } | null>(null);
   const [qEdit, setQEdit] = useState<{ id: string; text: string } | null>(null);
   const [side, setSide] = useState<{ q: string; a: string; busy: boolean }>({ q: "", a: "", busy: false });
+  const [sentAt, setSentAt] = useState<number | null>(null); // your last send, until its reply (or 20 s of nothing)
+  const sawWork = useRef(false);
+  const [scheds, setScheds] = useState<ScheduleInfo[]>([]);
+  const [hist, setHist] = useState<ScheduleRun[]>([]);
+  const [from, setFrom] = useState<RunFocus | null>(focus ?? null);
+  const [pick, setPick] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef(true);
@@ -185,9 +225,55 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
   // Compared as shown: Claude Code may have turned an attached picture's path into "[Image #n]".
   useEffect(() => { setLocal((l) => l.filter((m) => Date.now() - m.at < 30000 && !v?.items.some((i) => i.kind === "user" && bubble(i.text).text === bubble(m.text).text && +new Date(i.at) > m.at - 5000))); }, [v?.items.length]);
 
-  const items = useMemo(() => (v?.items ?? []).filter((i) => !v?.hidden.includes(i.id)), [v]);
+  const items = useMemo(() => {
+    const all = (v?.items ?? []).filter((i) => !v?.hidden.includes(i.id));
+    // Chats from before the job went in the system prompt open with it, as if you had sent it: that turn is not shown.
+    const i = all.findIndex((x) => x.kind === "user");
+    if (i < 0 || !b.job.trim() || all[i].text.trim() !== b.job.trim()) return all;
+    const next = all.findIndex((x, n) => n > i && x.kind === "user");
+    return [...all.slice(0, i), ...(next < 0 ? [] : all.slice(next))];
+  }, [v, b.job]);
+  /** Each schedule's run in this chat, and the bot reply that ended its turn. */
+  const runs = useMemo(() => {
+    const out: Run[] = [];
+    items.forEach((it, i) => {
+      const id = it.kind === "user" ? schedOf(it.text) : null;
+      if (id == null) return;
+      const end = items.findIndex((x, n) => n > i && x.kind === "user");
+      const reply = items.slice(i + 1, end < 0 ? undefined : end).filter((x) => x.kind === "bot").pop();
+      out.push({ id, mark: it, at: +new Date(it.at), reply });
+    });
+    return out;
+  }, [items]);
+  const runIds = [...new Set(runs.map((r) => r.id).filter(Boolean))].join();
+  useEffect(() => { invoke<ScheduleInfo[]>("schedule_list").then(setScheds, () => {}); }, [b.slug]);
+  useEffect(() => { if (runIds) Promise.all(runIds.split(",").map((id) => invoke<ScheduleRun[]>("schedule_history", { id }))).then((l) => setHist(l.flat()), () => {}); }, [runIds, runs.length]);
+  const nameOf = (id: string) => scheds.find((x) => x.id === id)?.name ?? t("A schedule");
+  /** How the run nearest this marker was started, in words. */
+  const howOf = (r: Run) => { const h = hist.filter((x) => x.id === r.id).sort((x, y) => Math.abs(x.at_ms - r.at) - Math.abs(y.at_ms - r.at))[0]; return h && HOW[h.trigger]; };
+  // From Schedules: that schedule's runs here (older prompts that name no schedule count too); the one asked for is
+  // the first that came at or after its time (a run is logged once its prompt went out).
+  const mine = from ? runs.filter((r) => r.id === from.schedule || r.id === "") : [];
+  const show = (i: number) => { setPick(i); setJump((mine[i].reply ?? mine[i].mark).id); };
+  useEffect(() => setPick(null), [v?.id]);
+  useEffect(() => {
+    if (!from || pick != null || !mine.length) return;
+    const i = from.run == null ? mine.length - 1 : mine.findIndex((r) => r.at >= from.run! - 120e3);
+    if (i >= 0) show(i);
+  }, [from, pick, mine.length]);
+  const sel = pick != null ? mine[pick] : undefined;
+  const lit = sel ? (sel.reply ?? sel.mark).id : null;
   const rows = useMemo(() => rowsOf(items), [items]);
   const nMsg = items.filter((i) => i.kind !== "step").length;
+  // The Working bubble: from your send until a reply comes, and while the bot is in a turn. If the bot never says it
+  // works and nothing comes back, it goes after 20 s.
+  const lastUser = [...items].reverse().find((i) => i.kind === "user");
+  const replied = sentAt != null && items.some((i) => i.kind === "bot" && +new Date(i.at) > sentAt);
+  useEffect(() => { if (working) sawWork.current = true; else if (sawWork.current) { sawWork.current = false; setSentAt(null); } }, [working]);
+  useEffect(() => { if (sentAt == null) return; const k = setTimeout(() => { if (!sawWork.current) setSentAt(null); }, 20000); return () => clearTimeout(k); }, [sentAt]);
+  const showWork = current && live && !trust && !folder && !v?.asking && ((sentAt != null && !replied) || (working && items.length > 0));
+  const workFrom = sentAt ?? (lastUser ? +new Date(lastUser.at) : Date.now());
+  const runningStep = showWork ? items.slice(lastUser ? items.indexOf(lastUser) : 0).filter((i) => i.kind === "step" && i.step?.ms == null).pop()?.text : undefined;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -196,7 +282,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
       if (m) { m.scrollIntoView({ block: "center" }); bottom.current = false; setJump(null); }
     } else if (bottom.current) { el.scrollTop = el.scrollHeight; seenCount.current = nMsg; }
     else if (nMsg > seenCount.current) setFresh(nMsg - seenCount.current);
-  }, [items.length, nMsg, waiting.length, local.length, v?.asking?.id, trust, folder, jump]);
+  }, [items.length, nMsg, waiting.length, local.length, v?.asking?.id, trust, folder, jump, showWork]);
   const toBottom = () => { bottom.current = true; setFresh(0); seenCount.current = nMsg; box.current?.scrollTo({ top: box.current.scrollHeight }); };
 
   const words = (find ?? "").trim().toLowerCase();
@@ -217,6 +303,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
     const was = { text, files }, at = Date.now();
     setText(""); setFiles([]); bottom.current = true;
     setLocal((l) => [...l, { text: body, at }]);
+    setSentAt(at);
     const drop = () => setLocal((l) => l.filter((m) => m.at !== at));
     try {
       const r = await invoke<string>("bot_post", { slug: b.slug, text: body });
@@ -225,6 +312,7 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
       setTimeout(onRefresh, 800); // show that it works now, before the 4 s poll
     } catch (e) {
       drop();
+      setSentAt(null);
       setText((x) => (x.trim() ? `${was.text}\n${x}` : was.text));
       setFiles((f) => [...was.files, ...f.filter((x) => !was.files.includes(x))]);
       onError(failed(t("send to {name}", { name: b.name }), e));
@@ -271,6 +359,18 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
         </div>
       </header>
       {find != null && <div className="bt-find" role="search"><input className="input sx-search" type="search" autoFocus aria-label={t("Search in this chat")} placeholder={t("Search in this chat")} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") toHit(hitAt + (e.shiftKey ? 1 : -1)); }} /><span className="small" aria-live="polite">{words ? (hits.length ? `${hitAt + 1} of ${hits.length}` : t("None")) : ""}</span><button className="btn btn--ghost btn--sm" disabled={!hits.length} onClick={() => toHit(hitAt - 1)}>{t("Older")}</button><button className="btn btn--ghost btn--sm" disabled={!hits.length} onClick={() => toHit(hitAt + 1)}>{t("Newer")}</button><button className="btn--icon" aria-label={t("Close search")} onClick={() => setFind(null)}>{icons.close}</button></div>}
+      {from && <div className="bt-from" role="region" aria-label={t("From Schedules")}>
+        <span className="bt-fromic" aria-hidden="true">{icons.clock}</span>
+        <span className="bt-fromtext">{sel ? t("From Schedules: {name} · run of {when}", { name: <b>{nameOf(from.schedule)}</b>, when: `${dayOf(sel.mark.at)} ${timeOf(sel.mark.at)}` }) : t("This run is not in the open chat.")}</span>
+        <span className="bt-fromacts">
+          {sel ? <>
+            <button className="btn btn--ghost btn--sm" disabled={pick === 0} onClick={() => show(pick! - 1)}>{t("‹ Earlier run")}</button>
+            <button className="btn btn--ghost btn--sm" disabled={pick === mine.length - 1} onClick={() => show(pick! + 1)}>{t("Later run ›")}</button>
+          </> : <button className="btn btn--ghost btn--sm" aria-haspopup="dialog" onClick={() => setPop("chats")}>{t("Look in other chats")}</button>}
+          <button className="btn btn--ghost btn--sm" onClick={() => go({ page: "schedules" })}>{t("Back to Schedules")}</button>
+          <button className="btn--icon" aria-label={t("Close")} title={t("Close")} onClick={() => { setFrom(null); setPick(null); }}>{icons.close}</button>
+        </span>
+      </div>}
       <div className="bt-body">
         {pop === "chats" && <Chats b={b} view={v} onNew={newChat} onError={onError} onOpen={(r, msg) => { setPop(null); setChat(r.current ? null : r.id); if (msg) setJump(msg); }} />}
         {pop === "pins" && <div className="bt-chats card" role="dialog" aria-label={t("Pinned messages")}>{pins.map((p) => <div key={p.id} className="bt-row"><button className="bt-rowbtn" onClick={() => { setPop(null); setJump(p.id); }}><span className="sx-text"><span className="bt-clamp">{p.text}</span><span className="small">{dayOf(p.at)} {timeOf(p.at)}</span></span></button><button className="btn btn--ghost btn--sm" onClick={() => mark("pin", p.id)}>{t("Unpin")}</button></div>)}{!pins.length && <p className="small" style={{ padding: 8 }}>{t("Nothing pinned.")}</p>}</div>}
@@ -292,17 +392,19 @@ export function Chat({ b, status, waiting, panel, onPanel, onRefresh, onError }:
               const sep = !!d && d !== lastDay;
               if (sep) lastDay = d;
               const lastTurn = working && current && !rows.slice(ri + 1).some((x) => x[0].kind === "user");
+              const run = runs.find((x) => x.mark === it || x.reply === it);
               return (
                 <Fragment key={it.id}>
                   {sep && <div role="separator" className="bt-day">{d}</div>}
-                  {it.kind === "step" ? <Steps steps={r} working={lastTurn} /> : <Message it={it} b={b} reactions={v?.reactions[it.id] ?? []} pinned={!!v?.pins.includes(it.id)} hit={words !== "" && hits[hitAt]?.id === it.id} mark={mark} quote={quote} />}
+                  {it.kind === "step" ? <Steps steps={r} working={lastTurn} /> : run?.mark === it ? <RunMark it={it} name={run.id ? nameOf(run.id) : t("A schedule")} how={howOf(run)} hit={lit === it.id} />
+                    : <Message it={it} b={b} reactions={v?.reactions[it.id] ?? []} pinned={!!v?.pins.includes(it.id)} hit={(words !== "" && hits[hitAt]?.id === it.id) || lit === it.id} took={run?.reply === it && it.text.trim() !== "[[no-update]]" ? +new Date(it.at) - run.at : undefined} mark={mark} quote={quote} />}
                 </Fragment>
               );
             })}
             {current && local.map((m) => { const s = bubble(m.text); return <div key={m.at} className="bt-msg bt-msg--you"><div className="bt-you" style={{ opacity: 0.7 }}>{s.text}<SentFiles slug={b.slug} files={s.files} pictures={0} /><span className="bt-time">{t("sending")}</span></div></div>; })}
             {trust && b.terminal && <TrustCard id={b.terminal} copy={b.copy ?? ""} onError={onError} />}
             {folder && <FolderCard slug={b.slug} folder={folder} onDone={onRefresh} onError={onError} />}
-            {working && current && items.length > 0 && !asking && <div className="small row" style={{ gap: 8 }}><span className="dot live-dot" style={{ background: "var(--accent)" }} />{t("Working…")}</div>}
+            {showWork && <Working b={b} from={workFrom} step={runningStep} />}
             {waiting.map((p) => <ApprovalCard key={p.id} p={p} onError={onError} />)}
             {asking && (asking.plan != null ? <PlanCard key={asking.id} slug={b.slug} ask={asking} onDone={() => load.current()} onError={onError} /> : <QuestionCard key={asking.id} slug={b.slug} ask={asking} onDone={() => load.current()} onError={onError} />)}
             {limit && <div className="card card--pad card--attn" style={{ gap: 8 }}><b>{t("{name} reached a usage limit", { name: b.name })}</b><span className="small">{limit}</span>

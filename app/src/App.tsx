@@ -202,7 +202,7 @@ export default function App() {
     case "newworkflow": page = <NewJob draft={route.draft} template={route.template} from={route.from} step={route.step} onError={setError} />; break;
     case "workflow": page = <JobPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} onError={setError} finished={finished.map((n) => ({ title: t("{name} finished practising", { name: titleOf(n) }), sub: t("See what it learned and how often it is right now"), route: { page: "workflow", name: n } }))} />; break;
-    case "bots": page = <Bots bot={route.bot} channel={route.channel} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
+    case "bots": page = <Bots bot={route.bot} channel={route.channel} focus={route.schedule ? { run: route.run, schedule: route.schedule } : undefined} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "newbot": page = <NewBot onError={setError} onChanged={() => setTick(tick + 1)} />; break;
     case "schedules": page = <Schedules onError={setError} />; break;
     case "library": page = <Library tab={route.tab} path={route.path} onError={setError} />; break;

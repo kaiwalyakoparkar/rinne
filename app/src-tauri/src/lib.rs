@@ -393,6 +393,7 @@ pub fn run() {
             harness::harness_templates,
             harness::harness_draft_get,
             harness::harness_draft_save,
+            harness::harness_draft_delete,
             harness::harness_import_file,
             harness::harness_import_github,
             harness::harness_check_try,

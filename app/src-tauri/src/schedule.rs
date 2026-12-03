@@ -159,7 +159,7 @@ async fn start(app: &AppHandle, rec: &Record, trigger: &str, body: Option<&str>,
     let st = app.state::<AppState>();
     // Also the check that the terminal engine answers, before a copy is made for nothing.
     let terms = terminals(&st).await?;
-    let prompt = core::compose(&rec.s.prompt, body);
+    let prompt = core::compose(&rec.s.prompt, &rec.s.id, body);
     match &rec.s.target {
         Target::Flow { .. } | Target::Harness { .. } => unreachable!("handled above"),
         Target::Project { slug, track } => {
@@ -274,7 +274,7 @@ pub struct Info {
     #[serde(flatten)]
     s: Schedule,
     next_ms: Option<i64>,
-    last: Option<Run>,
+    last: Option<RunOut>,
     /// The address to post to; None = webhook off.
     webhook: Option<String>,
     /// GitHub watch, without its list of seen items.
@@ -283,8 +283,13 @@ pub struct Info {
     kept: Vec<crate::keep::KeptRun>,
 }
 
-#[tauri::command(async)]
-pub fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
+#[tauri::command]
+pub async fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
+    let terms = terminals(&app.state::<AppState>()).await.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || list(&app, &terms)).await.map_err(e)?
+}
+
+fn list(app: &AppHandle, terms: &HashMap<String, (String, Option<String>)>) -> Result<Vec<Info>, String> {
     let sch = app.state::<Schedules>();
     let all = sch.load()?;
     let history = store().history();
@@ -296,7 +301,7 @@ pub fn schedule_list(app: AppHandle) -> Result<Vec<Info>, String> {
         .map(|r| Info {
             next_ms: r.s.on.then(|| r.s.when.next_run(&r.clock, now, &core::local_offset)).flatten().map(|t| t * 1000),
             kept: app.state::<crate::keep::Kept>().of(&format!("schedule:{}", r.s.id)),
-            last: history.iter().find(|h| h.id == r.s.id).cloned(),
+            last: with_end(history.iter().find(|h| h.id == r.s.id).cloned().into_iter().collect(), terms).pop(),
             github: r.github.map(|g| serde_json::json!({"repo": g.repo, "issues": g.issues, "prs": g.prs, "comments": g.comments, "every": g.every})),
             webhook: r.token.map(|t| format!("http://127.0.0.1:{}/hook/{t}", port.map(|p| p.to_string()).unwrap_or_else(|| "…".into()))),
             s: r.s,
@@ -372,10 +377,35 @@ pub async fn schedule_run(id: String, app: AppHandle) -> Result<Run, String> {
     Ok(fire(&app, &rec, "manual", None).await)
 }
 
+/// A run as the page shows it: a bot run that started also says how it ended (from the bot's chat, not stored).
+#[derive(Serialize)]
+pub struct RunOut {
+    #[serde(flatten)]
+    run: Run,
+    #[serde(flatten)]
+    end: Option<rinne_core::botchat::RunEnd>,
+}
+
+/// Bot runs get their ending; `terms` says which bots are in a turn (empty when the terminal engine does not answer).
+fn with_end(runs: Vec<Run>, terms: &HashMap<String, (String, Option<String>)>) -> Vec<RunOut> {
+    let mut chats: HashMap<String, Option<bots::Chats>> = HashMap::new();
+    runs.into_iter()
+        .map(|run| {
+            let end = run.bot.as_deref().filter(|_| run.result == "started").and_then(|slug| {
+                let c = chats.entry(slug.to_owned()).or_insert_with(|| bots::chats(slug, terms));
+                bots::run_end(c.as_ref()?, &run.id, run.at_ms)
+            });
+            RunOut { run, end }
+        })
+        .collect()
+}
+
 /// Newest first; all schedules, or one.
-#[tauri::command(async)]
-pub fn schedule_history(id: Option<String>) -> Vec<Run> {
-    store().history().into_iter().filter(|r| id.as_ref().is_none_or(|i| *i == r.id)).take(200).collect()
+#[tauri::command]
+pub async fn schedule_history(id: Option<String>, app: AppHandle) -> Result<Vec<RunOut>, String> {
+    let runs: Vec<Run> = store().history().into_iter().filter(|r| id.as_ref().is_none_or(|i| *i == r.id)).take(200).collect();
+    let terms = terminals(&app.state::<AppState>()).await.unwrap_or_default();
+    Ok(tauri::async_runtime::spawn_blocking(move || with_end(runs, &terms)).await.map_err(e)?)
 }
 
 #[derive(Serialize)]

@@ -14,6 +14,28 @@ const bots: Any[] = [
   bot({ slug: "release-notes", name: "Release notes", role: "Writes what changed", colour: "red", face: "7", job: "Write release notes.", terminal: null, workspace: null, copy: null, folder: "Writing" }),
   bot({ slug: "old-helper", name: "Old helper", role: "Retired", colour: "grey", face: "", job: "Nothing now.", hidden: true }),
 ];
+// ?bc=working|run|history: Meow, a bot that replies in meows, with a schedule "How are you" (s9). Its first turn is its
+// old job prompt, which the chat hides. working: you just sent a message; run: two runs of s9, the second still working.
+const bc = new URLSearchParams(q).get("bc");
+const sched = (p: string) => `${p}\n\n(Started by a Rinne schedule s9. If there is nothing to tell the user, reply with only [[no-update]])`;
+const secs = (sAgo: number) => new Date(now - sAgo * 1000).toISOString();
+const at = (id: string, kind: string, text: string, sAgo: number) => ({ id, kind, text, at: secs(sAgo), step: null });
+if (bc) {
+  bots.forEach((b) => (b.pinned = false));
+  bots.unshift(bot({ slug: "meow", name: "Meow", role: "Replies in meows", colour: "gold", face: "1", job: "Reply to everything only in meows.", pinned: true, state: "live", activity: bc === "history" ? "done" : "working", last: "Mrrrow.", last_at: secs(12) }));
+}
+export const meowRuns = { first: now - 20 * 60e3 - 1000, second: now - 12e3 };
+const meowItems = bc === "working" ? [
+  at("j1", "user", "Reply to everything only in meows.", 3600), at("j2", "bot", "Meow.", 3598),
+  at("m1", "user", "yo", 130), at("m2", "bot", "Meow! 😺 *tail flick* Mrrp?", 128),
+  at("m3", "user", "what are you up to?", 12),
+] : [
+  at("j1", "user", "Reply to everything only in meows.", 3600), at("j2", "bot", "Meow.", 3598),
+  at("m1", "user", "yo", 22 * 60), at("m2", "bot", "Meow! 😺 *tail flick* Mrrp?", 22 * 60 - 2),
+  at("r1", "user", sched("How are you"), 20 * 60), at("r2", "bot", "Meow! 😺 *stretches* Mrrp mrrp. Meow?", 20 * 60 - 6),
+  at("m3", "user", "haha ok", 16 * 60), at("m4", "bot", "Mrrrow. 🐾", 16 * 60 - 2),
+  at("r3", "user", sched("How are you"), 12),
+];
 let folders = ["Code", "Writing"];
 const memories: Record<string, string[]> = { "triage-bot": ["- Labels: bug, docs, feature", "- P0 means data loss for everyone", "- Ask before closing anything", "- The cache folder bug is #451", "- Reporter names stay out of summaries", "- Uploads over 2 GB fail on Safari"] };
 const step = (id: string, text: string, tool: string, min: number, ms: number | null, o: Any = {}) => ({ id, kind: "step", text, at: iso(min), step: { tool, input: o.input ?? "file_path: issues/451.md", output: o.output ?? "# 451 Crash when the cache folder is missing\n\nSteps: delete the folder, then upload.", ms, failed: !!o.failed } });
@@ -35,6 +57,7 @@ const chats: Record<string, Any> = {
     limit: q.includes("limit") ? "You've hit your session limit · resets 3pm" : null, used: 164000, window: 1000000, model: "claude-sonnet-5-5",
   },
   "review-partner": { id: "21111111-2222-4333-8444-555555555555", items: [item("r1", "user", "Please read the upload branch", 14), step("rs1", "Read src/upload/chunk.ts", "Read", 13, 800), step("rs2", "Run `cargo test`", "Bash", 12, null, { output: "" }), item("r2", "bot", "Reading the upload branch now.", 11)], asking: null, limit: null, used: 870000, window: 1000000, model: "claude-opus-5-5" },
+  meow: { id: "81111111-2222-4333-8444-555555555555", items: meowItems, asking: null, limit: null, used: 60000, window: 1000000, model: "claude-sonnet-5-5" },
   "docs-keeper": { id: "31111111-2222-4333-8444-555555555555", items: [item("d1", "user", "Check the config page", 60 * 27), item("d2", "bot", "Two pages were out of date.", 60 * 26)], asking: null, limit: null, used: 42000, window: 1000000, model: "claude-sonnet-5-5" },
 };
 const marks: Record<string, Any> = {};
@@ -118,7 +141,7 @@ export const botHandlers: Record<string, (a: Any) => unknown> = {
     const s = `${slug}|${chat}|${k.n}|${c?.items.length}|${JSON.stringify(k)}|${!!c?.asking}`;
     if (s === stamp) return null;
     if (old) return { stamp: s, id: chat, current: false, title: names[chat]?.name ?? old.title, items: [item("e1", "user", "Which labels are unused?", 30000), item("e2", "bot", "Three: `wontfix`, `legacy` and `later`.", 29999)], model: "claude-sonnet-5-5", used: 22000, window: 1000000, asking: null, limit: null, ...k };
-    return { stamp: s, id: c?.id ?? "", current: true, title: names[c?.id]?.name ?? c?.items[0]?.text.slice(0, 50) ?? "New chat", items: c?.items ?? [], model: c?.model ?? "", used: c?.used ?? 0, window: c?.window ?? 1000000, asking: c?.asking ?? null, limit: c?.limit ?? null, ...k, queue: [...k.queue], pins: [...k.pins], hidden: [...k.hidden], reactions: { ...k.reactions } };
+    return { stamp: s, id: c?.id ?? "", current: true, title: names[c?.id]?.name ?? c?.items.find((i: Any) => i.kind === "user" && i.text !== of(slug).job)?.text.slice(0, 50) ?? "New chat", items: c?.items ?? [], model: c?.model ?? "", used: c?.used ?? 0, window: c?.window ?? 1000000, asking: c?.asking ?? null, limit: c?.limit ?? null, ...k, queue: [...k.queue], pins: [...k.pins], hidden: [...k.hidden], reactions: { ...k.reactions } };
   },
   bot_chats: ({ slug, q: w }) => chatRows(slug).map(({ text, ...r }) => ({ ...r, title: r.name ?? r.title, hits: w ? text.filter((i: Any) => i.kind !== "step" && i.text.toLowerCase().includes(w.toLowerCase())).slice(0, 5).map((i: Any) => [i.id, i.text.slice(0, 80)]) : [] })).filter((r) => !w || r.hits.length || r.title.toLowerCase().includes(w.toLowerCase())),
   bot_chat_name: ({ id, name, archived }) => { names[id] = { name, archived }; return null; },

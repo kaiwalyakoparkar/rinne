@@ -82,7 +82,7 @@ function Editor({ flow, info, wss, bots, jobs, act, onError }: { flow: Flow; inf
   const go = useNav();
   const [f, setF] = useState<Flow>({ id: flow.id, name: flow.name, steps: flow.steps, notes: flow.notes ?? [] });
   const [saved, setSaved] = useState(JSON.stringify({ name: flow.name, steps: flow.steps, notes: flow.notes ?? [] }));
-  const [canvas, setCanvas] = useState(false);
+  const [canvas, setCanvas] = useState(true);
   const [problem, setProblem] = useState("");
   const [input, setInput] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -132,7 +132,7 @@ function Editor({ flow, info, wss, bots, jobs, act, onError }: { flow: Flow; inf
         <button className="btn btn--secondary btn--sm" style={{ color: "var(--danger)" }} onClick={async () => { try { await invoke("flow_delete", { id: f.id }); go({ page: "flows" }); } catch (e) { onError(failed(`delete ${f.name}`, e)); } }}>{t("Delete flow")}</button><button className="btn btn--ghost btn--sm" onClick={() => setDeleting(false)}>{t("Keep it")}</button></div>}
       <div className="fl-cols">
         <div className="stack" style={{ gap: 16, minWidth: 0 }}>
-          <div className="seg" role="tablist" aria-label={t("Edit as")} style={{ alignSelf: "flex-start" }}>{([[false, t("List")], [true, t("Canvas")]] as const).map(([v, l]) => <button key={l} role="tab" aria-selected={canvas === v} onClick={() => setCanvas(v)}>{l}</button>)}</div>
+          <div className="seg" role="tablist" aria-label={t("Edit as")} style={{ alignSelf: "flex-start" }}>{([[true, t("Canvas")], [false, t("List")]] as const).map(([v, l]) => <button key={l} role="tab" aria-selected={canvas === v} onClick={() => setCanvas(v)}>{l}</button>)}</div>
           {canvas && <Canvas steps={f.steps} notes={f.notes ?? []} kindOf={(s) => kindOf(s as Step)} onSteps={(v) => steps(v as Step[])} onNotes={(notes) => { setProblem(""); setF({ ...f, notes }); }} onOpen={openStep} />}
           {!canvas && <ol className="fl-steps" aria-label={t("Steps")}>
             {f.steps.map((s, i) => (

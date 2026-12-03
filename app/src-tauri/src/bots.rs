@@ -149,6 +149,26 @@ pub(crate) fn chat_of(slug: &str) -> Option<Arc<Chat>> {
     Some(parsed(&p, &copy))
 }
 
+/// A bot's chats, looked up once for many runs: (its copy, its chats, the running chat's id, whether it is in a turn).
+pub(crate) struct Chats(PathBuf, Vec<(String, u64, u64, PathBuf)>, Option<String>, bool);
+
+pub(crate) fn chats(slug: &str, terms: &HashMap<String, (String, Option<String>)>) -> Option<Chats> {
+    let (term, copy) = term_of(slug).ok()?;
+    let working = terms.get(&term).and_then(|t| t.1.as_deref()) == Some("working");
+    let cur = current_chat(&copy, &ChatStore::load(&home(), slug)).map(|t| t.0);
+    Some(Chats(copy.clone(), transcripts(&copy), cur, working))
+}
+
+/// How a schedule's run (schedule `id`, logged at `at_ms`) ended in these chats.
+pub(crate) fn run_end(c: &Chats, id: &str, at_ms: i64) -> Option<botchat::RunEnd> {
+    let now = now_ms() as i64;
+    c.1.iter()
+        .filter(|t| t.1 as i64 >= at_ms - 120_000) // a chat not written since the run cannot hold it
+        .filter_map(|t| botchat::run_end(&parsed(&t.3, &c.0), id, at_ms, c.3 && c.2.as_ref() == Some(&t.0), now))
+        .min_by_key(|x| x.0)
+        .map(|x| x.1)
+}
+
 /// Claude's open question, checked to be the one the UI means.
 fn open_question(slug: &str, id: &str) -> Result<Asking, String> {
     chat_of(slug).and_then(|c| c.asking.clone()).filter(|a| a.id == id).ok_or("That question was already answered.".into())
@@ -341,7 +361,7 @@ fn system_prompt(b: &Bot, memory_path: &Path, memory: &str) -> String {
 // ---- start, stop ----
 
 enum How {
-    /// Carry on the current chat; the very first time, start on the job.
+    /// Carry on the current chat, or open a new one. The job reaches Claude through the system prompt, never as a message.
     Continue,
     New,
     /// A new chat that starts with this message.
@@ -377,7 +397,7 @@ async fn start(st: &AppState, slug: &str, how: How) -> Result<String, String> {
         }
         How::Continue => match current_chat(&s.copy, &store) {
             Some(t) => (t.0, true, None),
-            None => (bots::uuid(), false, have.is_empty().then(|| b.job.clone())),
+            None => (bots::uuid(), false, None),
         },
     };
     let bdir = bots::dir(&home(), slug);
@@ -622,14 +642,15 @@ fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     Ok(out)
 }
 
-fn title_of(c: &Chat) -> String {
-    c.items.iter().find(|i| i.kind == "user").map(|i| i.text.split_whitespace().take(9).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "New chat".into())
+/// The first words you wrote; not the bot's job, which older chats open with (the chat page hides that turn too).
+fn title_of(c: &Chat, job: &str) -> String {
+    c.items.iter().find(|i| i.kind == "user" && (job.trim().is_empty() || i.text.trim() != job.trim())).map(|i| i.text.split_whitespace().take(9).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "New chat".into())
 }
 
 /// None when nothing changed since `stamp`, so polling stays cheap.
 #[tauri::command(async)]
 pub fn bot_chat(slug: String, chat: Option<String>, stamp: Option<String>) -> Result<Option<ChatView>, String> {
-    bots::read(&home(), &slug).map_err(e)?;
+    let job = bots::read(&home(), &slug).map_err(e)?.job;
     let store = ChatStore::load(&home(), &slug);
     let now = term_of(&slug).ok().and_then(|(_, c)| current_chat(&c, &store).map(|t| (t.0, t.3, c.clone())));
     let cur_id = now.as_ref().map(|n| n.0.clone()).unwrap_or_else(|| store.current.clone());
@@ -650,7 +671,7 @@ pub fn bot_chat(slug: String, chat: Option<String>, stamp: Option<String>) -> Re
     Ok(Some(ChatView {
         stamp: new,
         current: id == cur_id,
-        title: store.chats.get(&id).map(|n| n.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| title_of(&c)),
+        title: store.chats.get(&id).map(|n| n.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| title_of(&c, &job)),
         id,
         items: c.items,
         model: c.model,
@@ -682,6 +703,7 @@ pub struct ChatRow {
 #[tauri::command(async)]
 pub fn bot_chats(slug: String, q: String) -> Result<Vec<ChatRow>, String> {
     let q = q.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let job = bots::read(&home(), &slug).map(|b| b.job).unwrap_or_default();
     let files = chat_files(&slug)?;
     let store = ChatStore::load(&home(), &slug);
     let cur = term_of(&slug).ok().and_then(|(_, c)| current_chat(&c, &store)).map(|t| t.0).unwrap_or_else(|| store.current.clone());
@@ -691,7 +713,7 @@ pub fn bot_chats(slug: String, q: String) -> Result<Vec<ChatRow>, String> {
             return None;
         }
         let n = store.chats.get(&f.id).cloned().unwrap_or_default();
-        let title = if n.name.is_empty() { title_of(&c) } else { n.name };
+        let title = if n.name.is_empty() { title_of(&c, &job) } else { n.name };
         let hits: Vec<(String, String)> = if q.is_empty() { vec![] } else {
             c.items.iter().filter(|i| i.kind != "step").filter_map(|i| around(&i.text, &q).map(|w| (i.id.clone(), w))).take(5).collect()
         };
@@ -1397,7 +1419,7 @@ pub fn bot_past_chats(slug: String) -> Result<Vec<Past>, String> {
     let b = bots::read(&home(), &slug).map_err(e)?;
     let have: Vec<String> = bots::imported(&home(), &slug).into_iter().map(|x| x.0).collect();
     let mut v: Vec<Past> = transcripts(Path::new(&b.repo)).into_iter().filter(|t| t.2 > 0).take(200).map(|(id, at_ms, size, p)| Past {
-        title: title_of(&parsed(&p, Path::new(&b.repo))), imported: have.contains(&id), id, at_ms, size,
+        title: title_of(&parsed(&p, Path::new(&b.repo)), ""), imported: have.contains(&id), id, at_ms, size,
     }).filter(|p| p.title != "New chat").collect();
     v.sort_by_key(|p| std::cmp::Reverse(p.at_ms));
     Ok(v)

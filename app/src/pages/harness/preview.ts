@@ -141,7 +141,8 @@ export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any
       return j.examples.length;
     },
     harness_check_set: ({ name, check }: any) => { jobs[name].check = check; return null; },
-    harness_draft_save: ({ draft }: any) => { drafts[draft.name] = draft; return null; },
+    harness_draft_save: ({ draft, was }: any) => { if (was && was !== draft.name) delete drafts[was]; drafts[draft.name] = draft; return null; },
+    harness_draft_delete: ({ name }: any) => { delete drafts[name]; return null; },
     harness_import_file: () => sample.slice(0, 6).map((e, i) => ({ ...e, id: `f${i}` })),
     harness_import_github: ({ limit }: any) => sample.slice(0, Math.min(limit, 20)).map((e, i) => ({ ...e, id: `gh${i}` })),
     harness_check_try: ({ check, expected, answer }: any) => score(check, expected, answer),

@@ -8,7 +8,7 @@ import { Dock } from "./pages/Dock";
 import { BrowserBar } from "./pages/Browser";
 import { webviewLabel } from "./shell/nav";
 import * as P from "./pages/Project";
-import { botHandlers } from "./pages/bots/preview";
+import { botHandlers, meowRuns } from "./pages/bots/preview";
 import { harnessHandlers } from "./pages/harness/preview";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -98,11 +98,25 @@ let schedules: any[] = [
   { id: "s3", name: "Weekly triage summary", prompt: "Summarise the week.", target: { kind: "bot", slug: "triage-bot", separate: false }, when: { kind: "weekly", days: [0, 4], time: 990 }, model: "", effort: "", on: false, missed: "skip", next_ms: null, last: schedRun("s3", "Weekly triage summary", at(-3, 16, 30), "failed", "The bot stopped before the prompt could be sent. Open it to see why.", { bot: "triage-bot" }), webhook: null },
 ];
 const schedRuns = () => [...schedules.map((s) => s.last).filter(Boolean), schedRun("s1", "Morning issue check", at(-1, 9)), schedRun("s1", "Morning issue check", at(-2, 9), "skipped", "Rinne was closed or the Mac was asleep at that time.")];
+// ?bc=…: Meow's schedule (bots/preview.ts) and runs that say how they ended.
+const bc = new URLSearchParams(location.search).get("bc");
+const bcRuns: any[] = [];
+if (bc) {
+  const meow = (at_ms: number, o = {}) => schedRun("s9", "How are you", at_ms, "started", "", { terminal: "lantern--bot-meow", bot: "meow", ...o });
+  const runs = [
+    meow(meowRuns.second, { outcome: "working" }),
+    meow(meowRuns.first, { trigger: "manual", outcome: "replied", took_ms: 6000, reply: "Meow! 😺 *stretches* Mrrp mrrp. Meow?" }),
+    meow(at(-1, 10), { outcome: "quiet", took_ms: 4000 }),
+    schedRun("s9", "How are you", at(-2, 10), "skipped", "The bot is still working on the last run.", { terminal: null, bot: "meow" }),
+  ];
+  schedules.unshift({ id: "s9", name: "How are you", prompt: "How are you", target: { kind: "bot", slug: "meow", separate: false }, when: { kind: "daily", time: 600 }, model: "", effort: "", on: true, missed: "skip", next_ms: at(1, 10), last: runs[0], webhook: null });
+  bcRuns.push(...runs);
+}
 handlers.schedule_list = () => schedules;
 handlers.schedule_save = ({ schedule: s }) => { const id = s.id || `s${schedules.length + 1}`; const old = schedules.find((x) => x.id === id); const n = { last: null, webhook: null, ...old, ...s, id, next_ms: s.on ? at(1, 9) : null }; schedules = old ? schedules.map((x) => (x.id === id ? n : x)) : [...schedules, n]; return id; };
 handlers.schedule_delete = ({ id }) => { schedules = schedules.filter((s) => s.id !== id); return null; };
 handlers.schedule_run = ({ id }) => { const s = schedules.find((x) => x.id === id); return (s.last = schedRun(id, s.name, Date.now(), "started", "", { trigger: "manual" })); };
-handlers.schedule_history = ({ id }) => schedRuns().filter((r) => r.id === id);
+handlers.schedule_history = ({ id }) => (id === "s9" ? bcRuns : schedRuns().filter((r) => r.id === id));
 handlers.schedule_calendar = ({ fromMs, toMs }) => ({ runs: schedRuns().filter((r) => r.at_ms >= fromMs && r.at_ms < toMs), coming: ([...[1, 2, 3, 4, 5, 6, 7, 8].map((d) => ["s1", at(d, 9)]), ...Array.from({ length: 300 }, (_, i) => ["s2", now + i * 900e3])] as [string, number][]).filter(([, t]) => t >= fromMs && t < toMs) });
 handlers.schedule_webhook = ({ id, on }) => { const url = on ? "http://127.0.0.1:52814/hook/9ab3" : null; schedules.find((s) => s.id === id).webhook = url; return url; };
 handlers.reply_quiet = () => false;
@@ -127,10 +141,18 @@ Object.assign(handlers, {
   flow_delete: ({ id }: any) => { flows = flows.filter((f) => f.id !== id); return null; }, flow_run: () => "r1", flow_stop: () => { flows = flows.map((f) => ({ ...f, running: false })); return null; },
   flow_export: ({ id }: any) => { const f = flows.find((x) => x.id === id); return JSON.stringify({ rinne_flow: 1, name: f.name, steps: f.steps }, null, 2); }, flow_export_file: () => "/Users/you/Rinne/flows/exports/issue-to-fix.json",
   flow_import: ({ text }: any) => { const v = JSON.parse(text); if (v.rinne_flow !== 1) throw "That is not a Rinne flow, or it was made by a newer Rinne."; const id = `f${flows.length + 1}`; flows = [...flows, { id, name: v.name, steps: v.steps, running: false, last: null }]; return id; },
-  activity_list: () => [
-    ["approval", "You", "Bash git push origin rinne/docs-fix", "allowed", "", "lantern--docs-fix"], ["approval", "You", "Bash gh issue close 451", "denied", "Not yet", "lantern--upload-bug"], ["trust", "You", "Trusted the folder of a new copy", "trusted", "", "lantern--docs-fix"],
-    ["schedule", "Schedule", "Watch the build", "skipped", "The last run is still working.", null], ["flow", "Webhook", "Issue to fix", "failed", "Fix: Its session ended before it answered.", null], ["merge", "You", "Merged old-spike into main of lantern", "merged", "", "lantern--old-spike"],
-  ].map(([kind, who, what, result, detail, terminal], i) => ({ at_ms: now - i * 5 * 3600e3, kind, who, what, result, detail, terminal, bot: null, flow: kind === "flow" ? "f1" : null })),
+  activity_list: () => ([
+    [0.4, "merge", "You", "Merged docs-fix into main of lantern", "merged", "", "lantern--docs-fix"],
+    [0.5, "approval", "You", "Bash rm -rf node_modules", "denied", "Not in this copy", "lantern--upload-bug"],
+    [1.2, "approval", "You", "Bash git push origin rinne/docs-fix", "allowed", "", "lantern--docs-fix"],
+    [2, "schedule", "Schedule", "Morning issue check", "started", "", "lantern--issue-triage-1"],
+    [3, "session", "Rinne", "Session upload-bug in lantern", "started", "Fix #451: crash when the cache folder is missing", "lantern--upload-bug"],
+    [24, "flow", "Webhook", "Issue to fix", "failed", "Fix: Its session ended before it answered. Open it to see why.", null],
+    [26, "session", "You", "Bot Bot Trail", "deleted", "Its notes and files went to the Trash", null],
+    [27, "schedule", "Schedule", "Watch the build", "skipped", "The last run is still working.", null],
+    [29, "trust", "You", "Trusted the folder of a new copy", "trusted", "Same repo, with the click on another session", "lantern--docs-fix"],
+    [74, "merge", "You", "Merged old-spike into main of lantern", "merged", "", "lantern--old-spike"],
+  ] as [number, ...string[]][]).map(([h, kind, who, what, result, detail, terminal]) => ({ at_ms: now - (h as number) * 3600e3, kind, who, what, result, detail, terminal, bot: null, flow: kind === "flow" ? "f1" : null })),
 });
 const file = (name: string, kind: string, origin: string, h: number, size: number, more = {}) => ({ path: `/Users/you/Rinne/workspaces/lantern/sessions/upload-bug/copy/${name}`, name: name.split("/").pop(), rel: name, kind, size, at_ms: now - h * 3600e3, origin, project: "lantern", owner: "upload-bug", owner_kind: "session", terminal: "lantern--upload-bug", bot: null, favourite: false, folder: "", ...more });
 const PLAN = "# Retry uploads\n\nWhy: uploads fail when the cache is **busy**.\n\n## Steps\n\n1. Read `chunk.ts`\n2. Add a retry\n   - at most three times\n- [x] Tests\n\n| File | Change |\n|---|---|\n| chunk.ts | retry |\n\n```ts\nretry(3)\n```\n";
@@ -269,6 +291,19 @@ mockIPC((cmd, args) => {
   return h(args);
 });
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{location.search.includes("project") ? <ProjectPreview /> : webviewLabel() === "dock" ? <Dock /> : webviewLabel() === "browser-ui" ? <BrowserBar /> : <App />}</React.StrictMode>);
+
+// ?bc=working|run|history (add &dark): Meow's chat with the Working bubble; that chat opened from Schedules at a run; or
+// the Schedules page with Meow's schedule's History open.
+if (bc) (async () => {
+  const wait = async <T,>(f: () => T | null | undefined) => { for (let i = 0; i < 200; i++) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`?bc=${bc}: timed out`); };
+  const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].filter((b) => b.textContent?.trim() === text);
+  const rail = (label: string) => wait(() => [...document.querySelectorAll(".rail-label")].find((e) => e.textContent === label)?.closest("button"));
+  if (bc === "working") return (await rail("Bots"))!.click();
+  (await rail("Schedules"))!.click();
+  const row = await wait(() => [...document.querySelectorAll(".sc-row")].find((r) => r.textContent?.includes("How are you")));
+  btn("History", row)[0].click();
+  if (bc === "run") (await wait(() => btn("Open in chat")[1]))!.click();
+})();
 
 // ?ns=blank|typed|settings|error|starting|resume|nolist (add &dark): the New session popover in that state, for
 // screenshots. error = a name that is taken; starting = a start that never ends; nolist = the list hidden.

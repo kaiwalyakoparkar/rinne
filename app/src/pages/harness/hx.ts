@@ -39,7 +39,9 @@ export type Tried = { score: number; right: boolean; reason: string };
 export const hx = {
   templates: () => invoke<Template[]>("harness_templates"),
   draftGet: (name: string) => invoke<Draft | null>("harness_draft_get", { name }),
-  draftSave: (draft: Draft) => invoke<void>("harness_draft_save", { draft }),
+  /** `was`: the name it was last saved under; a rename replaces that draft. */
+  draftSave: (draft: Draft, was?: string) => invoke<void>("harness_draft_save", { draft, was: was ?? null }),
+  draftDelete: (name: string) => invoke<void>("harness_draft_delete", { name }),
   importFile: () => invoke<Example[]>("harness_import_file"),
   importGithub: (a: GithubPick) => invoke<Example[]>("harness_import_github", a),
   checkTry: (check: Check, input: string, expected: Answer, answer: string) => invoke<Tried>("harness_check_try", { check, input, expected, answer }),
@@ -59,6 +61,9 @@ export const hx = {
   checkSet: (name: string, check: Check) => invoke<void>("harness_check_set", { name, check }),
   drafts: () => invoke<DraftInfo[]>("harness_drafts"),
 };
+
+// ponytail: one slot, so "Discard setup" on the setup page can offer Undo on the Harness home it returns to.
+export const discarded: { draft: Draft | null } = { draft: null };
 export type GithubPick = { repo: string; kind: "issues" | "prs"; state: "open" | "closed" | "all"; limit: number; takeLabels: boolean };
 export type ExamplesOp = { add: Example[] } | { delete: string[] } | { aside: { id: string; aside: boolean }[] } | { import_file: true } | { import_github: GithubPick };
 export type DraftInfo = { name: string; job: string; step?: number; updated_ms: number };

@@ -81,8 +81,13 @@ pub fn harness_draft_get(name: String) -> Result<Option<Draft>, String> {
 }
 
 #[tauri::command(async)]
-pub fn harness_draft_save(draft: Draft) -> Result<(), String> {
-    hx::draft_save(&home(), &vault_key()?, &draft).map_err(e)
+pub fn harness_draft_save(draft: Draft, was: Option<String>) -> Result<(), String> {
+    hx::draft_save(&home(), &vault_key()?, &draft, was.as_deref()).map_err(e)
+}
+
+#[tauri::command(async)]
+pub fn harness_draft_delete(name: String) -> Result<(), String> {
+    hx::draft_delete(&home(), &name).map_err(e)
 }
 
 const MAX_FILE: u64 = 20 * 1024 * 1024;

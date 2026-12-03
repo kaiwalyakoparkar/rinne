@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNav } from "../shell/nav";
 import { usePending } from "./Inbox";
-import { Chat, panelPref } from "./bots/Chat";
+import { Chat, panelPref, RunFocus } from "./bots/Chat";
 import { ChannelForm, ChannelPage } from "./bots/Channels";
 import { Roster } from "./bots/Roster";
 import { Settings } from "./bots/Settings";
@@ -20,7 +20,7 @@ export type { Bot, BotInfo } from "./bots/types";
 let last: { bots: BotInfo[]; folders: string[]; channels: Channel[] } | null = null;
 
 /** B1–B7 · Bots */
-export function Bots({ bot, channel: opened, onError, onChanged }: { bot?: string; channel?: string; onError: (m: string) => void; onChanged: () => void }) {
+export function Bots({ bot, channel: opened, focus, onError, onChanged }: { bot?: string; channel?: string; focus?: RunFocus; onError: (m: string) => void; onChanged: () => void }) {
   const go = useNav();
   const pending = usePending();
   const [data, setData] = useState(last);
@@ -56,7 +56,7 @@ export function Bots({ bot, channel: opened, onError, onChanged }: { bot?: strin
       {bots && table && <TablePage key={table.bot + table.id} at={table} bots={bots} onClose={() => setTable(null)} onError={onError} />}
       {sel && channel == null && !table && (
         <div className="bt-main">
-          <Chat key={sel.slug} b={sel} status={botStatus(sel, waitingFor(sel).length > 0)} waiting={waitingFor(sel)} panel={panel} onPanel={() => show(!panel)} onRefresh={refresh} onError={onError} />
+          <Chat key={sel.slug} b={sel} focus={sel.slug === bot ? focus : undefined} status={botStatus(sel, waitingFor(sel).length > 0)} waiting={waitingFor(sel)} panel={panel} onPanel={() => show(!panel)} onRefresh={refresh} onError={onError} />
           {panel && <Settings key={sel.slug} b={sel} onTable={setTable} onClose={() => show(false)} onRefresh={changed} onError={onError} />}
         </div>
       )}

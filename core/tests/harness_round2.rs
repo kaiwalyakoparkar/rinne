@@ -98,8 +98,8 @@ fn drafts_list_and_last_practice_time() {
     let t = tempfile::tempdir().unwrap();
     let key = new_key();
     assert!(hx::drafts(t.path(), &key).is_empty());
-    hx::draft_save(t.path(), &key, &draft("Sort mail")).unwrap();
-    hx::draft_save(t.path(), &key, &Draft { step: None, ..draft("Label issues") }).unwrap();
+    hx::draft_save(t.path(), &key, &draft("Sort mail"), None).unwrap();
+    hx::draft_save(t.path(), &key, &Draft { step: None, ..draft("Label issues") }, None).unwrap();
     let d = hx::drafts(t.path(), &key);
     assert_eq!(d.len(), 2);
     assert!(d.iter().any(|x| x.name == "Sort mail" && x.step == Some(2) && x.updated_ms > 0));

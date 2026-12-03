@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { api, failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { listWorkspaces, WsInfo } from "../Sessions";
-import { answerText, AnswerKind, Draft, Estimate, hx, MIN_EXAMPLES, Overview, practiceOf, Preset, Template, uniqueName, withAside } from "./hx";
+import { answerText, AnswerKind, discarded, Draft, Estimate, hx, MIN_EXAMPLES, Overview, practiceOf, Preset, Template, uniqueName, withAside } from "./hx";
 import { ANSWER_WORDS, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
 import { ExamplesStep } from "./Examples";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
@@ -33,6 +33,9 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   const [busy, setBusy] = useState(false);
   const h1 = useRef<HTMLHeadingElement>(null);
   const loaded = useRef(false);
+  /** The name the draft was last saved under ("" = not saved yet); after Discard nothing saves again. */
+  const savedAs = useRef(draftName ?? "");
+  const gone = useRef(false);
 
   // Names already taken by a job or a draft: a starting point's name ("Tag issues") becomes "Tag issues 2" then.
   const [taken, setTaken] = useState<string[]>([]);
@@ -41,7 +44,7 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   const pickTp = (x: Draft, tp: Template, names = taken) => {
     const was = templates.find((p) => p.id === x.template);
     const typed = !!x.name.trim() && !(was && x.name === autoName(was, names));
-    return { ...apply(x, tp), name: typed ? x.name : autoName(tp, names) };
+    return { ...apply(x, tp, was), name: typed ? x.name : autoName(tp, names) };
   };
   useEffect(() => {
     const names = Promise.all([api.workflowList().catch(() => []), hx.drafts().catch(() => [])]).then(([ws, ds]) => [...ws.flatMap((w) => [w.name, w.title]), ...ds.map((x) => x.name)]);
@@ -59,9 +62,9 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   }, []);
   // Saved as a draft as you go (once it has a name).
   useEffect(() => {
-    if (!loaded.current || !d.name.trim()) return;
+    if (!loaded.current || gone.current || !d.name.trim()) return;
     setSaved("saving");
-    const h = setTimeout(() => hx.draftSave({ ...d, step }).then(() => { setSaved("saved"); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }), 600);
+    const h = setTimeout(() => { if (!gone.current) hx.draftSave({ ...d, step }, savedAs.current || undefined).then(() => { savedAs.current = d.name; setSaved("saved"); }).catch((e) => { setSaved(""); onError(failed(t("save the draft"), e)); }); }, 600);
     return () => clearTimeout(h);
   }, [d, step]);
   useEffect(() => { h1.current?.focus(); }, [step]);
@@ -69,6 +72,13 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
   const why = blocker(d, step);
   const to = (s: number) => { setStep(s); setSeen((v) => Math.max(v, s)); };
+  /** Throws the draft away and goes back to the Harness, which offers Undo. */
+  function discard() {
+    gone.current = true;
+    const name = savedAs.current;
+    if (!name) return go({ page: "harness" });
+    hx.draftDelete(name).then(() => { discarded.draft = { ...d, step }; go({ page: "harness" }); }, (e) => { gone.current = false; onError(failed(t("discard the draft"), e)); });
+  }
   async function start() {
     setBusy(true);
     try {
@@ -90,6 +100,7 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
           ))}
         </ol>
         <span className="small" aria-live="polite">{saved === "saving" ? t("Saving draft…") : saved === "saved" ? t("Draft saved") : ""}</span>
+        {savedAs.current && <button type="button" className="btn btn--ghost btn--sm" onClick={discard}>{t("Discard setup")}</button>}
       </nav>
       <header className="hx-q">
         <span className="small">{t("Question {n} of 4", { n: step + 1 })}</span>
@@ -109,9 +120,12 @@ export function NewJob({ draft: draftName, template, from, step: at, onError }: 
   );
 }
 
-/** Picking a starting point fills everything after it; the name and sentence you typed stay. */
-function apply(d: Draft, tp: Template): Draft {
-  return { ...d, template: tp.id, job: d.job || (TEMPLATE_WORDS[tp.id]?.blurb ?? tp.blurb), instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, check: tp.check, examples: tp.sample?.length ? tp.sample : d.examples.length ? d.examples : [] };
+const blurb = (tp: Template) => TEMPLATE_WORDS[tp.id]?.blurb ?? tp.blurb;
+/** Picking a starting point fills everything after it; the name and sentence you typed stay. `was`: the starting
+ * point picked before, whose own sentence is replaced, not kept as if typed. */
+function apply(d: Draft, tp: Template, was?: Template): Draft {
+  const typed = !!d.job.trim() && !(was && d.job === blurb(was));
+  return { ...d, template: tp.id, job: typed ? d.job : blurb(tp), instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, check: tp.check, examples: tp.sample?.length ? tp.sample : d.examples.length ? d.examples : [] };
 }
 
 function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p: Partial<Draft>) => void; pick: (tp: Template) => void; templates: Template[]; from?: { slug: string; name: string }; onError: (m: string) => void }) {

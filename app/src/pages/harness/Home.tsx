@@ -5,7 +5,7 @@ import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
-import { DraftInfo, hx, Overview, tallyText } from "./hx";
+import { discarded, Draft, DraftInfo, hx, Overview, tallyText } from "./hx";
 import { Spark } from "./Job";
 import { PracticeDialog } from "./Setup";
 
@@ -37,6 +37,24 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
   const [views, setViews] = useState<Record<string, Overview | null>>({});
   const [drafts, setDrafts] = useState<DraftInfo[]>([]);
   const [picking, setPicking] = useState("");
+  /** The draft discarded last, until Undo or ~10 s; Discard setup on the setup page hands it over in `discarded`. */
+  const [undo, setUndo] = useState<Draft | null>(() => { const d = discarded.draft; discarded.draft = null; return d; });
+  useEffect(() => { if (!undo) return; const h = setTimeout(() => setUndo(null), 10000); return () => clearTimeout(h); }, [undo]);
+  async function discard(name: string) {
+    try {
+      const full = await hx.draftGet(name);
+      await hx.draftDelete(name);
+      setDrafts((l) => l.filter((x) => x.name !== name));
+      setUndo(full);
+    } catch (e) { onError(failed(t("discard {name}", { name }), e)); }
+  }
+  async function restore(d: Draft) {
+    setUndo(null);
+    try {
+      await hx.draftSave(d);
+      setDrafts((l) => [{ name: d.name, job: d.job, step: d.step, updated_ms: Date.now() }, ...l.filter((x) => x.name !== d.name)]);
+    } catch (e) { onError(failed(t("put {name} back", { name: d.name }), e)); }
+  }
   useEffect(() => {
     api.workflowList().then((l) => {
       setList(l);
@@ -54,9 +72,16 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
         {!!list?.length && <div className="actions"><button className="btn btn--primary" onClick={() => go({ page: "newworkflow" })}>{t("{plus}New job", { plus: icons.plus })}</button></div>}
       </header>
       <Explainer />
+      {undo && (
+        <section className="card hx-draft" role="status" style={{ borderColor: "var(--line)" }}>
+          <span className="small" style={{ flex: 1 }}>{t("Discarded {name}.", { name: undo.name })}</span>
+          <button className="btn btn--secondary btn--sm" onClick={() => restore(undo)}>{t("Undo")}</button>
+        </section>
+      )}
       {drafts.map((draft) => (
         <section key={draft.name} className="card hx-draft">
           <span className="stack" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{t("Not finished: {name}", { name: draft.name })}</b><span className="small">{draft.job || t("You started setting this job up. It is saved as a draft.")}{" · "}{t("changed {when} ago", { when: since(draft.updated_ms) })}</span></span>
+          <button className="btn btn--ghost btn--sm" aria-label={t("Discard {name}", { name: draft.name })} onClick={() => discard(draft.name)}>{t("Discard")}</button>
           <button className="btn btn--secondary btn--sm" aria-label={t("Continue setting up {name}", { name: draft.name })} onClick={() => go({ page: "newworkflow", draft: draft.name, step: draft.step })}>{t("Continue setting up")}</button>
         </section>
       ))}

@@ -706,11 +706,30 @@ fn draft_path(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(root.join("vault/.drafts").join(format!("{slug}.enc")))
 }
 
-pub fn draft_save(root: &Path, key: &VaultKey, d: &Draft) -> Result<()> {
+/// `was`: the name it was last saved under. A renamed draft replaces that file, so typing a name or switching
+/// starting points leaves one draft, not one per name ("Tag issues" and "tag issues" are the same file).
+pub fn draft_save(root: &Path, key: &VaultKey, d: &Draft, was: Option<&str>) -> Result<()> {
     if d.examples.len() > MAX_IMPORT {
         bail!("A job takes up to {MAX_IMPORT} examples.");
     }
-    crate::bots::write_private(&draft_path(root, &d.name)?, &seal(key, &serde_json::to_vec(d)?)?)
+    let path = draft_path(root, &d.name)?;
+    crate::bots::write_private(&path, &seal(key, &serde_json::to_vec(d)?)?)?;
+    match was.filter(|w| !w.trim().is_empty()).map(|w| draft_path(root, w)) {
+        Some(Ok(old)) if old != path => draft_remove(&old),
+        _ => Ok(()),
+    }
+}
+
+fn draft_remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Discards an unfinished setup. Already gone is fine.
+pub fn draft_delete(root: &Path, name: &str) -> Result<()> {
+    draft_remove(&draft_path(root, name)?)
 }
 
 pub fn draft_get(root: &Path, key: &VaultKey, name: &str) -> Result<Option<Draft>> {
@@ -1629,11 +1648,26 @@ mod tests {
         let key = crate::vault::new_key();
         let d = draft(3);
         assert_eq!(draft_get(t.path(), &key, "Label issues").unwrap(), None);
-        draft_save(t.path(), &key, &d).unwrap();
+        draft_save(t.path(), &key, &d, None).unwrap();
         let raw = fs::read(t.path().join("vault/.drafts/label-issues.enc")).unwrap();
         assert!(!raw.windows(7).any(|w| w == b"Issue 1"), "drafts are not plain files");
         assert_eq!(draft_get(t.path(), &key, "label issues").unwrap(), Some(d));
-        assert!(draft_save(t.path(), &key, &Draft { name: "  ".into(), ..draft(1) }).is_err());
+        assert!(draft_save(t.path(), &key, &Draft { name: "  ".into(), ..draft(1) }, None).is_err());
+    }
+
+    #[test]
+    fn a_renamed_draft_replaces_the_old_one_and_can_be_discarded() {
+        let t = tempfile::tempdir().unwrap();
+        let key = crate::vault::new_key();
+        let names = |p: &Path| drafts(p, &key).into_iter().map(|d| d.name).collect::<Vec<_>>();
+        draft_save(t.path(), &key, &Draft { name: "Tag issues".into(), ..draft(1) }, None).unwrap();
+        draft_save(t.path(), &key, &Draft { name: "Summarise".into(), ..draft(1) }, Some("Tag issues")).unwrap();
+        assert_eq!(names(t.path()), ["Summarise"], "switching starting points leaves one draft");
+        draft_save(t.path(), &key, &Draft { name: "summarise".into(), ..draft(1) }, Some("Summarise")).unwrap();
+        assert_eq!(names(t.path()), ["summarise"], "a case-only rename keeps the file it just wrote");
+        draft_delete(t.path(), "Summarise").unwrap();
+        assert!(names(t.path()).is_empty());
+        draft_delete(t.path(), "Summarise").unwrap();
     }
 
     #[test]
@@ -1646,7 +1680,7 @@ mod tests {
         assert!(create(t.path(), &key, &d).unwrap_err().to_string().contains("Example 4"));
         d.examples[3].answer = json!(["docs"]);
         d.examples[4].id = "i0".into(); // duplicate id gets a fresh one
-        draft_save(t.path(), &key, &d).unwrap();
+        draft_save(t.path(), &key, &d, None).unwrap();
         let name = create(t.path(), &key, &d).unwrap();
         assert_eq!(name, "label-issues");
         let wf = Workflow::open(t.path(), &name).unwrap();

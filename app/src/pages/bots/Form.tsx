@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNav } from "../../shell/nav";
-import { ChooseButton } from "../../pick";
+import { ChooseButton, pick } from "../../pick";
+import { icons } from "../../shell/Shell";
 import { failed } from "../../api";
 import { Avatar, COLOURS, FACES } from "./face";
 import { Bot, EMPTY_BOT } from "./types";
@@ -77,15 +78,17 @@ const STARTERS: (Partial<Bot> & { name: string; job: string })[] = [
   { name: "Code guide", role: "Explains this repo", colour: "grey", face: "5", model: "sonnet", effort: "medium", tools: [], job: t("Answer questions about how this code works. Point to the files and functions, give a short example, and say what you did not check. Do not change files.") },
 ];
 
-/** B8 · Create a bot */
+/** B8 · Create a bot: the bot stands on a stage and is changed where it stands (look, name, title, its brief). */
 export function NewBot({ onError, onChanged }: { onError: (m: string) => void; onChanged: () => void }) {
   const go = useNav();
   const [f, setF] = useState<Bot>(EMPTY_BOT);
+  const [defaults, setDefaults] = useState<Partial<Bot>>({});
   const [memory, setMemory] = useState("");
   const [busy, setBusy] = useState(false);
   const [notGit, setNotGit] = useState<string | null>(null);
+  const more = useRef<HTMLDetailsElement>(null);
   // Your defaults for new bots, once you saved them (Bots, New, Defaults for new bots).
-  useEffect(() => { invoke<Partial<Bot> | null>("bot_defaults_get").then((d) => { if (d) setF((f) => ({ ...f, model: d.model ?? f.model, effort: d.effort ?? f.effort, mode: d.mode ?? f.mode, notify: d.notify ?? f.notify, when_busy: d.when_busy ?? f.when_busy })); }).catch(() => {}); }, []);
+  useEffect(() => { invoke<Partial<Bot> | null>("bot_defaults_get").then((d) => { if (d) { const k = { model: d.model ?? EMPTY_BOT.model, effort: d.effort ?? EMPTY_BOT.effort, mode: d.mode ?? "", notify: d.notify ?? "", when_busy: d.when_busy ?? "" }; setDefaults(k); setF((f) => ({ ...f, ...k })); } }).catch(() => {}); }, []);
   async function create() {
     if (busy) return;
     setBusy(true);
@@ -97,25 +100,74 @@ export function NewBot({ onError, onChanged }: { onError: (m: string) => void; o
       go({ page: "bots", bot: slug });
     } catch (e) { const p = notGitPath(e); if (p) setNotGit(p); else onError(failed(t("create the bot"), e)); } finally { setBusy(false); }
   }
+  const [bg] = COLOURS[f.colour] ?? COLOURS.grey;
+  const repoName = f.repo.replace(/\/+$/, "").split("/").pop() ?? "";
+  const tools = [t("Its own copy"), f.tools.includes("shell") && t("Shell"), f.tools.includes("web") && t("Web")].filter(Boolean).join(" · ");
+  const chooseRepo = () => pick("folder", t("Choose the bot's repository")).then((p) => p && setF({ ...f, repo: p }), () => {});
+  const slug = f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
-    <div className="main--centered" onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") create(); }}><div>
-      <header className="row"><h1>{t("New bot")}</h1><button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "bots" })} aria-label={t("Close")}>✕</button></header>
-      <section className="stack"><h2>{t("Start from a suggestion")}</h2>
-        <div className="bt-starters">{STARTERS.map((s) => <button key={s.name} type="button" className="card bt-starter" aria-pressed={f.name === s.name} onClick={() => setF({ ...f, ...s })}><Avatar b={{ name: s.name, colour: s.colour!, face: s.face }} size={36} /><span className="sx-text"><b>{s.name}</b><span className="small">{s.role}</span></span></button>)}</div>
-      </section>
-      <section className="card card--pad">
-        <Identity b={f} set={setF} />
-        <label className="field">{t("What does it help with?")}<textarea className="textarea" rows={4} value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder={JOB} /><span className="small" style={{ fontWeight: 400 }}>{t("Brief it like a teammate. It is the bot’s first message. Saved as bot.md.")}</span></label>
-        <label className="field">{t("Repo")}<div className="row" style={{ gap: 8 }}><input className="input mono" style={{ flex: 1, minWidth: 0 }} value={f.repo} onChange={(e) => setF({ ...f, repo: e.target.value })} placeholder="/path/to/repo" /><ChooseButton kind="folder" title={t("Choose the bot's repository")} onPick={(p) => setF({ ...f, repo: p })} /></div><span className="small" style={{ fontWeight: 400 }}>{t("It works in its own copy of this repo.")}</span></label>
-        <ModelEffort b={f} set={setF} />
-        <Tools b={f} set={setF} />
-        <label className="field">{t("Memory (optional)")}<textarea className="textarea" rows={3} value={memory} onChange={(e) => setMemory(e.target.value)} placeholder={t("e.g. Labels we use: bug, feature, docs. P0 means data loss for everyone.")} /><span className="small" style={{ fontWeight: 400 }}>{t("One note per line, kept between chats in memory.md. You and the bot can edit them.")}</span></label>
-        <p className="small">{t("Ask me first: anything that leaves its copy — a push, a comment, a pull request — waits for your OK. This can’t be turned off.")}</p>
-      </section>
+    <div className="main bs" onKeyDown={(e) => { if (e.metaKey && e.key === "Enter") create(); }}>
+      <header className="bs-top">
+        <h1>{t("New bot")}</h1>
+        <div className="bs-ready" role="group" aria-label={t("Start from")}>
+          <span className="small">{t("Start from")}</span>
+          {STARTERS.map((s) => <button key={s.name} type="button" className="bs-face" aria-pressed={f.name === s.name} title={`${s.name}: ${s.role}`} aria-label={`${s.name}: ${s.role}`} onClick={() => setF({ ...f, ...s })}><Avatar b={{ name: s.name, colour: s.colour!, face: s.face }} size={36} /></button>)}
+          <button type="button" className="bs-blank" onClick={() => setF({ ...EMPTY_BOT, ...defaults, repo: f.repo })}>{t("Blank")}</button>
+        </div>
+        <button className="btn btn--ghost btn--sm" style={{ marginLeft: "auto" }} onClick={() => go({ page: "bots" })} aria-label={t("Close")}>✕</button>
+      </header>
+      <div className="bs-stage">
+        <div className="bs-side">
+          <fieldset className="bt-fieldset"><legend className="bs-lbl">{t("Face")}</legend>
+            <div className="bs-faces">
+              {Array.from({ length: FACES }, (_, i) => String(i)).map((k) => <label key={k} className="bt-pick"><input type="radio" name="face" aria-label={t("Face {x}", { x: Number(k) + 1 })} checked={f.face === k} onChange={() => setF({ ...f, face: k })} /><span><Avatar b={{ ...f, face: k }} size={44} /></span></label>)}
+              <label className="bt-pick" title={t("Initials")}><input type="radio" name="face" aria-label={t("Initials")} checked={f.face === ""} onChange={() => setF({ ...f, face: "" })} /><span><Avatar b={{ ...f, name: f.name || "A B", face: "" }} size={44} /></span></label>
+            </div>
+          </fieldset>
+          <fieldset className="bt-fieldset"><legend className="bs-lbl">{t("Colour")}</legend>
+            <div className="bs-colours">{Object.entries(COLOURS).map(([k, [c]]) => <label key={k} title={k} className="bt-pick"><input type="radio" name="colour" aria-label={k} checked={f.colour === k} onChange={() => setF({ ...f, colour: k })} /><span style={{ width: 32, height: 32, background: c }} /></label>)}</div>
+          </fieldset>
+        </div>
+        <section className="bs-card" aria-label={t("Your new bot")}>
+          <div className="bs-band" style={{ background: bg }}><span className="bs-big" key={f.face + f.colour}><Avatar b={{ ...f, name: f.name || "A B" }} size={144} /></span></div>
+          <input className="bs-name" aria-label={t("Name")} value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t("Name your bot")} />
+          <input className="bs-role" aria-label={t("Title")} value={f.role} maxLength={120} onChange={(e) => setF({ ...f, role: e.target.value })} placeholder={t("What it does, in a few words")} />
+          <div className="bs-chips">
+            <button type="button" className="bs-chip" onClick={chooseRepo}>{f.repo ? <>{t("Works in")} <b>{repoName}</b></> : t("Choose a repo")}</button>
+            <button type="button" className="bs-chip" onClick={() => { if (more.current) { more.current.open = true; more.current.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }}>{modelName(f.model)} · {f.effort || t("Default")}</button>
+          </div>
+          <label className="bs-brief"><span className="bs-lbl">{t("Its first message from you")}</span>
+            <textarea className="bs-bubble" rows={4} value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder={JOB} />
+            <span className="small">{t("Brief it like a teammate. Saved as bot.md; you can change it any time.")}</span></label>
+        </section>
+        <div className="bs-side">
+          <div className="bs-box"><span className="bs-lbl">{t("It works in")}</span>
+            {f.repo ? <>
+              <b>{repoName}</b><span className="mono small bs-path">{f.repo}</span>
+              <div className="row" style={{ gap: 8 }}><ChooseButton kind="folder" title={t("Choose the bot's repository")} onPick={(p) => setF({ ...f, repo: p })} /></div>
+            </> : <>
+              <button type="button" className="bs-pickrepo" onClick={chooseRepo}>{icons.plus}{t("Choose a repo folder")}</button>
+              <input className="input mono" aria-label={t("Repo")} value={f.repo} onChange={(e) => setF({ ...f, repo: e.target.value })} placeholder={t("or paste its path")} />
+            </>}
+            <span className="small">{t("Its own copy of this repo. Anything that leaves it waits for your OK.")}</span>
+          </div>
+          <div className="bs-box"><Tools b={f} set={setF} /></div>
+        </div>
+      </div>
       {notGit && <NotGit path={notGit} onDone={create} onCancel={() => setNotGit(null)} onError={onError} />}
-      <div className="row" style={{ flexWrap: "wrap" }}><span className="mono">{t("Saves to ~/Rinne/bots/")}{f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || t("<name>")}/</span>
-        <span style={{ marginLeft: "auto" }} /><button className="btn btn--ghost" onClick={() => go({ page: "bots" })}>{t("Cancel")}</button>
-        <button className="btn btn--primary" disabled={busy} onClick={create}>{t("Create and start")}{" "}<kbd style={{ border: 0 }}>⌘↵</kbd></button></div>
-    </div></div>
+      <details className="sc-opts" ref={more}>
+        <summary><b>{t("More")}</b><span>{[modelName(f.model), f.effort || t("default effort"), memory.trim() ? t("memory notes") : ""].filter(Boolean).join(" · ")}</span></summary>
+        <div>
+          <ModelEffort b={f} set={setF} />
+          <label className="field">{t("Memory (optional)")}<textarea className="textarea" rows={3} value={memory} onChange={(e) => setMemory(e.target.value)} placeholder={t("e.g. Labels we use: bug, feature, docs. P0 means data loss for everyone.")} /><span className="small" style={{ fontWeight: 400 }}>{t("One note per line, kept between chats in memory.md. You and the bot can edit them.")}</span></label>
+        </div>
+      </details>
+      <div className="bs-foot">
+        <span className="mono small">{t("Saves to ~/Rinne/bots/")}{slug || t("<name>")}/</span>
+        <span className="small">{tools}</span>
+        <button className="btn btn--ghost" style={{ marginLeft: "auto" }} onClick={() => go({ page: "bots" })}>{t("Cancel")}</button>
+        <button className="btn btn--primary" disabled={busy} onClick={create}>{t("Create and start")}{" "}<kbd style={{ border: 0 }}>⌘↵</kbd></button>
+      </div>
+    </div>
   );
 }

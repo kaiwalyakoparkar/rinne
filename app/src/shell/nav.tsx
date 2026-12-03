@@ -4,7 +4,8 @@ import { t } from "../i18n";
 export type Route =
   | { page: "home" }
   | { page: "inbox"; approve?: string }
-  | { page: "bots"; bot?: string; channel?: string }
+  /** run (its time) and schedule (its id): open the chat at that schedule's run. */
+  | { page: "bots"; bot?: string; channel?: string; run?: number; schedule?: string }
   | { page: "newbot" }
   | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
   | { page: "harness" }

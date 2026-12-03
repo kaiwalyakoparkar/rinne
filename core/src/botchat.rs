@@ -205,7 +205,53 @@ pub fn parse(jsonl: &str, copy: &Path) -> Chat {
 
 /// A prompt a schedule sent (schedule::compose says so in it).
 pub fn scheduled(text: &str) -> bool {
-    text.contains("(Started by a Rinne schedule.")
+    schedule_of(text).is_some()
+}
+
+/// The id of the schedule that sent this prompt; "" for a prompt from before the note named it.
+pub fn schedule_of(text: &str) -> Option<&str> {
+    const NOTE: &str = "(Started by a Rinne schedule";
+    let rest = &text[text.find(NOTE)? + NOTE.len()..];
+    if rest.starts_with('.') {
+        return Some("");
+    }
+    rest.strip_prefix(' ')?.split(['.', ' ', ')']).next().filter(|id| !id.is_empty())
+}
+
+/// How a schedule's run ended in a bot's chat, worked out from the chat (not stored).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RunEnd {
+    /// working | replied | quiet
+    pub outcome: &'static str,
+    /// The reply, on one line, cut to about 200 characters.
+    pub reply: Option<String>,
+    pub took_ms: Option<i64>,
+}
+
+/// The run of schedule `id` at `at_ms` in this chat: its marker is the first prompt from that schedule at or after the
+/// run (less two minutes: the run is logged once the prompt went out; while one run's prompt waits, the next is
+/// skipped). Old prompts that do not name their schedule count too. `working`: this chat is running a turn now.
+/// Returns (the marker's time, how it ended); None when the run is not in this chat or ended without a reply.
+pub fn run_end(c: &Chat, id: &str, at_ms: i64, working: bool, now_ms: i64) -> Option<(i64, RunEnd)> {
+    // ponytail: a legacy prompt (no id) can be another schedule's; only for chats from before ids were in the note.
+    let (i, start) = c.items.iter().enumerate().find_map(|(n, it)| {
+        let t = iso_ms(&it.at)?;
+        (it.kind == "user" && t >= at_ms - 120_000 && schedule_of(&it.text).is_some_and(|s| s == id || s.is_empty())).then_some((n, t))
+    })?;
+    let end = c.items[i + 1..].iter().position(|x| x.kind == "user").map_or(c.items.len(), |n| i + 1 + n);
+    let reply = c.items[i + 1..end].iter().rev().find(|x| x.kind == "bot");
+    // A turn that has said nothing yet and is not ten minutes old is still on its way.
+    if end == c.items.len() && (working || reply.is_none() && now_ms - start < 600_000) {
+        return Some((start, RunEnd { outcome: "working", reply: None, took_ms: None }));
+    }
+    let r = reply?;
+    let took_ms = iso_ms(&r.at).map(|t| t - start);
+    if r.text.trim() == crate::schedule::NO_UPDATE {
+        return Some((start, RunEnd { outcome: "quiet", reply: None, took_ms }));
+    }
+    let line = r.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let reply = if line.chars().count() > 200 { format!("{}…", line.chars().take(200).collect::<String>().trim_end()) } else { line };
+    Some((start, RunEnd { outcome: "replied", reply: Some(reply), took_ms }))
 }
 
 /// The newest reply that is news: a scheduled turn that ended in only [[no-update]], or is still working, is not.
@@ -437,7 +483,7 @@ mod tests {
     #[test]
     fn a_quiet_scheduled_turn_is_no_news() {
         let i = |id: &str, kind: &str, text: &str| Item { id: id.into(), kind: kind.into(), text: text.into(), at: id.into(), step: None, files: vec![] };
-        let sched = crate::schedule::compose("check", None);
+        let sched = crate::schedule::compose("check", "a1", None);
         let mut c = Chat { items: vec![i("1", "user", "hi"), i("2", "bot", "hello"), i("3", "user", &sched), i("4", "bot", "Looking."), i("5", "bot", "[[no-update]]")], ..Chat::default() };
         assert_eq!(last_news(&c, false).unwrap().id, "2", "also not the words on the way to it");
         c.items.push(i("6", "user", &sched));
@@ -448,6 +494,29 @@ mod tests {
         c.items.push(i("9", "bot", "Reading"));
         assert_eq!(last_news(&c, true).unwrap().id, "9", "your own turn counts at once");
         assert!(last_news(&Chat::default(), false).is_none());
+    }
+
+    #[test]
+    fn a_schedules_run_is_found_by_its_id() {
+        assert_eq!(schedule_of(&crate::schedule::compose("check", "3fa9c01b", None)), Some("3fa9c01b"));
+        assert_eq!(schedule_of("check\n\n(Started by a Rinne schedule. If there is nothing to tell the user, reply with only [[no-update]])"), Some(""), "old prompts");
+        assert_eq!(schedule_of("hi"), None);
+        let i = |id: &str, kind: &str, text: &str, at: &str| Item { id: id.into(), kind: kind.into(), text: text.into(), at: at.into(), step: None, files: vec![] };
+        let (a, b) = (crate::schedule::compose("check", "a1", None), crate::schedule::compose("check", "b2", None));
+        let at = |s: &str| iso_ms(&format!("2026-12-01T09:{s}.000Z")).unwrap();
+        let mut c = Chat { items: vec![
+            i("1", "user", &a, "2026-12-01T09:00:00.000Z"), i("2", "bot", "Looking.", "2026-12-01T09:00:02.000Z"), i("3", "bot", "All   fine\nhere", "2026-12-01T09:00:06.000Z"),
+            i("4", "user", &b, "2026-12-01T09:10:00.000Z"), i("5", "bot", "[[no-update]]", "2026-12-01T09:10:03.000Z"),
+            i("6", "user", &a, "2026-12-01T09:20:00.000Z"), i("7", "bot", "Reading", "2026-12-01T09:20:01.000Z"),
+        ], ..Chat::default() };
+        let end = |c: &Chat, id: &str, t: &str, w: bool| run_end(c, id, at(t), w, at("59:00")).map(|x| x.1);
+        assert_eq!(end(&c, "a1", "00:01", false), Some(RunEnd { outcome: "replied", reply: Some("All fine here".into()), took_ms: Some(6000) }), "a minute late in the log");
+        assert_eq!(end(&c, "b2", "10:00", false).unwrap().outcome, "quiet");
+        assert_eq!(end(&c, "a1", "20:00", true).unwrap().outcome, "working");
+        assert_eq!(end(&c, "a1", "20:00", false).unwrap().outcome, "replied", "ended");
+        assert_eq!(end(&c, "a1", "30:00", false), None, "not in this chat");
+        c.items.push(i("8", "user", &a, "2026-12-01T09:58:00.000Z"));
+        assert_eq!(end(&c, "a1", "58:00", false).unwrap().outcome, "working", "nothing said yet");
     }
 
     #[test]
