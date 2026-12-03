@@ -51,8 +51,22 @@ flowchart LR
 
 ## 📦 Install
 
-> [!NOTE]
-> No prebuilt release yet. Build it from source (about 5 minutes) and copy it to Applications.
+```sh
+curl -fsSL https://raw.githubusercontent.com/kaiwalyakoparkar/rinne/main/install.sh | sh
+```
+
+Puts the latest release in `/Applications` and opens it (Apple silicon, macOS 12+). Run it again to update; open
+sessions keep running. First run checks for Claude Code (and its sign-in) and Python, and tells you what is missing.
+
+While the repo is private, fetch the script with your GitHub login instead (needs `gh auth login`):
+
+```sh
+gh api repos/kaiwalyakoparkar/rinne/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+```
+
+## 🏗️ Build from source
+
+About 5 minutes, then copy it to Applications.
 
 ### 1. Get the tools
 
