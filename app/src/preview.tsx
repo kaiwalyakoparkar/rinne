@@ -1,6 +1,7 @@
 // Dev-only preview: the real UI in a browser, with sample data behind every backend command (Tauri mockIPC).
 // Not part of the app build (vite builds index.html only).
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { t } from "./i18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -305,7 +306,7 @@ if (bc) (async () => {
   if (bc === "run") (await wait(() => btn("Open in chat")[1]))!.click();
 })();
 
-// ?ns=blank|typed|settings|error|starting|resume|nolist (add &dark): the New session popover in that state, for
+// ?ns=blank|typed|settings|error|starting|resume|nolist (add &dark, &lang=de): the New session popover in that state, for
 // screenshots. error = a name that is taken; starting = a start that never ends; nolist = the list hidden.
 const ns = new URLSearchParams(location.search).get("ns");
 if (ns) (async () => {
@@ -314,7 +315,7 @@ if (ns) (async () => {
   const type = async (v: string) => { const el = await wait(() => q("input.ns-name") as HTMLInputElement); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); return el; };
   localStorage.setItem("sessions-layout", JSON.stringify({ hideList: ns === "nolist" }));
   if (ns === "starting") handlers.session_new = () => new Promise(() => {});
-  (await wait(() => [...document.querySelectorAll(".rail-label")].find((e) => e.textContent === "Sessions")?.closest("button")))!.click();
+  (await wait(() => [...document.querySelectorAll(".rail-label")].find((e) => e.textContent === t("Sessions"))?.closest("button")))!.click();
   if (ns === "resume") {
     (await wait(() => q('[title^="cache-retry"]')))!.click();
     (await wait(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Resume with options…")))!.click();
