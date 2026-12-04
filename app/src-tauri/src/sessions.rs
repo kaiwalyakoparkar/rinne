@@ -44,8 +44,8 @@ fn login_file() -> std::path::PathBuf {
 
 const LOGIN_MARK: &[u8] = b"\nrinne-env\n";
 
-/// What the login shell adds to or changes in Rinne's own environment, as `export` lines. `raw`: the shell's output,
-/// `LOGIN_MARK`, then `env -0`. Values Rinne has itself (RINNE_*, …) are left out: hc gives each session its own.
+/// What the login shell adds to or changes in `mine`, the environment it started with, as `export` lines. `raw`: the
+/// shell's output, `LOGIN_MARK`, then `env -0`.
 fn login_exports(raw: &[u8], mine: &HashMap<String, String>) -> Option<String> {
     let at = raw.windows(LOGIN_MARK.len()).position(|w| w == LOGIN_MARK)? + LOGIN_MARK.len();
     let mut out = String::new();
@@ -68,9 +68,12 @@ pub fn save_login_env() {
         return;
     }
     std::thread::spawn(|| {
-        let raw = std::process::Command::new("/bin/zsh").args(["-ilc", "printf '\\nrinne-env\\n'; /usr/bin/env -0"]).stdin(std::process::Stdio::null()).output();
-        let mine = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
-        if let Some(s) = raw.ok().and_then(|o| login_exports(&o.stdout, &mine)) {
+        // From a bare start, as from Finder: not Rinne's own environment, which may come from a terminal (RINNE_*,
+        // CLAUDECODE, …) and need not match the hc server's, which the session's shell starts from.
+        let mut seed: HashMap<String, String> = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR"].iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))).collect();
+        seed.extend([("PATH".to_string(), "/usr/bin:/bin:/usr/sbin:/sbin".to_string()), ("TERM".into(), "xterm-256color".into())]);
+        let raw = std::process::Command::new("/bin/zsh").env_clear().envs(&seed).args(["-ilc", "printf '\\nrinne-env\\n'; /usr/bin/env -0"]).stdin(std::process::Stdio::null()).output();
+        if let Some(s) = raw.ok().and_then(|o| login_exports(&o.stdout, &seed)) {
             let f = login_file();
             let _ = std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string()).and_then(|_| private_write(&f, s.as_bytes()));
         }
