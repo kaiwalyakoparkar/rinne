@@ -53,6 +53,30 @@ pub fn last_activity_ms(home: &Path, cwd: &Path) -> Option<u128> {
     Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis())
 }
 
+/// Claude Code's title for the newest conversation in `cwd`: the user's /rename (`custom-title`), else its own
+/// (`ai-title`).
+// ponytail: tail 64 KiB only; Claude Code re-appends these lines so they stay near the end. Read more if one goes missing.
+pub fn claude_title(home: &Path, cwd: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(latest_transcript(home, cwd)?).ok()?;
+    let start = f.metadata().ok()?.len().saturating_sub(64 * 1024);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = vec![];
+    f.read_to_end(&mut buf).ok()?;
+    let s = String::from_utf8_lossy(&buf);
+    let (mut custom, mut ai) = (None, None);
+    for l in s.lines().skip(usize::from(start > 0)).filter(|l| l.contains("-title\"")) {
+        let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+        let pick = |k: &str| v[k].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
+        match v["type"].as_str() {
+            Some("custom-title") => custom = pick("customTitle").or(custom),
+            Some("ai-title") => ai = pick("aiTitle").or(ai),
+            _ => {}
+        }
+    }
+    custom.or(ai)
+}
+
 pub(crate) fn human_text(v: &Value) -> Option<String> {
     if v["type"] != "user" || v["origin"]["kind"] != "human" {
         return None;
@@ -305,5 +329,19 @@ mod tests {
         std::fs::write(dir.join("a.jsonl"), "{}\n").unwrap();
         let t = last_activity_ms(h.path(), cwd).unwrap();
         assert!(t + 2000 >= before && t <= before + 60_000, "{t} vs {before}");
+    }
+
+    #[test]
+    fn claude_title_prefers_rename_over_its_own() {
+        let h = tempfile::tempdir().unwrap();
+        let cwd = Path::new("/no/such/copy");
+        let dir = project_dir(h.path(), cwd);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ai = r#"{"type":"ai-title","aiTitle":"Fix the login bug","sessionId":"s"}"#;
+        std::fs::write(dir.join("a.jsonl"), format!("{{}}\n{ai}\n")).unwrap();
+        assert_eq!(claude_title(h.path(), cwd).as_deref(), Some("Fix the login bug"));
+        let custom = r#"{"type":"custom-title","customTitle":" Login work ","sessionId":"s"}"#;
+        std::fs::write(dir.join("a.jsonl"), format!("{ai}\n{custom}\n{ai}\n")).unwrap();
+        assert_eq!(claude_title(h.path(), cwd).as_deref(), Some("Login work"), "/rename wins, even before a later ai-title");
     }
 }

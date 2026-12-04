@@ -175,6 +175,10 @@ table.t .num { text-align: right; }
 button.sx-name { cursor: pointer; }
 .sx-meta2 .sx-name { flex: none; max-width: 120px; }
 button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
+.sx-hue { background: oklch(0.93 0.05 var(--h)); color: oklch(0.42 0.11 var(--h)); }
+button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0.12 var(--h)); }
+[data-theme="dark"] .sx-hue { background: oklch(0.33 0.06 var(--h)); color: oklch(0.88 0.08 var(--h)); }
+[data-theme="dark"] button.sx-hue:hover { background: oklch(0.38 0.07 var(--h)); color: oklch(0.94 0.06 var(--h)); }
 .sx-agent { color: var(--accent); font-size: 13px; line-height: 1; }
 .sx-acts { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; pointer-events: none; }
 .sx-acts > .btn--icon { width: 24px; height: 24px; border-radius: 8px; }

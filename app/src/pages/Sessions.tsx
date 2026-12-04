@@ -1,4 +1,4 @@
-import { KeyboardEvent, PointerEvent, useEffect, useRef, useState } from "react";
+import { CSSProperties, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import SessionView, { DropPane, TrustCard } from "./SessionView";
 import { useNav } from "../shell/nav";
@@ -16,7 +16,7 @@ import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 import { t, t as tr } from "../i18n";
 
-export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string };
+export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string; cc_title?: string };
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
@@ -31,7 +31,10 @@ function Badge({ slug, size = 32 }: { slug: string; size?: number }) {
 const DOT: Record<Status, string> = { needs: "var(--warn-dot)", working: "var(--accent)", finished: "var(--ok)", idle: "var(--line-strong)", new: "var(--line-strong)", stopped: "var(--danger-dot)", merged: "var(--ok)" };
 /** Last sign of life: Claude Code's transcript, else when the session started. */
 const lastMs = (s: SessInfo) => s.last_ms ?? s.created_ms;
-export const sessTitle = (s: SessInfo) => s.title || s.task || s.name;
+/** Your Rinne rename, else Claude Code's title, else the first message (until Claude names it); never the name. */
+export const sessTitle = (s: SessInfo) => s.title || s.cc_title || s.task || (s.kind === "shell" ? t("Plain terminal") : t("New session"));
+/** A stable hue per name, so a name chip keeps its colour everywhere. */
+export const nameHue = (s: string) => { let h = 0; for (const c of s) h = (Math.imul(h, 31) + c.codePointAt(0)!) >>> 0; return h % 360; };
 const title = sessTitle;
 
 export const sessStatus = (s: SessInfo, waiting: boolean): Status => (s.status === "merged" ? "merged" : agentStatus(s.state, s.activity, waiting));
@@ -417,7 +420,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             <ScheduleMark on={s.scheduled} />
             <span title={s.last_ms ? t("Since its last activity") : t("Since it started")}>{since(lastMs(s))}</span>
             {/* Always shown, even when it repeats the title: it is the name other sessions call it by (@name). */}
-            <span className="sx-name sx-trunc">{s.name}</span>
+            <span className="sx-name sx-hue sx-trunc" style={{ "--h": nameHue(s.name) } as CSSProperties}>{s.name}</span>
           </span>
         </button>
         {hit && <button className="sx-hit" title={t("Open the conversation here")} onClick={() => setTalk({ path: hit.path, at: hit.entry ?? undefined })}><Marked text={hit.snippet} q={q} /></button>}
@@ -438,7 +441,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
       <DropPane key={term} id={term} className="sx-pane" known={!!s} ready={!!s && s.state === "live" && s.activity !== "trust"} files={!s || (s.state === "live" && !s.bot)} onError={onError}>
         <div className="sx-panehead">
           {(!s || title(s) !== s.name) && <b className="sx-trunc" title={s ? title(s) : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? title(s) : term}</b>}
-          {s && <button className="sx-name" title={t("Copy session name")} onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
+          {s && <button className="sx-name sx-hue" style={{ "--h": nameHue(s.name) } as CSSProperties} title={t("Copy session name")} onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
           <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? t("Plain terminal") : t("Claude Code")} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? t("Plain terminal") : t("Claude Code")}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
@@ -618,7 +621,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
       {ask && ws && <AskLine title={ask.kind === "title" ? t("Rename {name}", { name: ask.s.name }) : t("Move {name} to a track", { name: ask.s.name })} label={ask.kind === "title" ? t("Title") : t("Track")} value={ask.kind === "title" ? title(ask.s) : ask.s.track}
         hint={ask.kind === "title" ? t("Only what Rinne shows. Its branch stays {x}. Empty = its own title again.", { x: ask.s.branch ?? `rinne/${ask.s.name}` }) : t("A part of the repo, like src/upload/. Empty = no track.")}
         options={ask.kind === "track" ? [...new Set(ws.sessions.map((s) => s.track).filter(Boolean))] : undefined}
-        onSave={(v) => { const a = ask; setAsk(null); edit(a.s, a.kind === "title" ? { title: v === (a.s.task || a.s.name) ? "" : v } : { track: v }); }} onClose={() => setAsk(null)} />}
+        onSave={(v) => { const a = ask; setAsk(null); edit(a.s, a.kind === "title" ? { title: v === sessTitle({ ...a.s, title: "" }) ? "" : v } : { track: v }); }} onClose={() => setAsk(null)} />}
     </div>
   );
 }

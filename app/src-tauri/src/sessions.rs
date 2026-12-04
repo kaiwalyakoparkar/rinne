@@ -117,6 +117,8 @@ pub struct SessInfo {
     bot: Option<String>,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
+    /// Claude Code's title for the conversation (/rename, else its own); "" before it has one.
+    cc_title: String,
     /// Its git branch.
     branch: String,
 }
@@ -231,6 +233,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                 let copy = ws.session(&s.name).copy;
                 SessInfo {
                     last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
+                    cc_title: if s.kind == "shell" { String::new() } else { user_home.as_deref().and_then(|h| rinne_core::draft::claude_title(h, &copy)).unwrap_or_default() },
                     branch: s.branch(),
                     title: s.title.clone(), star: s.star, archived: s.archived, mark: s.mark.clone(), kind: s.kind.clone(),
                     bot: bots.iter().find(|b| rinne_core::bots::owns(&ws.slug, b, &bots, &s.name)).cloned(),
