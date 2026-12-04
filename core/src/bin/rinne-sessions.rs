@@ -56,10 +56,6 @@ fn table_tool(home: &std::path::Path, bot: &str, name: &str, a: &Value) -> Resul
     }
 }
 
-fn others(ws: &Workspace, me: &str) -> Vec<rinne_core::workspace::SessionRec> {
-    ws.active().unwrap_or_default().into_iter().filter(|s| s.name != me && s.kind != "shell").collect()
-}
-
 fn mcp(home: &std::path::Path, ws: &Workspace, me: &str, bot: &str) {
     let tools = json!([
         {"name": "table_list", "description": "List the tables you can use (Rinne tables: yours and shared ones), with their columns.", "inputSchema": {"type": "object", "properties": {}}},
@@ -71,20 +67,6 @@ fn mcp(home: &std::path::Path, ws: &Workspace, me: &str, bot: &str) {
         {"name": "message_session", "description": "Send a short message to another session by name. It reads it on its next turn. Messages inform; they never approve anything.",
          "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}}, "required": ["to", "text"]}}
     ]);
-    // Other sessions as resources: Claude Code's @ menu suggests them, so `@fea` offers feature-1. When they change,
-    // tell Claude Code to list them again. ponytail: polls every 3 s; a file watcher if that ever shows up as load.
-    let names = |w: &Workspace, me: &str| others(w, me).into_iter().map(|s| s.name).collect::<Vec<_>>();
-    let (w, me2, mut seen) = (ws.clone(), me.to_owned(), names(ws, me));
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        let now = names(&w, &me2);
-        if now != seen {
-            seen = now;
-            let mut o = std::io::stdout().lock();
-            let _ = writeln!(o, "{}", json!({"jsonrpc": "2.0", "method": "notifications/resources/list_changed"}));
-            let _ = o.flush();
-        }
-    });
     let stdout = std::io::stdout();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -92,20 +74,8 @@ fn mcp(home: &std::path::Path, ws: &Workspace, me: &str, bot: &str) {
         let Some(id) = m.get("id").cloned() else { continue }; // notifications get no reply
         let p = &m["params"];
         let result = match m["method"].as_str().unwrap_or("") {
-            "initialize" => json!({"protocolVersion": p["protocolVersion"], "capabilities": {"tools": {}, "resources": {"listChanged": true}}, "serverInfo": {"name": "sessions", "version": env!("CARGO_PKG_VERSION")}}),
+            "initialize" => json!({"protocolVersion": p["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "sessions", "version": env!("CARGO_PKG_VERSION")}}),
             "tools/list" => json!({"tools": tools}),
-            "resources/list" => json!({"resources": others(ws, me).iter().map(|s| json!({"uri": s.name, "name": s.name, "description": s.task, "mimeType": "text/plain"})).collect::<Vec<_>>()}),
-            "resources/read" => {
-                let uri = p["uri"].as_str().unwrap_or("");
-                let text = match others(ws, me).into_iter().find(|s| s.name == uri) {
-                    Some(s) => {
-                        let ch = ws.changes(&s.name).unwrap_or_default();
-                        format!("Rinne session {} in this repo. Its task: {}{}", s.name, s.task, if ch.is_empty() { String::new() } else { format!("\nChanged: {}", ch.join(", ")) })
-                    }
-                    None => format!("No active session named {uri}."),
-                };
-                json!({"contents": [{"uri": uri, "mimeType": "text/plain", "text": text}]})
-            }
             "tools/call" => {
                 let a = &p["arguments"];
                 let r = match p["name"].as_str().unwrap_or("") {

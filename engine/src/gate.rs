@@ -53,8 +53,7 @@ pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path,
         return Verdict::Deny(format!("{} is a secret path; Rinne never lets an agent touch it.", p.display()));
     }
     // Rinne's own tools pass, except a change to a table: a write like any other (rinne-hook lets a table's opt-in through).
-    if READS.contains(&tool) || INTERNAL.contains(&tool) || (tool.starts_with("mcp__sessions__") && tool != TABLE_WRITE)
-        || (tool == "ReadMcpResourceTool" && input["server"] == "sessions") {
+    if READS.contains(&tool) || INTERNAL.contains(&tool) || (tool.starts_with("mcp__sessions__") && tool != TABLE_WRITE) {
         return Verdict::Pass;
     }
     if WRITES.contains(&tool) {
@@ -213,8 +212,6 @@ mod tests {
         assert_eq!(c("mcp__sessions__message_session", json!({})), Verdict::Pass);
         assert_eq!(c("mcp__sessions__table_read", json!({"table": "x"})), Verdict::Pass);
         assert_eq!(c("mcp__sessions__table_write", json!({"table": "x"})), Verdict::Wait);
-        assert_eq!(c("ReadMcpResourceTool", json!({"server": "sessions", "uri": "dog"})), Verdict::Pass);
-        assert_eq!(c("ReadMcpResourceTool", json!({"server": "claude.ai Figma", "uri": "x"})), Verdict::Wait);
         assert_eq!(c("TodoWrite", json!({})), Verdict::Pass);
         assert_eq!(c("SomethingNew", json!({})), Verdict::Wait);
     }

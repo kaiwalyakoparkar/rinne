@@ -35,21 +35,15 @@ fn mcp_lists_and_messages_and_hooks_print() {
         r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}"#,
         r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"message_session","arguments":{"to":"two","text":"hands off a.txt"}}}"#,
         r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"message_session","arguments":{"to":"ghost","text":"x"}}}"#,
-        r#"{"jsonrpc":"2.0","id":6,"method":"resources/list"}"#,
-        r#"{"jsonrpc":"2.0","id":7,"method":"resources/read","params":{"uri":"two"}}"#,
     ];
     let out = run(&home, &ws.slug, "one", &["mcp"], &(reqs.join("\n") + "\n"));
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    assert_eq!(lines.len(), 7, "no reply to the notification: {out}");
+    assert_eq!(lines.len(), 5, "no reply to the notification: {out}");
     assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 5);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("Fix the docs"));
     assert!(lines[3]["result"]["content"][0]["text"].as_str().unwrap().contains("two"));
     assert_eq!(lines[4]["result"]["isError"], true);
-    // Other sessions are resources, so Claude Code's @ menu suggests them.
-    assert_eq!(lines[0]["result"]["capabilities"]["resources"]["listChanged"], true);
-    assert_eq!(lines[5]["result"]["resources"], serde_json::json!([{"uri": "two", "name": "two", "description": "Fix the docs", "mimeType": "text/plain"}]));
-    assert!(lines[6]["result"]["contents"][0]["text"].as_str().unwrap().contains("Fix the docs"), "{out}");
 
     assert!(run(&home, &ws.slug, "two", &["news"], "{}").contains("hands off a.txt"));
     assert!(run(&home, &ws.slug, "two", &["brief"], "{}").contains("Fix the upload"));
@@ -109,32 +103,8 @@ fn mentioning_a_session_forwards_the_prompt() {
     assert!(news.contains("how many branches") && news.contains("message_session") && news.contains("doogle"), "{news}");
     assert!(ws.wake_needed("try").is_none());
 
-    // As Claude Code's @ menu writes it.
-    let out = run(&home, &ws.slug, "doogle", &["news"], r#"{"prompt":"what is @sessions:try doing?"}"#);
-    assert!(out.contains("forwarded") && out.contains("try"), "{out}");
-    run(&home, &ws.slug, "try", &["news"], r#"{"prompt":"ok"}"#);
-
     // An email address or an unknown name is not a mention.
     let out = run(&home, &ws.slug, "doogle", &["news"], r#"{"prompt":"mail a@try.com and @ghost"}"#);
     assert!(!out.contains("forwarded"), "{out}");
     assert!(ws.wake_needed("try").is_none());
-}
-
-#[test]
-fn a_new_session_tells_claude_code_to_list_resources_again() {
-    use std::io::BufRead;
-    let t = tempfile::tempdir().unwrap();
-    let home = t.path().join("Rinne");
-    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
-    ws.new_session("one", "").unwrap();
-    let mut c = Command::new(env!("CARGO_BIN_EXE_rinne-sessions")).arg("mcp").env("RINNE_HOME", &home).env("RINNE_WORKSPACE", &ws.slug).env("RINNE_SESSION", "one")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    // Its first reply means it has seen the sessions as they are; only then add one.
-    c.stdin.as_mut().unwrap().write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/list\"}\n").unwrap();
-    let mut out = std::io::BufReader::new(c.stdout.take().unwrap()).lines();
-    assert!(out.next().unwrap().unwrap().contains("\"resources\":[]"));
-    ws.new_session("two", "").unwrap();
-    let line = out.next().unwrap().unwrap();
-    let _ = c.kill();
-    assert!(line.contains("notifications/resources/list_changed"), "{line}");
 }
