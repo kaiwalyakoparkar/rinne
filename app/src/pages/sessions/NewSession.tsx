@@ -136,14 +136,15 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
   const mid = shell ? "" : [o.model && label(MODELS, o.model), o.effort && t("{effort} effort", { effort: o.effort }), o.mode && label(MODES, o.mode)].filter(Boolean).join(" · ");
   const dot = <span className="ns-dot" aria-hidden="true">·</span>;
   const suggested = !resume && typed === null && !!name;
-  // The name fits its field: 24px, down to 17px for a long one. Also sizes the mark behind a suggested name.
+  // The name fits its field: 24px, down to 17px for a long one (14px for the hint in a long language). Also sizes the
+  // mark behind a suggested name.
   useLayoutEffect(() => {
     const f = field.current;
     if (!f) return;
     const c = (pen.current ??= document.createElement("canvas").getContext("2d"));
     if (!c) return;
     c.font = "600 24px Manrope, system-ui, sans-serif";
-    const v = name || "upload", w = Math.max(1, c.measureText(v).width - 0.36 * v.length), px = Math.max(17, Math.min(24, Math.floor((24 * f.clientWidth) / w)));
+    const v = name || f.placeholder, w = Math.max(1, c.measureText(v).width - 0.36 * v.length), px = Math.max(name ? 17 : 14, Math.min(24, Math.floor((24 * f.clientWidth) / w)));
     f.style.fontSize = `${px}px`;
     f.style.setProperty("--sug-w", `${Math.ceil((w * px) / 24) + 4}px`);
   }, [name, busy]);
@@ -159,7 +160,7 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
       {pos.notch != null && <span className="ns-notch" style={{ left: pos.notch }} aria-hidden="true" />}
       <div className={`ns-field${resume ? " ns-field--still" : ""}`}>
         {resume ? <span className="ns-name sx-trunc">{resume.name}</span>
-          : <input ref={field} className={suggested ? "ns-name ns-name--sug" : "ns-name"} aria-label={t("Name")} aria-invalid={!!problem || undefined} aria-describedby="ns-sub" value={name} placeholder="upload" readOnly={busy} spellCheck={false} autoComplete="off" autoCapitalize="off"
+          : <input ref={field} className={suggested ? "ns-name ns-name--sug" : "ns-name"} aria-label={t("Name")} aria-invalid={!!problem || undefined} aria-describedby="ns-sub" value={name} placeholder={t("Session name")} readOnly={busy} spellCheck={false} autoComplete="off" autoCapitalize="off"
               onChange={(e) => { setTyped(e.target.value.toLowerCase().replace(/ /g, "-")); setErr(""); }} onFocus={(e) => typed === null && e.target.select()} />}
         {go}
       </div>
