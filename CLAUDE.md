@@ -1,5 +1,11 @@
 # Rinne: rules for agents
 
+## After every change
+
+- **Build and install the new app, without asking**, so the user can try it: `scripts/reload.sh` builds, signs,
+  installs to `/Applications/Rinne.app` (the old copy goes to the Trash) and reopens it. Do it after each finished fix
+  or feature, then say which commit is installed. A local install is not a release: it needs no OK.
+
 ## Versions and releases
 
 - **Stay on 0.1.x.** Every update is the next patch: 0.1.1, 0.1.2, … Do not start 0.2 or 2.0 until the user says
