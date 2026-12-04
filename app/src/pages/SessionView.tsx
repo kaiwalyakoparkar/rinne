@@ -4,6 +4,7 @@ import { failed } from "../api";
 import { inside, useFileDrop } from "../drop";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { base64, findAll, stepTo, typedPath } from "./sessions/term";
 import { t } from "../i18n";
@@ -150,6 +151,9 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
+    // WebGL draws block and box characters itself, so they fill the row: with Menlo's own glyphs (the default DOM
+    // renderer) the Claude Code logo gets a stripe under every row. No WebGL, or its context lost: back to DOM.
+    try { const gl = new WebglAddon(); gl.onContextLoss(() => gl.dispose()); t.loadAddon(gl); } catch {}
     term.current = t;
     liveTerms.add(t);
     fit.current = f;
