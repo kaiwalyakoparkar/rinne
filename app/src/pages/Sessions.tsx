@@ -146,7 +146,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const plus = useRef<HTMLButtonElement>(null);
   /** The row of a session just started: a short glow where it lands in the list. */
   const [glow, setGlow] = useState("");
-  const startedNew = (term: string) => { setGlow(term); setTimeout(() => setGlow((g) => (g === term ? "" : g)), 3000); refresh(); show(term); };
+  /** A session just started or resumed: its terminal shows at once, not after the list has caught up with it. */
+  const [fresh, setFresh] = useState("");
+  const startedNew = (term: string) => { setGlow(term); setTimeout(() => setGlow((g) => (g === term ? "" : g)), 3000); setFresh(term); refresh().then(() => setFresh((f) => (f === term ? "" : f))); show(term); };
   // ⌘N from the menu bar while this page is open (App.tsx): open here, in the project shown.
   useEffect(() => { const f = () => newSession(); window.addEventListener("rinne-new-session", f); return () => window.removeEventListener("rinne-new-session", f); }, []);
   const [filter, setFilter] = useState<Filter>("");
@@ -462,9 +464,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           </>;
         })()}
         {s && s.state === "live" && s.activity === "trust" && <div style={{ padding: 12, minWidth: 0 }}><TrustCard id={term} copy={s.copy} onError={onError} /></div>}
-        {!s ? <div className="empty" style={{ flex: 1 }}><p>{t("Starting…")}</p></div>
-          : s.state === "live"
-            ? <div style={{ flex: 1, minHeight: s.activity === "trust" ? 120 : 200, display: "flex" }}><SessionView id={term} onError={onError} files={!s.bot} /></div>
+        {s?.state === "live" || fresh === term
+          ? <div style={{ flex: 1, minHeight: s?.activity === "trust" ? 120 : 200, display: "flex" }}><SessionView id={term} onError={onError} files={!s?.bot} /></div>
+          : !s ? <div className="empty" style={{ flex: 1 }}><p>{t("Starting…")}</p></div>
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? t("This session is merged") : s.state === "finished" ? t("This session ended") : t("This session stopped")}</h2><p>{s.status === "merged" ? t("Its work is in {base}.", { base: ws!.base }) : t("Its own copy and branch are kept.")}</p>
                 {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>{t("Open on the Bots page")}</button>}
                 {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}

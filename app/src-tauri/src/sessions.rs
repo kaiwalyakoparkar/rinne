@@ -13,10 +13,12 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
-/// which a plain login shell (-l) skips. `prompt` starts the session on its task.
+/// An app started from Finder has a bare PATH, and most users set theirs in .zshrc, which a plain login shell (-l)
+/// skips. Running .zshrc (-ilc) takes a second or more before Claude Code can draw, so with `login` (the saved login
+/// environment, `save_login_env`) the shell loads that file instead; it falls back to -ilc when that environment can't
+/// find the program (one just installed, say). `prompt` starts the session on its task.
 /// `pre` = words that go before `claude`, like `aws-vault exec work --` (see `pre_words`).
-pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
+pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>, login: Option<&Path>) -> Vec<String> {
     // A Rinne started from inside another Claude Code would pass its markers on; they turn off transcript saving.
     let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec {}claude --settings {} --mcp-config {}", pre.iter().map(|w| sh_quote(w) + " ").collect::<String>(), sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
     for a in extra {
@@ -26,7 +28,54 @@ pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String]
         // `--`: --mcp-config and --disallowedTools take several values and would swallow the prompt.
         line += &format!(" -- {}", sh_quote(p));
     }
-    vec!["/bin/zsh".into(), "-ilc".into(), line]
+    match login {
+        Some(f) => {
+            let prog = sh_quote(pre.first().map_or("claude", String::as_str));
+            vec!["/bin/zsh".into(), "-c".into(), format!(". {}; command -v {prog} >/dev/null || exec /bin/zsh -ilc {}; {line}", sh_quote(&f.to_string_lossy()), sh_quote(&line))]
+        }
+        None => vec!["/bin/zsh".into(), "-ilc".into(), line],
+    }
+}
+
+/// Owner-only (private_write): .zshrc often exports tokens. Not passed as hc env, which hc keeps in a file anyone can read.
+fn login_file() -> std::path::PathBuf {
+    home().join("cache/login-env.sh")
+}
+
+const LOGIN_MARK: &[u8] = b"\nrinne-env\n";
+
+/// What the login shell adds to or changes in Rinne's own environment, as `export` lines. `raw`: the shell's output,
+/// `LOGIN_MARK`, then `env -0`. Values Rinne has itself (RINNE_*, …) are left out: hc gives each session its own.
+fn login_exports(raw: &[u8], mine: &HashMap<String, String>) -> Option<String> {
+    let at = raw.windows(LOGIN_MARK.len()).position(|w| w == LOGIN_MARK)? + LOGIN_MARK.len();
+    let mut out = String::new();
+    for kv in raw[at..].split(|b| *b == 0).map(String::from_utf8_lossy) {
+        let Some((k, v)) = kv.split_once('=') else { continue };
+        let name = !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.chars().all(|c| c == '_' || c.is_ascii_alphanumeric());
+        if name && !["PWD", "OLDPWD", "SHLVL", "_"].contains(&k) && mine.get(k).map(String::as_str) != Some(v) {
+            out += &format!("export {k}={}\n", sh_quote(v));
+        }
+    }
+    Some(out)
+}
+
+/// Save the login environment again, in the background, one at a time: at app start and after each start of Claude
+/// Code, so a change to .zshrc reaches the session after next.
+pub fn save_login_env() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let raw = std::process::Command::new("/bin/zsh").args(["-ilc", "printf '\\nrinne-env\\n'; /usr/bin/env -0"]).stdin(std::process::Stdio::null()).output();
+        let mine = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+        if let Some(s) = raw.ok().and_then(|o| login_exports(&o.stdout, &mine)) {
+            let f = login_file();
+            let _ = std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string()).and_then(|_| private_write(&f, s.as_bytes()));
+        }
+        BUSY.store(false, Ordering::Relaxed);
+    });
 }
 
 /// Every tool call goes through the gate hook; secret paths are denied outright; awareness via SessionStart and
@@ -83,7 +132,11 @@ async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Pat
     let mut env = env;
     env.extend(secrets); // token values travel only in the process environment
     let hc = st.client().await?;
-    match hc.run(term, &claude_argv(pre, &settings, &mcp, extra, prompt), cwd, &labels, &env).await {
+    let login = login_file();
+    let argv = claude_argv(pre, &settings, &mcp, extra, prompt, login.is_file().then_some(login.as_path()));
+    let run = hc.run(term, &argv, cwd, &labels, &env).await;
+    save_login_env();
+    match run {
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
@@ -939,12 +992,30 @@ mod tests {
 
     #[test]
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
-        let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
+        let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"), None);
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
         assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
         let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
-        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"))[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
-        assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"), None)[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
+        assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  "), None).last().unwrap().ends_with("'  '"));
+    }
+
+    #[test]
+    fn saved_login_env_starts_claude_without_zshrc_and_falls_back_when_it_cannot_find_it() {
+        let line = claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], None, None).remove(2);
+        let a = claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], None, Some(Path::new("/h/login env.sh")));
+        assert_eq!(a[..2], ["/bin/zsh", "-c"]);
+        assert_eq!(a[2], format!(". '/h/login env.sh'; command -v 'claude' >/dev/null || exec /bin/zsh -ilc {}; {line}", sh_quote(&line)));
+        let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], None, Some(Path::new("/f")))[2].contains("command -v 'aws-vault' "));
+    }
+
+    #[test]
+    fn login_env_keeps_only_what_the_login_shell_added_or_changed() {
+        let mine = HashMap::from([("HOME".to_string(), "/Users/me".to_string()), ("PATH".into(), "/usr/bin".into()), ("RINNE_SESSION".into(), "x".into())]);
+        let raw = b"hello from zshrc\n\nrinne-env\nHOME=/Users/me\0PATH=/opt/homebrew/bin:/usr/bin\0RINNE_SESSION=x\0TOKEN=it's\0PWD=/\0SHLVL=2\0_=/usr/bin/env\0BAD-NAME=1\0MULTI=a\nb\0";
+        assert_eq!(login_exports(raw, &mine).unwrap(), "export PATH='/opt/homebrew/bin:/usr/bin'\nexport TOKEN='it'\\''s'\nexport MULTI='a\nb'\n");
+        assert_eq!(login_exports(b"zsh: no env", &mine), None);
     }
 
     #[test]

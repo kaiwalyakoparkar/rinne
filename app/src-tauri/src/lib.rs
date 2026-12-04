@@ -331,6 +331,7 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            sessions::save_login_env();
             ide::init(app.handle().clone());
             bots::run_queues(app.handle().clone());
             app.manage(schedule::Schedules::default());
