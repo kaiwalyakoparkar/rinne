@@ -226,7 +226,7 @@ fn system_quit(reason: u32) -> bool {
     [b"logo", b"rlgo", b"rrst", b"rest", b"rsdn", b"shut"].iter().any(|c| u32::from_be_bytes(**c) == reason)
 }
 
-/// Live sessions keep running after quit (hc holds them). Say so once, in an alert on the window, before quitting.
+/// Busy sessions (not idle at the prompt) keep running after quit (hc holds them). Say so once, in an alert on the window, before quitting.
 fn quit(app: AppHandle) {
     use std::sync::atomic::Ordering::SeqCst;
     if ASKING.swap(true, SeqCst) {
@@ -237,7 +237,7 @@ fn quit(app: AppHandle) {
         let connected = st.hc.lock().await.as_ref().is_some_and(|c| !c.is_dead()); // never start hc just to count
         let live = if connected && !crate::selftest::enabled() {
             match tokio::time::timeout(std::time::Duration::from_secs(2), crate::sessions::terminals(&st)).await {
-                Ok(Ok(t)) => t.iter().filter(|(name, (state, _))| name.contains("--") && state == "live").count(),
+                Ok(Ok(t)) => t.iter().filter(|(name, (state, act))| name.contains("--") && crate::schedule::busy_word(Some(state.as_str()), act.as_deref())).count(), // idle ones are not "running"
                 _ => 0,
             }
         } else {

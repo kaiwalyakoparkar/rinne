@@ -127,7 +127,7 @@ fn tell_failed(app: &AppHandle, run: &Run) {
     }
 }
 
-fn busy_word(state: Option<&str>, activity: Option<&str>) -> bool {
+pub(crate) fn busy_word(state: Option<&str>, activity: Option<&str>) -> bool {
     state == Some("live") && !matches!(activity, Some("done") | Some("idle"))
 }
 
