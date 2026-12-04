@@ -49,6 +49,27 @@ fn a_session_can_have_its_own_branch_name_checked_by_git() {
 }
 
 #[test]
+fn a_discarded_session_gives_its_name_to_a_new_one_and_keeps_its_own_things_under_another() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let ws = Workspace::open_or_create(&home, &repo(t.path())).unwrap();
+    let old = ws.new_session("dog", "the first dog").unwrap();
+    fs::write(old.dir.join("inbox.jsonl"), "old news\n").unwrap();
+    ws.discard("dog").unwrap();
+    let new = ws.new_session("dog", "the second dog").unwrap();
+    assert!(new.copy.join("a.txt").exists());
+    assert!(!new.dir.join("inbox.jsonl").exists(), "the new one starts clean");
+    let gone = ws.record("dog-1").unwrap();
+    assert_eq!((gone.status.as_str(), gone.task.as_str()), ("discarded", "the first dog"));
+    assert_eq!(fs::read_to_string(ws.session("dog-1").dir.join("inbox.jsonl")).unwrap(), "old news\n");
+    assert_eq!(ws.record("dog").unwrap().task, "the second dog");
+    ws.discard("dog").unwrap();
+    ws.new_session("dog", "the third dog").unwrap();
+    assert_eq!(ws.record("dog-2").unwrap().task, "the second dog");
+    assert!(ws.new_session("dog", "again").is_err(), "an active session keeps its name");
+}
+
+#[test]
 fn sessions_get_own_copies_and_see_each_other() {
     let t = tempfile::tempdir().unwrap();
     let home = t.path().join("Rinne");
