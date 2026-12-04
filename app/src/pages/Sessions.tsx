@@ -416,7 +416,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             {shell ? <span title={t("Plain terminal")} aria-label={t("Plain terminal")} className="mono">&gt;_</span> : <span className="sx-agent" title={t("Claude Code")} aria-label={t("Claude Code")}>✳</span>}
             <ScheduleMark on={s.scheduled} />
             <span title={s.last_ms ? t("Since its last activity") : t("Since it started")}>{since(lastMs(s))}</span>
-            {title(s) !== s.name && <span className="sx-name sx-trunc">{s.name}</span>}
+            {/* Always shown, even when it repeats the title: it is the name other sessions call it by (@name). */}
+            <span className="sx-name sx-trunc">{s.name}</span>
           </span>
         </button>
         {hit && <button className="sx-hit" title={t("Open the conversation here")} onClick={() => setTalk({ path: hit.path, at: hit.entry ?? undefined })}><Marked text={hit.snippet} q={q} /></button>}
