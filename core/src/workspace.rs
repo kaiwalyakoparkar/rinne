@@ -533,8 +533,10 @@ impl Workspace {
         Ok(n < THREAD_LIMIT)
     }
 
-    /// Other active sessions named as `@name` in a prompt (not inside an email address).
+    /// Other active sessions named as `@name` in a prompt (not inside an email address). `@sessions:name` too: that is
+    /// how Claude Code's @ menu writes a session it suggests (rinne-sessions lists them as resources).
     pub fn mentions(&self, me: &str, prompt: &str) -> Vec<String> {
+        let prompt = &prompt.replace("@sessions:", "@");
         let names: Vec<String> = self.active().unwrap_or_default().into_iter().map(|s| s.name).filter(|n| n != me).collect();
         let b = prompt.as_bytes();
         let word = |c: u8| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.';
