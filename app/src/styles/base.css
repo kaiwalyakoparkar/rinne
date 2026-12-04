@@ -7,6 +7,7 @@
 @import "@fontsource/syne/800.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/700.css";
 
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--canvas); color: var(--ink); font-family: Manrope, system-ui, sans-serif; font-size: 14px; }
@@ -660,7 +661,11 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 .app[data-page="sessions"] .rail-foot { flex-direction: column; }
 /* G: find in the terminal, files tree actions, drop on a session */
 /* Breathing room around the terminal's text, lined up with the pane header's 16px. The fit addon subtracts it. */
-.xterm { padding: 8px 8px 8px 16px; }
+/* No black inset shadow under the pane header once there is scrollback; a rounded slider like the Mac's own. */
+.xterm { padding: 8px 8px 8px 16px; --vscode-scrollbar-shadow: transparent; }
+/* xterm.css paints the viewport #000; it spans the padding, so it framed the text in black. The theme colours the rest. */
+.xterm .xterm-viewport { background-color: transparent; }
+.xterm .xterm-scrollable-element > .scrollbar > .slider { border-radius: 3px; }
 .tf-find { position: absolute; top: 8px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px var(--shadow); max-width: calc(100% - 32px); }
 .tf-find .input { min-height: 28px; width: 180px; min-width: 0; flex: 1; }
 .tf-find .btn--icon { width: 28px; height: 28px; }

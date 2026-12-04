@@ -62,6 +62,12 @@ export const PATH = /(?<![\w/.:@-])((?:\.{0,2}\/)?(?:[\w@.+-]+\/)+[\w@.+-]*\w|[\
  * while the window is covered, so the drawn rows can lag behind what the terminal holds. */
 export const liveTerms = new Set<Terminal>();
 
+/** The app's own mono (bundled, styles/base.css), as everywhere else in Rinne; Menlo for signs its subsets leave out.
+ * Loaded on first use, not at import: in dev the stylesheet that declares it arrives after this module. */
+const MONO = "'JetBrains Mono', Menlo, monospace";
+let mono: Promise<unknown> | undefined;
+const monoReady = () => (mono ??= Promise.all(["400", "700"].map((w) => document.fonts.load(`${w} 13px 'JetBrains Mono'`))).catch(() => {}));
+
 /** `files`: a file dropped on it, or a picture pasted, is copied to the project's added files and its path typed into
  * the prompt, never sent by itself (project sessions only; bots have their own attachments). */
 export default function SessionView({ id, onError, files }: { id: string; onError: (msg: string) => void; files?: boolean }) {
@@ -145,9 +151,16 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
     }
   }
 
+  // Open only once the app's mono is in: xterm measures its cells when it opens and never again on its own.
   useEffect(() => {
+    let gone = false, close: (() => void) | undefined;
+    monoReady().then(() => { if (!gone) close = openTerm(); });
+    return () => { gone = true; close?.(); };
+  }, [id]);
+
+  function openTerm() {
     // A thin scrollbar: fit() keeps its width free on the right (14px by default).
-    const t = new Terminal({ fontFamily: "Menlo, monospace", fontSize: 13, overviewRuler: { width: 6 }, theme: { overviewRulerBorder: "#00000000" } });
+    const t = new Terminal({ fontFamily: MONO, fontWeight: "400", fontWeightBold: "700", fontSize: 13, overviewRuler: { width: 6 }, theme: { overviewRulerBorder: "#00000000" } });
     const f = new FitAddon();
     t.loadAddon(f);
     t.open(host.current!);
@@ -201,7 +214,7 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
       liveTerms.delete(t);
       t.dispose(); // leaves the session running
     };
-  }, [id]);
+  }
 
   return (
     <div ref={box} style={{ position: "relative", flex: 1, minHeight: 0 }}>
