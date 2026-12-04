@@ -659,6 +659,8 @@ button.sx-name:hover { color: var(--ink); background: var(--surface-4); }
 @media (max-width: 1100px) { .app .rail-foot { flex-direction: column; } }
 .app[data-page="sessions"] .rail-foot { flex-direction: column; }
 /* G: find in the terminal, files tree actions, drop on a session */
+/* Breathing room around the terminal's text, lined up with the pane header's 16px. The fit addon subtracts it. */
+.xterm { padding: 8px 8px 8px 16px; }
 .tf-find { position: absolute; top: 8px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px var(--shadow); max-width: calc(100% - 32px); }
 .tf-find .input { min-height: 28px; width: 180px; min-width: 0; flex: 1; }
 .tf-find .btn--icon { width: 28px; height: 28px; }

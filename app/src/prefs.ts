@@ -51,10 +51,12 @@ export function pressed(e: { code: string; ctrlKey: boolean; altKey: boolean; sh
   return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd", k].filter(Boolean).join("+"); // i18n: English (a shortcut as settings.json spells it)
 }
 
+// Dark and light sit on the app's own canvas and ink (tokens.css: --canvas, --ink), so the terminal reads as part of
+// the window, not a black slab in it. Contrast stays pure black and white on purpose.
 const TERM: Record<string, { bg: string; theme: Record<string, string>; contrast: number }> = {
-  dark: { bg: "#000000", theme: {}, contrast: 1 },
+  dark: { bg: "#0E0F13", theme: { background: "#0E0F13", foreground: "#F1F2F5", cursor: "#F1F2F5", cursorAccent: "#0E0F13", selectionBackground: "#3A3F4B", selectionForeground: "#F1F2F5" }, contrast: 1 },
   contrast: { bg: "#000000", theme: { background: "#000000", foreground: "#ffffff" }, contrast: 7 },
-  light: { bg: "#ffffff", theme: { background: "#ffffff", foreground: "#1b1d22", cursor: "#1b1d22", cursorAccent: "#ffffff", selectionBackground: "#b9c8e8", selectionForeground: "#1b1d22" }, contrast: 4.5 },
+  light: { bg: "#F6F5F2", theme: { background: "#F6F5F2", foreground: "#1b1d22", cursor: "#1b1d22", cursorAccent: "#F6F5F2", selectionBackground: "#b9c8e8", selectionForeground: "#1b1d22" }, contrast: 4.5 },
 };
 const given = new WeakMap<Terminal, string>();
 function dressTerminals() {
@@ -62,9 +64,7 @@ function dressTerminals() {
   const sig = `${which}${look.bg}${size}`;
   for (const t of liveTerms) {
     if (given.get(t) === sig) continue;
-    const before = given.get(t);
     given.set(t, sig);
-    if (before === undefined && sig === "dark#00000013") continue; // as it was made
     t.options.theme = { overviewRulerBorder: "#00000000", ...look.theme };
     t.options.minimumContrastRatio = look.contrast;
     const host = t.element?.parentElement;
