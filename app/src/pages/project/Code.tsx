@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n";
 
 // ------------------------------------------------------------------------------------------- syntax colours
@@ -117,7 +117,19 @@ export function parsePatch(patch: string): Row[] {
   return out;
 }
 
-export function DiffView({ patch, side }: { patch: string; side: boolean }) {
+/** Changed lines as side by side shows them: a removed line and the line that replaced it count once. */
+export function changedLines(patch: string) {
+  let n = 0, del = 0, ins = 0;
+  for (const r of [...parsePatch(patch), { kind: " " } as Row]) {
+    if (r.kind === "-") del++;
+    else if (r.kind === "+") ins++;
+    else { n += Math.max(del, ins); del = ins = 0; }
+  }
+  return n;
+}
+
+/** `heads`: what each side is, over the two columns of side by side. */
+export function DiffView({ patch, side, heads }: { patch: string; side: boolean; heads?: [ReactNode, ReactNode] }) {
   const rows = useMemo(() => parsePatch(patch), [patch]);
   if (!rows.length) return <p className="small" style={{ padding: 16 }}>{patch ? t("Git shows no lines for this file; it may not be text.") : t("No changes.")}</p>;
   const cell = (r: Row | undefined, n?: number) => <><td className="pj-no">{r ? n : ""}</td><td className={r ? `pj-d${r.kind === "+" ? "a" : r.kind === "-" ? "d" : ""}` : "pj-dx"}>{r && r.kind !== " " ? <span aria-hidden="true">{r.kind} </span> : "  "}{r?.text}</td></>;
@@ -133,7 +145,8 @@ export function DiffView({ patch, side }: { patch: string; side: boolean }) {
   }
   return (
     <div className="pj-code" tabIndex={0} aria-label={t("Changes")}>
-      <table className="pj-diff" style={side ? { tableLayout: "fixed" } : undefined}>{side && <colgroup><col style={{ width: 44 }} /><col /><col style={{ width: 44 }} /><col /></colgroup>}<tbody>
+      <table className={side ? "pj-diff pj-diff--side" : "pj-diff"} style={side ? { tableLayout: "fixed" } : undefined}>{side && <colgroup><col style={{ width: 44 }} /><col /><col style={{ width: 44 }} /><col /></colgroup>}
+        {side && heads && <thead><tr><th colSpan={2} scope="colgroup">{heads[0]}</th><th colSpan={2} scope="colgroup">{heads[1]}</th></tr></thead>}<tbody>
         {side
           ? pairs.map(([l, r], i) => (l?.kind === "@" ? <tr key={i}><td colSpan={4} className="pj-hunk">{l.text}</td></tr> : <tr key={i}>{cell(l, l?.a)}{cell(r, r?.b)}</tr>))
           : rows.map((r, i) => (r.kind === "@" ? <tr key={i}><td colSpan={3} className="pj-hunk">{r.text}</td></tr> : <tr key={i}><td className="pj-no">{r.a ?? ""}</td>{cell(r, r.b)}</tr>))}

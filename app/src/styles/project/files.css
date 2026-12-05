@@ -1,23 +1,57 @@
 /* Project · Files tab, the file viewer and the terminal’s file panel (project/Files.tsx, Viewer.tsx, Code.tsx). Loaded after base.css (main.tsx, preview.tsx): a rule here wins over a base.css rule of the same weight. */
-.pj-caret { flex: none; width: 12px; color: var(--ink-3); }
-.pj-files { flex: 1; min-width: 0; min-height: 0; display: flex; }
-.pj-side { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; background: var(--surface-2); }
+
+/* The tab: the tree and the open file in one framed box. */
+.pj-files { flex: 1; min-width: 0; min-height: 0; display: flex; padding: 16px 24px 24px; }
+.fi-box { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.fi-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fi-bar, .fi-scrim { display: none; }
+.fi-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Left: whose copy, search, the tree with its change marks. */
+.pj-side { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; background: color-mix(in srgb, var(--surface) 45%, var(--canvas)); }
+.fi-whose { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fi-whose select { min-height: 34px; font-weight: 600; }
+.fi-whose p { padding: 0 4px; font-size: 12px; }
+.fi-whose .mono { font-size: 11.5px; }
 .pj-tree { flex: 1; min-height: 0; overflow: auto; margin: 0 -4px; }
-.pj-panel { flex: 0 1 auto; display: flex; min-height: 0; min-width: 240px; }
+.pj-caret { flex: none; width: 12px; display: inline-flex; color: var(--ink-4); }
+.pj-caret svg { width: 12px; height: 12px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+.pj-node[aria-expanded=false] .pj-caret svg { transform: rotate(-90deg); }
+.fi-dot { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--blue); }
+.fi-count { flex: none; margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--blue); font-variant-numeric: tabular-nums; }
+.fi-cap { padding: 8px; }
+
+/* Right: one row for the path, the view and the tools; the body; a footer about the comparison. */
 .pj-viewer { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
-.pj-vhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px 16px; min-width: 0; }
+.pj-vhead { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px 8px 16px; min-width: 0; border-bottom: 1px solid var(--line); }
+.pj-vhead .btn--sm { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.fi-path { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13.5px/1.4 'JetBrains Mono', ui-monospace, monospace; color: var(--ink); }
+.fi-dir { color: var(--ink-5); }
+.fi-size { font: 400 12px Manrope, system-ui, sans-serif; color: var(--ink-5); }
+.fi-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
+.fi-acts > .btn--primary, .fi-acts > .btn--secondary { margin-right: 4px; }
 .pj-vbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px 12px; border-bottom: 1px solid var(--line); }
 .pj-vbar .btn--sm { min-height: 28px; padding: 0 8px; font-size: 12px; }
 .pj-ask { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .pj-vbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pj-vfoot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 10px 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-3); }
+.fi-lines { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fi-also { color: var(--warn); font-weight: 600; }
+.fi-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fi-git { margin-left: auto; }
+.fi-git svg, .fi-bar svg, .fi-land .btn svg { width: 16px; height: 16px; }
+.pj-panel { flex: 0 1 auto; display: flex; min-height: 0; min-width: 240px; }
 .pj-pad { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
 .pj-frame { flex: 1; width: 100%; min-height: 240px; border: 0; }
+
+/* Text and code. */
 .pj-code, .pj-edit { flex: 1; min-height: 0; overflow: auto; font: 13px/20px 'JetBrains Mono', ui-monospace, monospace; color: var(--ink); tab-size: 4; }
+.pj-code ::selection, .pj-edit ::selection { background: var(--blue-bg); }
 .pj-block { content-visibility: auto; min-width: max-content; }
 .pj-wrap .pj-block { min-width: 0; }
 .pj-line { display: flex; min-height: 20px; }
 .pj-line--on { background: var(--warn-bg); }
-.pj-no { flex: none; width: 52px; padding-right: 12px; text-align: right; color: var(--ink-5); user-select: none; -webkit-user-select: none; }
+.pj-no { flex: none; width: 52px; padding-right: 12px; text-align: right; color: var(--ink-5); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
 .pj-text { white-space: pre; padding-right: 16px; }
 .pj-wrap .pj-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .pj-stack { display: grid; min-width: max-content; min-height: 100%; }
@@ -31,13 +65,18 @@
 .pj-k { color: var(--lock); }
 .pj-leaf { overflow-wrap: anywhere; line-height: 22px; }
 .pj-leaf > summary { cursor: pointer; }
+
+/* Changes: inline, or the base and the copy side by side under their names. */
 .pj-diff { border-collapse: collapse; width: 100%; }
 .pj-diff td { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
 .pj-diff td.pj-no { width: 44px; padding: 0 8px 0 0; overflow-wrap: normal; }
+.pj-diff th { position: sticky; top: 0; z-index: 1; padding: 8px 16px; background: var(--surface-2); border-bottom: 1px solid var(--line); text-align: left; font: 600 13px Manrope, system-ui, sans-serif; color: var(--ink); }
+.pj-diff--side td:nth-child(3), .pj-diff--side th + th { border-left: 1px solid var(--line); }
 .pj-da { background: var(--green-2); }
 .pj-dd { background: var(--red-1); }
 .pj-dx { background: var(--surface-2); }
-.pj-hunk { color: var(--ink-3); background: var(--surface-2); font-size: 12px; }
+.pj-diff td.pj-hunk { padding: 2px 16px; color: var(--ink-3); background: var(--surface-2); font-size: 12px; }
+
 /* Editing: line numbers in the coloured copy under the text, so they follow wrapped lines too. */
 .pj-edit .pj-stack > * { padding-left: 68px; }
 .pj-eline { position: relative; min-height: 20px; }
@@ -45,3 +84,33 @@
 .pj-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .pj-find .input { min-height: 28px; min-width: 0; flex: 1; max-width: 280px; }
 .pj-find .btn--icon { width: 28px; height: 28px; }
+.pj-find .btn--icon svg { width: 16px; height: 16px; }
+.fi-up svg { transform: rotate(180deg); }
+
+/* No file open: what sessions changed and what you opened last. */
+.fi-land { flex: 1; min-height: 0; overflow: auto; }
+.fi-land-in { max-width: 720px; padding: 32px 32px 48px; display: flex; flex-direction: column; gap: 28px; }
+.fi-land-in h2 { font-size: 18px; }
+.fi-land-in > .stack > .small { max-width: 60ch; line-height: 1.5; }
+.fi-sec { display: flex; flex-direction: column; gap: 12px; }
+.fi-h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.fi-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.fi-ghead { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 8px 6px; }
+.fi-sname { flex: none; font-size: 13px; color: var(--ink); }
+.fi-ghead .chip { flex: none; margin-left: auto; }
+.fi-file { min-height: 30px; }
+.fi-rel { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink); }
+.fi-where { flex: none; font-size: 12px; }
+.fi-more { align-self: flex-start; }
+
+/* Narrow windows: the tree folds into a drawer over the file; the file takes the width. */
+@media (max-width: 820px) {
+  .pj-files { padding: 8px; }
+  .fi-box > .sx-divider { display: none; }
+  .fi-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .fi-box > .pj-side { position: absolute; z-index: 6; inset: 0 auto 0 0; width: min(320px, 86%) !important; border-right: 1px solid var(--line); box-shadow: 8px 0 24px var(--ink-a10); transform: translateX(-102%); visibility: hidden; transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s 220ms; }
+  .fi-box > .pj-side[data-open] { transform: none; visibility: visible; transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .fi-scrim { display: block; position: absolute; inset: 0; z-index: 5; background: var(--ink-a10); }
+  .fi-land-in { padding: 20px 16px 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .pj-caret svg, .fi-box > .pj-side, .fi-box > .pj-side[data-open] { transition: none; } }
