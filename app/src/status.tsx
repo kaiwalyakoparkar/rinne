@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 /** One status vocabulary for sessions, bots and loops. Every chip, list and note reads its words from here. */
-export type Status = "needs" | "finished" | "working" | "idle" | "new" | "stopped" | "merged";
+export type Status = "needs" | "finished" | "working" | "idle" | "new" | "starting" | "stopped" | "merged";
 
 export const STATUS: Record<Status, { label: string; chip: string; hint: string }> = {
   needs: { label: t("Needs you"), chip: "chip--warn", hint: t("Waiting on your approval or answer") },
@@ -8,12 +8,13 @@ export const STATUS: Record<Status, { label: string; chip: string; hint: string 
   working: { label: t("Working"), chip: "chip--neutral", hint: t("The agent is busy") },
   idle: { label: t("Idle"), chip: "chip--neutral", hint: t("At its prompt, nothing to do") },
   new: { label: t("Not started"), chip: "chip--neutral", hint: t("Has not run yet") },
+  starting: { label: t("Starting"), chip: "chip--neutral", hint: t("Rinne starts it in a moment") },
   stopped: { label: t("Stopped"), chip: "chip--danger", hint: t("Its process ended; its copy is kept") },
   merged: { label: t("Merged"), chip: "chip--ok", hint: t("Its work is in the base branch") },
 };
 
 /** List order: what needs you first, then what finished, then what is busy. */
-export const RANK: Record<Status, number> = { needs: 0, finished: 1, working: 2, idle: 3, new: 4, stopped: 5, merged: 6 };
+export const RANK: Record<Status, number> = { needs: 0, finished: 1, working: 2, idle: 3, new: 4, starting: 4, stopped: 5, merged: 6 };
 export const byStatus = <T,>(f: (x: T) => Status) => (a: T, b: T) => RANK[f(a)] - RANK[f(b)];
 
 /** "<1m", "5m", "2h", "3d" since a timestamp in ms. */

@@ -291,6 +291,7 @@ impl Workspace {
         }
         let _one = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
         let mut reg = self.registry()?;
+        self.free_name(&mut reg, name)?;
         if reg.sessions.iter().any(|s| s.name == name) {
             bail!("A session named {name} already exists in this workspace.");
         }
@@ -305,6 +306,30 @@ impl Workspace {
         reg.sessions.push(rec);
         self.write_registry(&reg)?;
         Ok(s)
+    }
+
+    /// A discarded session gives up its name to a new one: it becomes `<name>-1` (or the next free number), with its
+    /// folder and Claude Code's transcripts, so Search still finds its conversations and the new session starts clean.
+    /// Messages and activity written before keep the old name.
+    fn free_name(&self, reg: &mut Registry, name: &str) -> Result<()> {
+        let Some(i) = reg.sessions.iter().position(|s| s.name == name && s.status == "discarded") else { return Ok(()) };
+        // Claude Code files transcripts under the real path; the copy is gone, so resolve the part that exists.
+        let root = self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone()).join("sessions");
+        let user = std::env::var_os("HOME").map(PathBuf::from);
+        let talks = |n: &str| user.as_deref().map(|h| crate::draft::project_dir(h, &root.join(n).join("copy")));
+        let new = (1..).map(|n| format!("{name}-{n}"))
+            .find(|n| !reg.sessions.iter().any(|s| &s.name == n) && !root.join(n).exists() && !talks(n).is_some_and(|t| t.exists()))
+            .expect("a free name");
+        if let (Some(from), Some(to)) = (talks(name), talks(&new)) {
+            if from.exists() {
+                fs::rename(from, to)?;
+            }
+        }
+        if root.join(name).exists() {
+            fs::rename(root.join(name), root.join(&new))?;
+        }
+        reg.sessions[i].name = new;
+        self.write_registry(reg)
     }
 
     /// A new session that starts where `from` is now: its commits, and its uncommitted work still uncommitted.

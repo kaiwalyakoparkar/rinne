@@ -181,7 +181,7 @@ export default function App() {
     { group: t("Action"), label: t("Open a web page in Rinne’s browser"), run: () => { invoke("browser_open", { url: "https://duckduckgo.com/" }).catch((e) => setError(String(e))); } },
     { group: t("Action"), label: t("Keyboard shortcuts"), run: () => setTimeout(() => setSheet("keys")) },
     { group: t("Action"), label: t("Show the welcome again"), run: () => go({ page: "onboarding" }) },
-    ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active").map((s) => ({ group: t("Session · {slug}", { slug: w.slug }), label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
+    ...wss.flatMap((w) => w.sessions.filter((s) => s.status === "active" && !s.bot).map((s) => ({ group: t("Session · {slug}", { slug: w.slug }), label: s.name, run: () => go({ page: "sessions", session: s.terminal }) }))),
     ...bots.map((b) => ({ group: t("Bot"), label: b.name, run: () => go({ page: "bots", bot: b.slug }) })),
     ...workflows.map((w) => ({ group: t("Harness job"), label: w.title || w.name, run: () => go({ page: "workflow", name: w.name }) })),
   ];

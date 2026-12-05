@@ -9,7 +9,7 @@ export type Bot = {
 };
 export type BotInfo = Bot & {
   memory: string; workspace: string | null; terminal: string | null; state: string | null; activity: string | null; copy: string | null;
-  folder: string; muted: boolean; hidden: boolean; unread: boolean; last: string; last_at: string; asking: boolean; folder_ask: string | null; queued: number;
+  folder: string; muted: boolean; hidden: boolean; stopped: boolean; unread: boolean; last: string; last_at: string; asking: boolean; folder_ask: string | null; queued: number;
 };
 export type Question = { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] };
 export type Asking = { id: string; questions: Question[]; plan: string | null };
@@ -26,8 +26,10 @@ export type ChannelView = { channel: Channel; messages: ChannelMessage[]; memory
 export const EMPTY_BOT: Bot = { slug: "", name: "", role: "", colour: "gold", repo: "", model: "sonnet", tools: [], job: "", effort: "medium", pinned: false, face: "0", backup_model: "", mode: "", add_dirs: [], deny_dirs: [], skills_off: [], when_busy: "", plan_first: false, notify: "" };
 
 export const listBots = () => invoke<BotInfo[]>("bot_list");
-/** Claude asking something counts as needing you, like an approval or the folder-trust question. */
-export const botStatus = (b: BotInfo, waiting: boolean): Status => agentStatus(b.state, b.activity, waiting || (b.state === "live" && (b.asking || !!b.folder_ask)), b.state != null);
+/** Claude asking something counts as needing you, like an approval or the folder-trust question. A bot that is not
+ *  running is either one you stopped or one Rinne is starting (again): it runs by itself until you stop it. */
+export const botStatus = (b: BotInfo, waiting: boolean): Status =>
+  b.state === "live" ? agentStatus(b.state, b.activity, waiting || b.asking || !!b.folder_ask) : b.stopped ? "stopped" : "starting";
 /** May Rinne show a macOS notice about this bot? `needs` = it waits for you; otherwise it finished. */
 export const mayNotify = (b: BotInfo | undefined, needs: boolean) => !b || (!b.muted && b.notify !== "none" && (needs || b.notify !== "needs"));
 

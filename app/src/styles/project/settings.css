@@ -1,0 +1,72 @@
+/* Project · Settings tab (project/Settings.tsx). Loaded after base.css (main.tsx, preview.tsx): a rule here wins over a base.css rule of the same weight. */
+/* About this project (label-left rows) beside Automation (switches, schedules); Remove project apart below. */
+.st-scroll { container: st / inline-size; }
+.st { max-width: 1240px; gap: 20px; }
+.st-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+@container st (max-width: 820px) { .st-cols { grid-template-columns: minmax(0, 1fr); } }
+
+.st-card { container: st-card / inline-size; }
+.st-card > h2 { padding: 16px 20px 6px; }
+.st-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+.st-card > h2 + .st-row, .st-card > h2 + .st-opt { border-top: 0; }
+.st-lb { margin: 0; padding-top: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+@container st-card (max-width: 440px) { .st-row { grid-template-columns: minmax(0, 1fr); gap: 6px; } .st-lb { padding-top: 0; } }
+.st-val { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.st .input { min-height: 32px; min-width: 0; }
+.st-line > .input { flex: 1 1 160px; }
+.st-help { font-size: 13px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.st-line > .st-help { flex: 1 1 200px; min-width: 0; }
+.st-ok { font-size: 13px; font-weight: 600; color: var(--ok); }
+.st-end { margin-left: auto; }
+.st-path { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; color: var(--ink-2); }
+.st-until { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+
+/* The five notes as chips; one not made yet is dashed. */
+.st-note { display: inline-flex; align-items: center; min-height: 28px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: transparent; color: var(--ink); font: 500 12.5px 'JetBrains Mono', ui-monospace, monospace; cursor: pointer; white-space: nowrap; }
+.st-note:hover { background: var(--surface-3); }
+.st-note--none { border-style: dashed; color: var(--ink-3); }
+.st-note > span { white-space: pre; }
+.st-tpl { min-height: 32px; font-size: 13px; color: var(--ink-3); }
+.st-tpl b { font-weight: 600; color: var(--ink); }
+
+/* Switches: still checkboxes (the two options, and RoutineList's role=switch ones here). */
+input.st-sw, .st-sched .sc-line > input { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--line-strong); cursor: pointer; transition: background-color .15s ease; }
+input.st-sw::after, .st-sched .sc-line > input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-2); transition: transform .2s cubic-bezier(.22, 1, .36, 1), background-color .15s ease; }
+input.st-sw:checked, .st-sched .sc-line > input:checked { background: var(--accent); }
+input.st-sw:checked::after, .st-sched .sc-line > input:checked::after { transform: translateX(14px); background: var(--btn-fg); }
+@media (prefers-reduced-motion: reduce) { input.st-sw, input.st-sw::after, .st-sched .sc-line > input, .st-sched .sc-line > input::after { transition: none; } }
+
+.st-opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+.st-opt > input { margin-top: 1px; }
+.st-opt .st-val { gap: 2px; }
+.st-ot { font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.st-more { margin-top: 2px; }
+.st-more > summary { width: fit-content; font-size: 12.5px; font-weight: 600; color: var(--ink-3); cursor: pointer; }
+.st-more > summary:hover { color: var(--ink); }
+.st-more[open] > summary { margin-bottom: 4px; }
+
+/* Schedules inside Automation: RoutineList (Schedule.tsx, shared) laid flat in this card, no card in a card. */
+.st-sh { display: flex; align-items: center; gap: 8px; padding: 14px 20px 8px; border-top: 1px solid var(--line); }
+.st-sh > h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.st-sched .stack { gap: 0; }
+.st-sched .stack > p { padding: 4px 20px 0; }
+.st-sched .stack > div:not([class]) { padding: 12px 20px 16px; }
+.st-sched .card--list { border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.st-sched .card--list > .sc-row, .st-sched .card--list > .li:first-child { padding: 10px 20px; border-top: 1px solid var(--line-soft); }
+.st-sched .sc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.st-sched .sc-line > input { grid-row: 1 / span 2; margin-top: 1px; }
+.st-sched .sc-what, .st-sched .sc-when, .st-sched .sc-acts { grid-column: 2; }
+.st-sched .sc-when { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+.st-sched .sc-acts { flex-wrap: wrap; }
+.st-sched .sc-row > :not(.sc-line) { margin-left: 46px; }
+@container st-card (min-width: 560px) {
+  .st-sched .sc-line { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .st-sched .sc-acts { grid-column: 3; grid-row: 1 / span 2; }
+}
+
+/* Remove project: apart, outlined in the danger colour. */
+.st-danger { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px 20px; border: 1px solid var(--red-2); border-radius: 14px; }
+.st-danger > .st-val { flex: 1 1 320px; gap: 4px; }
+.st-danger h2 { font-size: 14px; }
+.st-danger-btn { border-color: var(--red-2); color: var(--danger); }

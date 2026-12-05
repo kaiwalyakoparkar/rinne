@@ -74,7 +74,19 @@ async function shot(name: string) {
   }
 }
 
+/** New bot: its name, the self-test repo, a one-line job; Create and start. */
+async function newBot(name: string, repo: string) {
+  await click("New bot");
+  await fill("Name your bot", name);
+  await fill("or paste its path", repo);
+  setValue(await waitFor("its first message", () => document.querySelector<HTMLTextAreaElement>("textarea.bs-bubble")), "Say hello in one word.");
+  await sleep(150);
+  await click(/^Create and start/);
+}
+/** RINNE_SELFTEST_ONLY: run only the steps whose name matches (set onboarded in settings.json to skip the welcome). */
+let only: RegExp | null = null;
 async function step(name: string, f: () => Promise<string | void>, ms = 420000) {
+  if (only && !only.test(name)) return;
   try {
     const d = await within(`step "${name}"`, f(), ms);
     steps.push({ step: name, ok: true, detail: d ?? "" });
@@ -84,6 +96,7 @@ async function step(name: string, f: () => Promise<string | void>, ms = 420000) 
 }
 
 export async function selftest() {
+  only = await invoke<string | null>("selftest_only").then((p) => (p ? new RegExp(p) : null), () => null);
   await sleep(1500);
   await step("onboarding shows", async () => { await waitFor("welcome", () => text().includes("Work with Claude Code, and teach it the jobs you repeat")); await shot("01-welcome"); });
   await step("onboarding: Claude Code and Python found", async () => {
@@ -323,33 +336,34 @@ export async function selftest() {
     throw new Error("hook never got an answer");
   });
   await step("bots: create and start a bot; it asks to trust its copy, a message is refused, Trust and continue, it replies; a picture and Enter three times make one message with a chip; Stop it", async () => {
-    await click("New bot");
-    await fill("e.g. Triage bot", "Probe bot");
-    await fill("/path/to/repo", repo);
-    await fill("e.g. When I ask, read new issues and suggest labels and a priority.", "Say hello in one word.");
-    await click(/^Create and start/);
+    await newBot("Probe bot", repo);
     await waitFor("bot running", () => button("Pause") || button("Stop"), 60000);
     const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Probe bot"]');
     await waitFor("bot chat composer", composer, 90000);
     if (document.querySelector(".xterm")) throw new Error("bot page shows a raw terminal, not the chat");
     const slug = (await invoke<{ slug: string; name: string }[]>("bot_list")).find((b) => b.name === "Probe bot")!.slug;
-    await waitFor("trust card", () => button("Trust and continue"), 60000);
-    await shot("11a-bot-trust");
-    if (!composer()!.disabled) throw new Error("composer is enabled while the trust question is up");
-    if (![...document.querySelectorAll(".chip")].some((c) => c.textContent === "Needs you")) throw new Error("bot is not shown as Needs you while the trust question is up");
-    // The rail and the Needs you footer poll every 4 s.
-    await waitFor("Needs you footer lists the trust question", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes("asks to trust its folder")), 10000);
-    await waitFor("Inbox badge counts the trust question", () => Number(document.querySelector('[aria-label$=" need you"], [aria-label$=" needs you"]')?.textContent ?? 0) >= 1, 10000);
-    const refused = await invoke("bot_say", { slug, text: "hello?" }).then(() => "sent", (e) => String(e));
-    if (!/trust its folder/.test(refused)) throw new Error(`a message was typed into the trust question: ${refused}`);
-    await click("Trust and continue");
-    // Cleared at once on the click, not on the next 4 s poll.
-    await waitFor("Needs you cleared right after Trust and continue", () => ![...document.querySelectorAll("footer")].some((f) => /Probe bot\s*asks to trust its folder/.test(f.textContent ?? "")), 1500);
+    // Rinne marks its own copies trusted, so the trust question shows only when it could not; then it is answered here.
+    let refused = "no trust question (Rinne trusted its copy)";
+    if (await waitFor("trust card or the bot at its prompt", () => button("Trust and continue") ?? (composer() && !composer()!.disabled ? "ready" : null), 60000) !== "ready") {
+      await waitFor("trust card", () => button("Trust and continue"), 60000);
+      await shot("11a-bot-trust");
+      if (!composer()!.disabled) throw new Error("composer is enabled while the trust question is up");
+      if (![...document.querySelectorAll(".chip")].some((c) => c.textContent === "Needs you")) throw new Error("bot is not shown as Needs you while the trust question is up");
+      // The rail and the Needs you footer poll every 4 s.
+      await waitFor("Needs you footer lists the trust question", () => [...document.querySelectorAll("footer")].some((f) => f.textContent?.includes("asks to trust its folder")), 10000);
+      await waitFor("Inbox badge counts the trust question", () => Number(document.querySelector('[aria-label$=" need you"], [aria-label$=" needs you"]')?.textContent ?? 0) >= 1, 10000);
+      refused = await invoke("bot_say", { slug, text: "hello?" }).then(() => "sent", (e) => String(e));
+      if (!/trust its folder/.test(refused)) throw new Error(`a message was typed into the trust question: ${refused}`);
+      await click("Trust and continue");
+      // Cleared at once on the click, not on the next 4 s poll.
+      await waitFor("Needs you cleared right after Trust and continue", () => ![...document.querySelectorAll("footer")].some((f) => /Probe bot\s*asks to trust its folder/.test(f.textContent ?? "")), 1500);
+    }
     const thread = () => within("bot_thread", invoke<{ kind: string; text: string }[]>("bot_thread", { slug }), 10000);
     let reply = "";
     const end = Date.now() + 180000;
-    while (!reply && Date.now() < end) { reply = (await thread()).find((i) => i.kind === "bot")?.text ?? ""; if (!reply) await sleep(1000); }
-    if (!reply) throw new Error("the bot never replied after Trust and continue (bot_thread found no reply)");
+    // After the trust question Claude Code carries on and answers; a trusted copy waits quietly for your first message.
+    while (refused !== "no trust question (Rinne trusted its copy)" && !reply && Date.now() < end) { reply = (await thread()).find((i) => i.kind === "bot")?.text ?? ""; if (!reply) await sleep(1000); }
+    if (!reply && refused !== "no trust question (Rinne trusted its copy)") throw new Error("the bot never replied after Trust and continue (bot_thread found no reply)");
     await waitFor("composer enabled after trust", () => composer() && !composer()!.disabled, 15000);
     await waitFor("reply in the chat", () => text().includes(reply.trim().split("\n")[0].slice(0, 40)), 15000);
     await shot("11-bot");
@@ -391,6 +405,78 @@ export async function selftest() {
     await waitFor("bot stopped", () => button(/^(Restart|Start)$/), 30000);
     if (document.querySelector(".banner")) throw new Error(`error shown: ${document.querySelector(".banner")!.textContent}`);
     return `refused while asking: ${refused.slice(0, 60)}…; trusted; replied “${reply.trim().slice(0, 60)}”; ${shown}; stopped`;
+  });
+  // "Keep bot": the next two steps.
+  type B = { slug: string; name: string; state: string | null; stopped: boolean; queued: number; workspace: string | null; terminal: string | null };
+  const me = async () => (await invoke<B[]>("bot_list")).find((b) => b.name === "Keep bot");
+  const until = async (what: string, f: (b: B) => boolean, ms: number) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const b = await me(); if (b && f(b)) return b; await sleep(1000); }
+    throw new Error(`timed out after ${Math.round(ms / 1000)} s waiting for ${what}: ${JSON.stringify(await me())}`);
+  };
+  const head = () => document.querySelector<HTMLElement>(".bt-head")?.innerText ?? "";
+  const openBot = async () => {
+    (await waitFor("Keep bot in the rail", () => [...document.querySelectorAll<HTMLElement>("button.rail-item")].find((b) => b.innerText.trim().startsWith("Keep bot")))).click();
+    await waitFor("its chat", () => head().includes("Keep bot"));
+  };
+  await step("bots: run by themselves: no row on Sessions; started again when its process ends; Stop holds until Start", async () => {
+    await newBot("Keep bot", repo);
+    const b0 = await until("the bot running", (b) => b.state === "live" && !!b.terminal, 90000);
+    const ws = b0.workspace!, name = b0.terminal!.slice(ws.length + 2);
+    // Its session is real (the backend lists it) but the Sessions page shows no row, pane or terminal for it.
+    if (!(await invoke<{ slug: string; sessions: { name: string }[] }[]>("workspace_list")).find((w) => w.slug === ws)?.sessions.some((s) => s.name === name)) throw new Error(`the bot's session ${name} is not in ${ws}`);
+    await click("Sessions");
+    [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.innerText.trim().startsWith(ws))?.click(); // the only project: picked already
+    await sleep(1500);
+    await shot("11c-sessions-no-bot");
+    if (text().toLowerCase().includes(name)) throw new Error(`the Sessions page shows the bot's session ${name}`);
+    if (document.querySelector(".xterm")) throw new Error("the Sessions page opened a terminal");
+    // Its process ends (not by Stop): Rinne starts it again by itself.
+    await openBot();
+    await invoke("session_stop", { slug: ws, name });
+    await until("its process to end", (b) => b.state !== "live", 15000);
+    const down = Date.now();
+    let starting = false;
+    const back = until("Rinne to start it again", (b) => { starting ||= head().includes("Starting"); return b.state === "live" && !b.stopped; }, 45000);
+    await back;
+    const took = Math.round((Date.now() - down) / 1000);
+    // Stop: it stays stopped while Rinne's check runs three times, and says so.
+    await waitFor("Stop", () => button("Stop"), 15000);
+    await click("Stop");
+    await until("it to stop", (b) => b.state !== "live" && b.stopped, 15000);
+    await waitFor("Stopped shown", () => head().includes("Stopped"), 10000);
+    await shot("11d-bot-stopped");
+    await sleep(32000);
+    if ((await me())!.state === "live") throw new Error("a bot you stopped was started again");
+    if (!text().includes("You stopped Keep bot")) throw new Error("the chat does not say you stopped it");
+    // Start: it runs again and Rinne keeps it running.
+    await click("Start");
+    await until("it to run again", (b) => b.state === "live" && !b.stopped, 60000);
+    await click("Stop"); // nothing left running after the test
+    await until("it to stop", (b) => b.state !== "live", 15000);
+    return `no row on Sessions; process ended → running again in ${took} s${starting ? " (shown as Starting)" : ""}; Stop held 32 s; Start runs it`;
+  });
+  await step("bots: a schedule never wakes a bot you stopped: its prompts wait, and go in when you press Start", async () => {
+    const b = await me();
+    if (!b || !b.stopped || b.state === "live") throw new Error(`needs the step above to leave Keep bot stopped: ${JSON.stringify(b)}`);
+    // Both ways a schedule reaches a bot: into its chat, and as the start of a chat of its own.
+    const runs: { result: string; reason: string }[] = [];
+    for (const [name, separate] of [["Into its chat", false], ["In a chat of its own", true]] as const) {
+      const id = await invoke<string>("schedule_save", { schedule: { id: "", name, prompt: "Reply with only the word ok.", target: { kind: "bot", slug: b.slug, separate }, when: { kind: "manual" }, model: "", effort: "", on: true, missed: "skip", keep: 0 } });
+      runs.push(await invoke<{ result: string; reason: string }>("schedule_run", { id }));
+    }
+    if (runs.some((r) => r.result === "failed")) throw new Error(`a run failed: ${JSON.stringify(runs)}`);
+    await sleep(25000); // Rinne's keep-running check runs twice meanwhile
+    const now = (await me())!;
+    if (now.state === "live" || !now.stopped) throw new Error(`a schedule woke the bot you stopped: ${JSON.stringify(now)}`);
+    if (now.queued !== 2) throw new Error(`expected 2 prompts waiting, found ${now.queued}`);
+    await openBot();
+    await shot("11e-bot-stopped-waiting");
+    await click("Start");
+    await until("both prompts to go in", (x) => x.state === "live" && x.queued === 0, 240000);
+    await click("Stop", 30000); // nothing left running after the test
+    await until("it to stop", (x) => x.state !== "live", 15000);
+    return `${runs.map((r) => r.reason || r.result).join(" / ")}; stayed stopped 25 s with 2 waiting; Start sent both`;
   });
   await step("layout: no sideways scroll or clipped buttons at 960, 1100 and 1440 wide", async () => {
     const stops: [string, () => Promise<void>, string?][] = [

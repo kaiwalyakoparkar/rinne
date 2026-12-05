@@ -51,21 +51,30 @@ export function pressed(e: { code: string; ctrlKey: boolean; altKey: boolean; sh
   return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd", k].filter(Boolean).join("+"); // i18n: English (a shortcut as settings.json spells it)
 }
 
+// The terminal in Rinne's own colours (tokens.css), so it reads as part of the window, not a black slab in it: the
+// app's canvas and ink, the 16 program colours from its status colours and accents (red = --danger, green = --ok,
+// yellow = --warn, blue/magenta/cyan = the blue/violet/teal accents), a slider like the Mac's own scrollbars, and the
+// accent for the cursor and selection (dressTerminals). High contrast stays pure black and white on purpose.
+const slider = (rgb: string) => ({ scrollbarSliderBackground: `rgba(${rgb}, 0.14)`, scrollbarSliderHoverBackground: `rgba(${rgb}, 0.24)`, scrollbarSliderActiveBackground: `rgba(${rgb}, 0.32)` });
 const TERM: Record<string, { bg: string; theme: Record<string, string>; contrast: number }> = {
-  dark: { bg: "#000000", theme: {}, contrast: 1 },
-  contrast: { bg: "#000000", theme: { background: "#000000", foreground: "#ffffff" }, contrast: 7 },
-  light: { bg: "#ffffff", theme: { background: "#ffffff", foreground: "#1b1d22", cursor: "#1b1d22", cursorAccent: "#ffffff", selectionBackground: "#b9c8e8", selectionForeground: "#1b1d22" }, contrast: 4.5 },
+  dark: { bg: "#0E0F13", contrast: 1, theme: { background: "#0E0F13", foreground: "#F1F2F5", ...slider("241, 242, 245"),
+    black: "#2A2E38", red: "#E8968A", green: "#7CC796", yellow: "#D9A93F", blue: "#7FA6EC", magenta: "#A993EA", cyan: "#55B7AB", white: "#C9CED6",
+    brightBlack: "#7D8392", brightRed: "#F2B4AA", brightGreen: "#A3DCB6", brightYellow: "#E8C77A", brightBlue: "#A3B7E0", brightMagenta: "#C6B8F2", brightCyan: "#86D0C6", brightWhite: "#F1F2F5" } },
+  contrast: { bg: "#000000", contrast: 7, theme: { background: "#000000", foreground: "#ffffff", ...slider("255, 255, 255") } },
+  // Cursor in ink: the gold accent is too faint on the light canvas. Program colours darkened to 4.5:1 and more.
+  light: { bg: "#F6F5F2", contrast: 4.5, theme: { background: "#F6F5F2", foreground: "#0E0F13", cursor: "#0E0F13", ...slider("14, 15, 19"),
+    black: "#2D3039", red: "#A23828", green: "#1E6A3A", yellow: "#7E5A0A", blue: "#3D5FA8", magenta: "#7051C4", cyan: "#1F7A70", white: "#8A8F99",
+    brightBlack: "#8A8F99", brightRed: "#A23828", brightGreen: "#1E6A3A", brightYellow: "#7E5A0A", brightBlue: "#3D5FA8", brightMagenta: "#7051C4", brightCyan: "#1F7A70", brightWhite: "#2D3039" } },
 };
 const given = new WeakMap<Terminal, string>();
 function dressTerminals() {
   const which = prefs.term_theme ?? "dark", look = TERM[which === "match" ? themeNow() : which] ?? TERM.dark, size = prefs.term_font ?? 13;
-  const sig = `${which}${look.bg}${size}`;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#D9A93F"; // a #RRGGBB token
+  const sig = `${which}${look.bg}${size}${accent}`;
   for (const t of liveTerms) {
     if (given.get(t) === sig) continue;
-    const before = given.get(t);
     given.set(t, sig);
-    if (before === undefined && sig === "dark#00000013") continue; // as it was made
-    t.options.theme = { overviewRulerBorder: "#00000000", ...look.theme };
+    t.options.theme = { overviewRulerBorder: "#00000000", cursor: accent, cursorAccent: look.bg, selectionBackground: `${accent}59`, selectionInactiveBackground: `${accent}33`, ...look.theme };
     t.options.minimumContrastRatio = look.contrast;
     const host = t.element?.parentElement;
     if (host) host.style.background = look.bg;

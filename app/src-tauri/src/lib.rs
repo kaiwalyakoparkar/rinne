@@ -331,8 +331,12 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            let bin = dir.join("bin/rinne-sessions");
+            std::thread::spawn(move || sessions::menu_for_older_sessions(&loops::home(), &bin));
+            sessions::save_login_env();
             ide::init(app.handle().clone());
             bots::run_queues(app.handle().clone());
+            bots::keep_running(app.handle().clone());
             app.manage(schedule::Schedules::default());
             app.manage(flow::Flows::default());
             app.manage(keep::Kept::default());
@@ -475,6 +479,7 @@ pub fn run() {
             setup::github_login_close,
             setup::project_context,
             selftest::selftest_enabled,
+            selftest::selftest_only,
             selftest::selftest_repo,
             selftest::selftest_hook,
             selftest::selftest_read_hook_answer,

@@ -1,4 +1,4 @@
-import { KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { KeyboardEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Over } from "../Search";
 import { icons } from "../../shell/Shell";
 import { t } from "../../i18n";
@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 export type Item = { label: string; run: () => void; off?: string; danger?: boolean } | null;
 
 /** ⋯ menu of a row. Fixed to the window, so the scrolling list does not cut it off. null = a line. */
-export function RowMenu({ label, items }: { label: string; items: () => Item[] }) {
+export function RowMenu({ label, items, icon = icons.more, tip = t("More") }: { label: string; items: () => Item[]; icon?: ReactNode; tip?: string }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   const [top, setTop] = useState(0);
   const btn = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function RowMenu({ label, items }: { label: string; items: () => Item[] }
     all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
   };
   return <>
-    <button ref={btn} className="btn--icon" aria-label={label} title={t("More")} aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : btn.current!.getBoundingClientRect())}>{icons.more}</button>
+    <button ref={btn} className="btn--icon" aria-label={label} title={tip} aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : btn.current!.getBoundingClientRect())}>{icon}</button>
     {at && <>
       <div style={{ position: "fixed", inset: 0, zIndex: 8 }} onMouseDown={() => setAt(null)} />
       <div ref={box} role="menu" aria-label={label} className="card sx-rowmenu" style={{ top, left: Math.max(8, Math.min(at.left, innerWidth - 228)) }} onKeyDown={keys}>

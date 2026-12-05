@@ -13,10 +13,12 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Interactive login shell: an app started from Finder has a bare PATH, and most users set theirs in .zshrc,
-/// which a plain login shell (-l) skips. `prompt` starts the session on its task.
+/// An app started from Finder has a bare PATH, and most users set theirs in .zshrc, which a plain login shell (-l)
+/// skips. Running .zshrc (-ilc) takes a second or more before Claude Code can draw, so with `login` (the saved login
+/// environment, `save_login_env`) the shell loads that file instead; it falls back to -ilc when that environment can't
+/// find the program (one just installed, say). `prompt` starts the session on its task.
 /// `pre` = words that go before `claude`, like `aws-vault exec work --` (see `pre_words`).
-pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>) -> Vec<String> {
+pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>, login: Option<&Path>) -> Vec<String> {
     // A Rinne started from inside another Claude Code would pass its markers on; they turn off transcript saving.
     let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec {}claude --settings {} --mcp-config {}", pre.iter().map(|w| sh_quote(w) + " ").collect::<String>(), sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
     for a in extra {
@@ -26,7 +28,57 @@ pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String]
         // `--`: --mcp-config and --disallowedTools take several values and would swallow the prompt.
         line += &format!(" -- {}", sh_quote(p));
     }
-    vec!["/bin/zsh".into(), "-ilc".into(), line]
+    match login {
+        Some(f) => {
+            let prog = sh_quote(pre.first().map_or("claude", String::as_str));
+            vec!["/bin/zsh".into(), "-c".into(), format!(". {}; command -v {prog} >/dev/null || exec /bin/zsh -ilc {}; {line}", sh_quote(&f.to_string_lossy()), sh_quote(&line))]
+        }
+        None => vec!["/bin/zsh".into(), "-ilc".into(), line],
+    }
+}
+
+/// Owner-only (private_write): .zshrc often exports tokens. Not passed as hc env, which hc keeps in a file anyone can read.
+fn login_file() -> std::path::PathBuf {
+    home().join("cache/login-env.sh")
+}
+
+const LOGIN_MARK: &[u8] = b"\nrinne-env\n";
+
+/// What the login shell adds to or changes in `mine`, the environment it started with, as `export` lines. `raw`: the
+/// shell's output, `LOGIN_MARK`, then `env -0`.
+fn login_exports(raw: &[u8], mine: &HashMap<String, String>) -> Option<String> {
+    let at = raw.windows(LOGIN_MARK.len()).position(|w| w == LOGIN_MARK)? + LOGIN_MARK.len();
+    let mut out = String::new();
+    for kv in raw[at..].split(|b| *b == 0).map(String::from_utf8_lossy) {
+        let Some((k, v)) = kv.split_once('=') else { continue };
+        let name = !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.chars().all(|c| c == '_' || c.is_ascii_alphanumeric());
+        if name && !["PWD", "OLDPWD", "SHLVL", "_"].contains(&k) && mine.get(k).map(String::as_str) != Some(v) {
+            out += &format!("export {k}={}\n", sh_quote(v));
+        }
+    }
+    Some(out)
+}
+
+/// Save the login environment again, in the background, one at a time: at app start and after each start of Claude
+/// Code, so a change to .zshrc reaches the session after next.
+pub fn save_login_env() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        // From a bare start, as from Finder: not Rinne's own environment, which may come from a terminal (RINNE_*,
+        // CLAUDECODE, …) and need not match the hc server's, which the session's shell starts from.
+        let mut seed: HashMap<String, String> = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR"].iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))).collect();
+        seed.extend([("PATH".to_string(), "/usr/bin:/bin:/usr/sbin:/sbin".to_string()), ("TERM".into(), "xterm-256color".into())]);
+        let raw = std::process::Command::new("/bin/zsh").env_clear().envs(&seed).args(["-ilc", "printf '\\nrinne-env\\n'; /usr/bin/env -0"]).stdin(std::process::Stdio::null()).output();
+        if let Some(s) = raw.ok().and_then(|o| login_exports(&o.stdout, &seed)) {
+            let f = login_file();
+            let _ = std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string()).and_then(|_| private_write(&f, s.as_bytes()));
+        }
+        BUSY.store(false, Ordering::Relaxed);
+    });
 }
 
 /// Every tool call goes through the gate hook; secret paths are denied outright; awareness via SessionStart and
@@ -42,8 +94,42 @@ pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
             "SessionStart": [{"hooks": [{"type": "command", "command": format!("{s} brief")}]}],
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
         },
+        "fileSuggestion": at_menu(sessions),
         "permissions": {"deny": deny}
     })
+}
+
+/// Claude Code's @ menu: other sessions first (`@fea` offers feature-1), then this copy's files.
+fn at_menu(sessions: &Path) -> Value {
+    json!({"type": "command", "command": format!("{} files", sh_quote(&sessions.to_string_lossy()))})
+}
+
+/// A session started by an older Rinne has no @ menu of sessions: its settings file predates it, and Claude Code
+/// doesn't read that file again. It does reread the copy's .claude/settings.local.json, so the menu goes there, added
+/// to what the file holds, and only where git ignores that file (as Claude Code sets up), so it never gets committed.
+pub fn menu_for_older_sessions(home: &Path, sessions: &Path) {
+    for ws in Workspace::list(home) {
+        for s in ws.active().unwrap_or_default().into_iter().filter(|s| s.kind != "shell") {
+            let s = ws.session(&s.name);
+            if std::fs::read_to_string(s.dir.join("settings.json")).map_or(true, |t| t.contains("fileSuggestion")) {
+                continue;
+            }
+            // Not ignored, or tracked (check-ignore says no for a tracked file): leave it; Resume gives the menu.
+            let ignored = std::process::Command::new("git").arg("-C").arg(&s.copy).args(["check-ignore", "-q", ".claude/settings.local.json"])
+                .status().is_ok_and(|x| x.success());
+            let local = s.copy.join(".claude/settings.local.json");
+            let mut v = match std::fs::read(&local) {
+                Err(_) => json!({}),
+                Ok(b) => match serde_json::from_slice::<Value>(&b) { Ok(v) if v.is_object() => v, _ => continue }, // never clobber
+            };
+            if !ignored || v.get("fileSuggestion").is_some() {
+                continue;
+            }
+            v["fileSuggestion"] = at_menu(sessions);
+            let _ = std::fs::create_dir_all(s.copy.join(".claude"));
+            let _ = private_write(&local, &serde_json::to_vec_pretty(&v).unwrap());
+        }
+    }
 }
 
 /// Rinne's sessions server plus the servers turned on in Connections.
@@ -72,6 +158,49 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     start_claude_after(st, &[], term, dir, cwd, env, labels, extra, prompt).await
 }
 
+/// Claude Code asks once per folder whether to trust it and keeps the answer in its ~/.claude.json, under
+/// `projects.<folder>`. Rinne's own folders (copies of repos the user added) are answered before it starts, so it never
+/// asks there; any other folder still asks. Holds Claude Code's own lock on the file while writing. On any doubt nothing
+/// is written, and the "Trust and continue" card is still there to answer.
+async fn trust_own_folder(cwd: &Path) {
+    let (Ok(dir), Ok(rinne)) = (cwd.canonicalize(), home().canonicalize()) else { return };
+    let Some(config) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(std::path::PathBuf::from).or_else(dirs::home_dir) else { return };
+    let (Ok(file), Some(folder)) = (config.join(".claude.json").canonicalize(), dir.to_str()) else { return };
+    if !dir.starts_with(&rinne) {
+        return;
+    }
+    let lock = config.join(".claude.json.lock"); // proper-lockfile's: a folder beside the file
+    for tries in 0.. {
+        if std::fs::create_dir(&lock).is_ok() {
+            break;
+        }
+        if tries == 20 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if let Some(out) = std::fs::read_to_string(&file).ok().and_then(|t| with_trusted(&t, folder)) {
+        let _ = private_write(&file, out.as_bytes());
+    }
+    let _ = std::fs::remove_dir(&lock);
+}
+
+/// Claude Code's config text with `folder` added to `projects` as trusted, every other byte as it was. None when the
+/// folder is already there, or the text is not laid out as Claude Code writes it (read back: only that entry may differ).
+fn with_trusted(text: &str, folder: &str) -> Option<String> {
+    let mut want: Value = serde_json::from_str(text).ok()?;
+    if !want["projects"].is_object() || want["projects"].get(folder).is_some() {
+        return None;
+    }
+    let entry = json!({"allowedTools": [], "mcpContextUris": [], "mcpServers": {}, "enabledMcpjsonServers": [], "disabledMcpjsonServers": [], "hasTrustDialogAccepted": true});
+    const OPEN: &str = "\n  \"projects\": {";
+    let at = text.find(OPEN)? + OPEN.len();
+    let after = if text[at..].starts_with('}') { "\n  " } else { "," };
+    let out = format!("{}\n    {}: {}{after}{}", &text[..at], serde_json::to_string(folder).ok()?, serde_json::to_string_pretty(&entry).ok()?.replace('\n', "\n    "), &text[at..]);
+    want["projects"][folder] = entry;
+    (serde_json::from_str::<Value>(&out).ok()? == want).then_some(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, extra: &[String], prompt: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -82,8 +211,13 @@ async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Pat
     private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
     let mut env = env;
     env.extend(secrets); // token values travel only in the process environment
+    trust_own_folder(cwd).await;
     let hc = st.client().await?;
-    match hc.run(term, &claude_argv(pre, &settings, &mcp, extra, prompt), cwd, &labels, &env).await {
+    let login = login_file();
+    let argv = claude_argv(pre, &settings, &mcp, extra, prompt, login.is_file().then_some(login.as_path()));
+    let run = hc.run(term, &argv, cwd, &labels, &env).await;
+    save_login_env();
+    match run {
         Ok(_) => Ok(()),
         Err(e) => Err(st.fail(e).await),
     }
@@ -117,6 +251,8 @@ pub struct SessInfo {
     bot: Option<String>,
     /// When Claude Code last wrote this session's transcript (ms); None before its first turn.
     last_ms: Option<u128>,
+    /// Claude Code's title for the conversation (/rename, else its own); "" before it has one.
+    cc_title: String,
     /// Its git branch.
     branch: String,
 }
@@ -231,6 +367,7 @@ pub async fn workspace_list(st: State<'_, AppState>) -> Result<Vec<WsInfo>, Stri
                 let copy = ws.session(&s.name).copy;
                 SessInfo {
                     last_ms: user_home.as_deref().and_then(|h| rinne_core::draft::last_activity_ms(h, &copy)),
+                    cc_title: if s.kind == "shell" { String::new() } else { user_home.as_deref().and_then(|h| rinne_core::draft::claude_title(h, &copy)).unwrap_or_default() },
                     branch: s.branch(),
                     title: s.title.clone(), star: s.star, archived: s.archived, mark: s.mark.clone(), kind: s.kind.clone(),
                     bot: bots.iter().find(|b| rinne_core::bots::owns(&ws.slug, b, &bots, &s.name)).cloned(),
@@ -770,6 +907,61 @@ mod tests {
     }
 
     #[test]
+    fn sessions_from_an_older_rinne_get_the_at_menu_through_their_copys_local_settings() {
+        let t = tempfile_dir("menu").canonicalize().unwrap();
+        let home = t.join("Rinne");
+        let git = |dir: &Path, a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(dir).args(a).status().unwrap().success());
+        let mut ws = vec![];
+        for r in ["plain", "tracked"] {
+            let repo = t.join(r);
+            std::fs::create_dir_all(&repo).unwrap();
+            rinne_core::workspace::init_repo(&repo).unwrap();
+            if r == "plain" {
+                std::fs::write(repo.join(".git/info/exclude"), ".claude/settings.local.json\n").unwrap();
+            } else {
+                std::fs::create_dir_all(repo.join(".claude")).unwrap();
+                std::fs::write(repo.join(".claude/settings.local.json"), "{}").unwrap();
+                git(&repo, &["add", "-f", ".claude/settings.local.json"]);
+                git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "local settings"]);
+            }
+            ws.push(Workspace::open_or_create(&home, &repo).unwrap());
+        }
+        let bin = Path::new("/A/bin/rinne-sessions");
+        let start = |w: &Workspace, name: &str, current: bool| {
+            let s = w.new_session(name, "").unwrap();
+            let v = if current { session_settings(Path::new("/A/bin/rinne-hook"), bin, &[]) } else { json!({"hooks": {}}) };
+            std::fs::write(s.dir.join("settings.json"), v.to_string()).unwrap();
+            s.copy.join(".claude/settings.local.json")
+        };
+        let old = start(&ws[0], "old", false);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, r#"{"permissions": {"allow": ["Bash(ls)"]}}"#).unwrap();
+        let new = start(&ws[0], "new", true);
+        let in_git = start(&ws[1], "old-too", false);
+
+        menu_for_older_sessions(&home, bin);
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&old).unwrap()).unwrap();
+        assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
+        assert_eq!(v["permissions"]["allow"][0], "Bash(ls)", "what was there stays");
+        assert!(!new.exists(), "a session started by this Rinne has it in its own settings");
+        assert_eq!(std::fs::read_to_string(&in_git).unwrap(), "{}", "a file git tracks is never changed");
+    }
+
+    #[test]
+    fn a_session_without_a_turn_is_woken_only_when_its_input_box_shows() {
+        let rule = "─".repeat(40);
+        // A new session at its prompt (as hc reads it: a no-break space after ❯).
+        let fresh = format!(" ▝▝   ▝▝   ~/Rinne/workspaces/n8n/sessions/feature-1/copy\n{rule}\n❯\u{a0}Try \"fix typecheck errors\"\n{rule}\n   no-branch  Opus 5.5\n");
+        assert!(input_box(&fresh));
+        // Never the folder-trust question: Enter there answers "No, exit".
+        assert!(!input_box(" Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n"));
+        assert!(!input_box(&format!("{fresh} Quick safety check\n ❯ No, exit\n   Yes, I trust this folder\n")));
+        // Nor another question, nor a screen still starting.
+        assert!(!input_box(&format!("{rule}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")));
+        assert!(!input_box(" ▐▛███▜▌   Claude Code v2.1.336\n"));
+    }
+
+    #[test]
     fn trust_question_shows_as_trust_and_is_answered_yes_only_on_its_own_screen() {
         assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "trust this folder"})).as_deref(), Some("trust"));
         assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "Bash"})).as_deref(), Some("blocked"));
@@ -778,6 +970,27 @@ mod tests {
         assert_eq!(trust_keys(screen), Some(&["down", "enter"][..]));
         assert_eq!(trust_keys(&screen.replace("❯ No", "  No").replace("  Yes, I", "❯ Yes, I")), Some(&["enter"][..]));
         assert_eq!(trust_keys(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"), None);
+    }
+
+    #[test]
+    fn own_folder_is_added_as_trusted_and_the_rest_of_claude_json_stays_byte_for_byte() {
+        let f = "/Users/me/Rinne/workspaces/a/sessions/b \"c\"/copy";
+        let text = "{\n  \"zeta\": 1,\n  \"projects\": {\n    \"/x\": {\n      \"hasTrustDialogAccepted\": true\n    }\n  },\n  \"alpha\": [\n    2\n  ]\n}";
+        let out = with_trusted(text, f).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["projects"][f]["hasTrustDialogAccepted"], true);
+        assert_eq!(v["projects"]["/x"]["hasTrustDialogAccepted"], true);
+        let entry_end = out.find("\n    },\n    \"/x\"").unwrap() + "\n    },".len();
+        assert_eq!(format!("{}{}", &out[..text.find("\"projects\": {").unwrap() + 13], &out[entry_end..]), text);
+        // Empty projects, as a fresh Claude Code writes it.
+        let empty = with_trusted("{\n  \"projects\": {}\n}", f).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&empty).unwrap()["projects"][f]["hasTrustDialogAccepted"], true);
+        assert!(empty.ends_with("    }\n  }\n}"));
+        // Already known: left as it is. Not laid out as Claude Code writes it: left alone.
+        assert!(with_trusted(&out, f).is_none());
+        assert!(with_trusted("{\"projects\":{}}", f).is_none());
+        assert!(with_trusted("{\n  \"projects\": []\n}", f).is_none());
+        assert!(with_trusted("not json", f).is_none());
     }
 
     #[test]
@@ -936,12 +1149,30 @@ mod tests {
 
     #[test]
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
-        let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"));
+        let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"), None);
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
         assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
         let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
-        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"))[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
-        assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  ")).last().unwrap().ends_with("'  '"));
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"), None)[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
+        assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  "), None).last().unwrap().ends_with("'  '"));
+    }
+
+    #[test]
+    fn saved_login_env_starts_claude_without_zshrc_and_falls_back_when_it_cannot_find_it() {
+        let line = claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], None, None).remove(2);
+        let a = claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], None, Some(Path::new("/h/login env.sh")));
+        assert_eq!(a[..2], ["/bin/zsh", "-c"]);
+        assert_eq!(a[2], format!(". '/h/login env.sh'; command -v 'claude' >/dev/null || exec /bin/zsh -ilc {}; {line}", sh_quote(&line)));
+        let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], None, Some(Path::new("/f")))[2].contains("command -v 'aws-vault' "));
+    }
+
+    #[test]
+    fn login_env_keeps_only_what_the_login_shell_added_or_changed() {
+        let mine = HashMap::from([("HOME".to_string(), "/Users/me".to_string()), ("PATH".into(), "/usr/bin".into()), ("RINNE_SESSION".into(), "x".into())]);
+        let raw = b"hello from zshrc\n\nrinne-env\nHOME=/Users/me\0PATH=/opt/homebrew/bin:/usr/bin\0RINNE_SESSION=x\0TOKEN=it's\0PWD=/\0SHLVL=2\0_=/usr/bin/env\0BAD-NAME=1\0MULTI=a\nb\0";
+        assert_eq!(login_exports(raw, &mine).unwrap(), "export PATH='/opt/homebrew/bin:/usr/bin'\nexport TOKEN='it'\\''s'\nexport MULTI='a\nb'\n");
+        assert_eq!(login_exports(b"zsh: no env", &mine), None);
     }
 
     #[test]
@@ -951,6 +1182,7 @@ mod tests {
         assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "'/A/bin/rinne-hook'");
         assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' brief");
         assert_eq!(v["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' news");
+        assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
         let deny = v["permissions"]["deny"].to_string();
         for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
             assert!(deny.contains(p), "{p} missing from {deny}");
@@ -973,9 +1205,12 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
             let st = app.state::<AppState>();
             let Ok(hc) = st.client().await else { continue };
             let Ok(list) = hc.call("terminal.list", json!({})).await else { continue };
-            let at_prompt: Vec<String> = list["terminals"].as_array().into_iter().flatten()
-                .filter(|t| at_prompt(&t["state"], &t["status"], &t["turn"]))
-                .filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+            let names = |keep: &dyn Fn(&Value) -> bool| -> Vec<String> {
+                list["terminals"].as_array().into_iter().flatten().filter(|t| keep(t)).filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
+            };
+            // Idle before its first turn: at its prompt, or on the folder-trust question. Its screen decides (below).
+            let fresh = names(&|t| t["state"] == "live" && activity(&t["status"]).as_deref() == Some("idle") && t["turn"].as_u64().unwrap_or(0) == 0);
+            let at_prompt = [names(&|t| at_prompt(&t["state"], &t["status"], &t["turn"])), fresh.clone()].concat();
             let mut now: HashMap<String, String> = list["terminals"].as_array().into_iter().flatten().filter(|t| t["state"] == "live")
                 .filter_map(|t| Some((t["name"].as_str()?.to_owned(), activity(&t["status"])?))).collect();
             // A call waiting for approval looks like "working" to hc.
@@ -1008,6 +1243,10 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
             }).await.unwrap_or_default();
             for (term, n) in due {
                 if woken.get(&term) == Some(&n) { continue; }
+                if fresh.contains(&term) {
+                    let screen = hc.call("terminal.read", json!({"terminal": &term})).await.ok().and_then(|v| v["text"].as_str().map(str::to_owned));
+                    if !screen.is_some_and(|s| input_box(&s)) { continue; }
+                }
                 if hc.call("terminal.send", json!({"terminal": term, "text": "You have a new message from another session (Rinne)."})).await.is_ok() {
                     woken.insert(term, n);
                 }
@@ -1021,6 +1260,14 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
 pub fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
     let s = status["state"].as_str().or(status.as_str());
     state == "live" && (s == Some("done") || (s == Some("idle") && turn.as_u64().unwrap_or(0) > 0))
+}
+
+/// A session that hasn't had a turn yet sits at its prompt when Claude Code's input box shows: a ❯ line between two
+/// rules. Not on the folder-trust question, where Enter would answer "No, exit" and close the session.
+fn input_box(screen: &str) -> bool {
+    let rule = |l: &str| l.trim().chars().count() > 10 && l.trim().chars().all(|c| c == '─');
+    let lines: Vec<&str> = screen.lines().collect();
+    trust_keys(screen).is_none() && lines.windows(3).any(|w| rule(w[0]) && w[1].starts_with('❯') && rule(w[2]))
 }
 
 /// The mark a session gets when its activity goes from `was` (None: not seen yet in this run of Rinne) to `now`.

@@ -15,7 +15,7 @@ export type TaskInfo = { label: string; line: string; cwd: string; env: Record<s
 export type Place = { slug: string; at: string; rel: string };
 
 /** What the Sessions page gives each tab. `onNewSession` may return the new session's terminal, so a phase can be linked to it. */
-export type TabProps = { ws: WsInfo; onError: (m: string) => void; onOpenSession: (term: string) => void; onNewSession: (opts?: { track?: string; prompt?: string }) => void | Promise<string | null | void>; /** A call of it waits for approval. */ waiting?: (s: SessInfo) => boolean };
+export type TabProps = { ws: WsInfo; onError: (m: string) => void; onOpenSession: (term: string) => void; onNewSession: (opts?: { track?: string; prompt?: string }) => void | Promise<string | null | void>; /** A call of it waits for approval. */ waiting?: (s: SessInfo) => boolean; /** Show the Git tab, with this session picked when one is named. */ onOpenGit?: (session?: string) => void };
 
 /** Done: you marked it so, or every session of it is merged and you did not mark it active. */
 export const isDone = (ws: WsInfo, s?: ProjState) => !!s?.done || (!s?.kept_active && ws.sessions.length > 0 && !ws.sessions.some((x) => x.status === "active"));

@@ -329,7 +329,6 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
   const asking = current && live ? v?.asking : null;
   const blocked = trust || !!folder || !!asking;
   const limit = current && live && v?.limit;
-  const ended = !live && items.length > 0;
   const over = useDrop(b.slug, current && live && !blocked, addFiles, onError);
   let lastDay = "";
 
@@ -349,12 +348,11 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
           <Menu label={t("More")} icon={icons.more}>{(close) => <>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("side"); }}>{t("Side question")}</button>
             {items.some((i) => i.kind === "user") && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("teach"); }}>{t("Teach a skill from this chat…")}</button>}
-            {b.workspace && b.terminal && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => go({ page: "sessions", session: b.terminal ?? undefined })}>{t("Open session")}</button>}
             {live && !working && !blocked && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); run("bot_resume", {}, t("resume the bot")); }}>{t("Resume")}</button>}
             {(v?.hidden.length ?? 0) > 0 && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); Promise.all(v!.hidden.map((id) => invoke("bot_mark", { slug: b.slug, kind: "hide", id }))).then(() => load.current(), (e) => onError(failed(t("show hidden messages"), e))); }}>{t("Show {length} hidden", { length: v!.hidden.length })}</button>}
           </>}</Menu>
-          {live ? <button className="btn btn--secondary btn--sm" disabled={!!busy} title={t("End its process. Its chat and copy stay.")} onClick={() => run("bot_stop", {}, t("stop the bot"))}>{t("Stop")}</button>
-            : <button className="btn btn--primary btn--sm" disabled={!!busy} onClick={start}>{b.state ? t("Restart") : t("Start")}</button>}
+          {live ? <button className="btn btn--secondary btn--sm" disabled={!!busy} title={t("Stops it until you start it again. Its chat and copy stay.")} onClick={() => run("bot_stop", {}, t("stop the bot"))}>{t("Stop")}</button>
+            : <button className="btn btn--primary btn--sm" disabled={!!busy} onClick={start}>{t("Start")}</button>}
           <button className="btn--icon" aria-label={t("Bot settings")} title={t("Bot settings")} aria-pressed={panel} onClick={onPanel}>{icons.panel}</button>
         </div>
       </header>
@@ -385,7 +383,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
         <div className="scroll" ref={box} style={{ background: "var(--canvas)" }} onScroll={(e) => { const t = e.currentTarget; bottom.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; if (bottom.current) { seenCount.current = nMsg; setFresh(0); } }}>
           <div className="bt-thread" aria-busy={!v}>
             {loadErr && <p className="small" role="alert">{t("Could not read the chat. {loadErr} Rinne tries again by itself.", { loadErr: loadErr })}</p>}
-            {v && !items.length && !trust && !folder && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{live ? t("New chat") : b.state ? t("This run has ended") : t("Not started yet")}</h2><p style={{ maxWidth: 520 }}>{live ? t("Write to {name} below.", { name: b.name }) : b.job}</p>{!live && <button className="btn btn--primary" disabled={!!busy} onClick={start}>{b.state ? t("Restart") : t("Start")} {b.name}</button>}</div>}
+            {v && !items.length && !trust && !folder && <div className="empty"><h2 style={{ color: "var(--ink)" }}>{live ? t("New chat") : b.stopped ? t("Stopped") : t("Starting…")}</h2><p style={{ maxWidth: 520 }}>{live ? t("Write to {name} below.", { name: b.name }) : b.stopped ? t("You stopped {name}. It stays stopped until you start it.", { name: b.name }) : b.job}</p>{!live && b.stopped && <button className="btn btn--primary" disabled={!!busy} onClick={start}>{t("Start {name}", { name: b.name })}</button>}</div>}
             {rows.map((r, ri) => {
               const it = r[0];
               const d = dayOf(it.at);
@@ -424,7 +422,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
         <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
           <button type="button" className="btn--icon" style={{ height: 40 }} aria-label={t("Attach files")} title={t("Attach files (or drop them here, or paste)")} disabled={!live || blocked} onClick={() => invoke<string[]>("bot_attach", { slug: b.slug }).then(addFiles, (e) => onError(failed("attach", e)))}>{icons.files}</button>
           <button type="button" className="btn--icon" style={{ height: 40 }} aria-label={t("Dictate")} title={t("Dictate with macOS (it types into the box; nothing is sent until you press Send)")} disabled={!live || blocked} onClick={() => { area.current?.focus(); invoke("bot_dictate").catch((e) => onError(failed(t("start dictation"), e))); }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" strokeLinecap="round" /></svg></button>
-          <textarea ref={area} className="textarea" rows={Math.min(8, text.split("\n").length)} aria-label={t("Message {name}", { name: b.name })} title={t("Enter to send · Shift+Enter for a new line")} placeholder={trust ? t("Answer the trust question above first") : folder ? t("Answer the folder question above first") : asking ? t("Answer or skip its question first") : live ? t("Message {name}", { name: b.name }) : (ended || b.state ? t("Restart {name} to message it", { name: b.name }) : t("Start {name} to message it", { name: b.name }))} disabled={!live || blocked} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => pasteFiles(b.slug, e, addFiles, onError)}
+          <textarea ref={area} className="textarea" rows={Math.min(8, text.split("\n").length)} aria-label={t("Message {name}", { name: b.name })} title={t("Enter to send · Shift+Enter for a new line")} placeholder={trust ? t("Answer the trust question above first") : folder ? t("Answer the folder question above first") : asking ? t("Answer or skip its question first") : live ? t("Message {name}", { name: b.name }) : b.stopped ? t("Start {name} to message it", { name: b.name }) : t("{name} is starting…", { name: b.name })} disabled={!live || blocked} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => pasteFiles(b.slug, e, addFiles, onError)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || !e.shiftKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           {working && !text.trim() && !files.length
             ? <button type="button" className="btn btn--secondary btn--sm" style={{ minHeight: 40 }} title={t("Interrupt what it is doing now. It keeps its chat; type to carry on.")} onClick={() => run("bot_pause", {}, t("interrupt the bot"))}>{t("Interrupt")}</button>
