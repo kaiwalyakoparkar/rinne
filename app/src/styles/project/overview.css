@@ -1,0 +1,3 @@
+/* Project · Overview tab (project/Overview.tsx). Loaded after base.css (main.tsx, preview.tsx): a rule here wins over a base.css rule of the same weight. */
+.pj-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@container (max-width: 760px) { .pj-cols { grid-template-columns: minmax(0, 1fr); } }

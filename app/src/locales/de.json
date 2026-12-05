@@ -2528,5 +2528,7 @@
  "Starting": "Startet",
  "Start {name}": "{name} starten",
  "Rinne starts it in a moment": "Rinne startet ihn gleich",
- "{name} is starting…": "{name} startet…"
+ "{name} is starting…": "{name} startet…",
+ "Ready to merge": "Bereit zum Mergen",
+ "Has work that is not in {base} yet": "Hat Arbeit, die noch nicht in {base} ist"
 }

@@ -6,6 +6,12 @@ import { BrowserBar } from "./pages/Browser";
 import { webviewLabel } from "./shell/nav";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/project/kit.css";
+import "./styles/project/overview.css";
+import "./styles/project/plan.css";
+import "./styles/project/files.css";
+import "./styles/project/git.css";
+import "./styles/project/settings.css";
 
 // One bundle, several windows: the app, the floating panel and the browser's own bar.
 const label = webviewLabel();

@@ -32,6 +32,12 @@ import { botHandlers, meowRuns } from "./pages/bots/preview";
 import { harnessHandlers } from "./pages/harness/preview";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/project/kit.css";
+import "./styles/project/overview.css";
+import "./styles/project/plan.css";
+import "./styles/project/files.css";
+import "./styles/project/git.css";
+import "./styles/project/settings.css";
 
 const now = Date.now();
 const run = (n: number, score: number, failed: string[] = []) => ({ n, score, failed, output: failed.length ? "LABELS: bug, cache" : "LABELS: bug" });
@@ -379,7 +385,7 @@ function ProjectPreview() {
   const openFile = (at: string, rel: string) => { setShow({ at, rel }); setTab("Files"); };
   React.useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   return <div className="app" data-theme={theme} style={{ gridTemplateColumns: "minmax(0,1fr)", gridTemplateRows: "44px minmax(0,1fr)" }}>
-    <div className="row" style={{ padding: "0 12px" }}><div className="seg" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setDiscard(null); }}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
+    <div className="row" style={{ padding: "0 12px" }}><div className="sx-tabs" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setDiscard(null); }}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
     <div style={{ display: "flex", minHeight: 0, minWidth: 0 }}><div className="content" style={{ flex: 1 }}>
       {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} discard={discard} onChanged={() => bump()} onSaveWorkflow={(n) => setMsg(`harness job from ${n}`)} onDiscarded={(s) => { setDiscard(null); setMsg(`discarded ${s.name}`); }} />
         : <P.ProjectSettings {...p} onChanged={() => bump()} onRemoved={() => setMsg("removed lantern")} />}

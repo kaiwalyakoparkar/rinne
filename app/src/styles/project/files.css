@@ -1,0 +1,47 @@
+/* Project · Files tab, the file viewer and the terminal’s file panel (project/Files.tsx, Viewer.tsx, Code.tsx). Loaded after base.css (main.tsx, preview.tsx): a rule here wins over a base.css rule of the same weight. */
+.pj-caret { flex: none; width: 12px; color: var(--ink-3); }
+.pj-files { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.pj-side { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; background: var(--surface-2); }
+.pj-tree { flex: 1; min-height: 0; overflow: auto; margin: 0 -4px; }
+.pj-panel { flex: 0 1 auto; display: flex; min-height: 0; min-width: 240px; }
+.pj-viewer { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.pj-vhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px 16px; min-width: 0; }
+.pj-vbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px 12px; border-bottom: 1px solid var(--line); }
+.pj-vbar .btn--sm { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.pj-ask { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pj-vbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pj-pad { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.pj-frame { flex: 1; width: 100%; min-height: 240px; border: 0; }
+.pj-code, .pj-edit { flex: 1; min-height: 0; overflow: auto; font: 13px/20px 'JetBrains Mono', ui-monospace, monospace; color: var(--ink); tab-size: 4; }
+.pj-block { content-visibility: auto; min-width: max-content; }
+.pj-wrap .pj-block { min-width: 0; }
+.pj-line { display: flex; min-height: 20px; }
+.pj-line--on { background: var(--warn-bg); }
+.pj-no { flex: none; width: 52px; padding-right: 12px; text-align: right; color: var(--ink-5); user-select: none; -webkit-user-select: none; }
+.pj-text { white-space: pre; padding-right: 16px; }
+.pj-wrap .pj-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.pj-stack { display: grid; min-width: max-content; min-height: 100%; }
+.pj-wrap .pj-stack { min-width: 0; }
+.pj-stack > * { grid-area: 1 / 1; margin: 0; padding: 8px 16px; border: 0; font: inherit; tab-size: inherit; white-space: pre; box-sizing: border-box; }
+.pj-stack > textarea { width: 100%; background: transparent; caret-color: var(--ink); resize: none; overflow: hidden; outline: none; }
+.pj-wrap .pj-stack > * { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pj-c { color: var(--ink-3); font-style: italic; }
+.pj-s { color: var(--ok); }
+.pj-n { color: var(--blue); }
+.pj-k { color: var(--lock); }
+.pj-leaf { overflow-wrap: anywhere; line-height: 22px; }
+.pj-leaf > summary { cursor: pointer; }
+.pj-diff { border-collapse: collapse; width: 100%; }
+.pj-diff td { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.pj-diff td.pj-no { width: 44px; padding: 0 8px 0 0; overflow-wrap: normal; }
+.pj-da { background: var(--green-2); }
+.pj-dd { background: var(--red-1); }
+.pj-dx { background: var(--surface-2); }
+.pj-hunk { color: var(--ink-3); background: var(--surface-2); font-size: 12px; }
+/* Editing: line numbers in the coloured copy under the text, so they follow wrapped lines too. */
+.pj-edit .pj-stack > * { padding-left: 68px; }
+.pj-eline { position: relative; min-height: 20px; }
+.pj-eline::before { content: attr(data-n); position: absolute; left: -64px; width: 44px; text-align: right; color: var(--ink-5); font-style: normal; }
+.pj-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.pj-find .input { min-height: 28px; min-width: 0; flex: 1; max-width: 280px; }
+.pj-find .btn--icon { width: 28px; height: 28px; }

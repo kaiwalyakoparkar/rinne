@@ -482,6 +482,16 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
 
   const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession, waiting: isWaiting };
   const openFile = (at: string, rel: string) => { setFile({ at, rel }); setView("files"); };
+  const goTab = (v: View) => { setDiscarding(null); setFile(undefined); setView(v); };
+  /** ←/→/Home/End move to a tab and show it, as a click on it would (one tab is in the Tab order at a time). */
+  const tabKeys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")], i = all.indexOf(e.target as HTMLElement), n = all.length;
+    const j = ({ ArrowRight: i + 1, ArrowLeft: i + n - 1, Home: 0, End: n - 1 } as Record<string, number>)[e.key];
+    if (i < 0 || j === undefined) return;
+    e.preventDefault();
+    all[j % n].focus();
+    goTab(TABS[j % n][0]);
+  };
   return (
     <div className="sx">
       <aside className={`sx-projects ${folded ? "sx-projects--folded" : ""}`} style={folded ? undefined : { width: projW }} aria-label={t("Projects")}>
@@ -519,10 +529,10 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             <Badge slug={ws.slug} size={24} />
             <b className="sx-trunc" title={`${ws.repo} · ${ws.base}`} style={{ minWidth: 0, fontSize: 15 }}>{label(ws.slug)}</b>
             <div className="row" style={{ marginLeft: "auto", gap: 8, flex: "none" }}>
-              <div className="sx-tabs" role="tablist" aria-label={t("Project")}>
-                {TABS.map(([v, l, t]) => <button key={v} role="tab" className={`btn btn--sm ${view === v ? "btn--secondary" : "btn--ghost"}`} aria-selected={view === v} title={t} onClick={() => { setDiscarding(null); setFile(undefined); setView(view === v ? "sessions" : v); }}>{l}</button>)}
+              <div className="sx-tabs" role="tablist" aria-label={t("Project")} onKeyDown={tabKeys}>
+                {TABS.map(([v, l, t], i) => <button key={v} role="tab" aria-selected={view === v} tabIndex={view === v || (view === "sessions" && i === 0) ? 0 : -1} title={t} onClick={() => goTab(view === v ? "sessions" : v)}>{l}</button>)}
               </div>
-              <button data-ns-anchor data-ns-toggle className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} aria-expanded={dialog === "float"} onClick={() => (dialog === "float" ? closeNew(null) : newSession())}>{icons.plus}{t("New session")}{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
+              <button data-ns-anchor data-ns-toggle className={`btn btn--sm ${view === "git" ? "btn--secondary" : "btn--primary"}`} aria-expanded={dialog === "float"} onClick={() => (dialog === "float" ? closeNew(null) : newSession())}>{icons.plus}<span className="sx-nslabel">{t("New session")}</span>{" "}<kbd style={{ border: 0, color: "inherit", opacity: 0.7 }}>⌘N</kbd></button>
               <span style={{ position: "relative" }}>
                 <button className="btn--icon" aria-label={t("More")} title={t("More")} aria-expanded={menu} onClick={() => setMenu(!menu)}>{icons.more}</button>
                 {menu && <>

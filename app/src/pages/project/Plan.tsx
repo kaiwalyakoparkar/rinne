@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { stateChip } from "../Sessions";
 import { Check, Phase, proj, TabProps } from "./client";
-import { Checklist, NoteDialog, progress, Progress, useInfo } from "./Overview";
+import { Checklist, NoteDialog, progress, Progress, useInfo } from "./kit";
 import { t } from "../../i18n";
 
 /** A phase whose New session form is open: the next session made in this project is the one for it. */

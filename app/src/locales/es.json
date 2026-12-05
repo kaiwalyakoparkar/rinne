@@ -2528,5 +2528,7 @@
  "Starting": "Iniciando",
  "Start {name}": "Iniciar {name}",
  "Rinne starts it in a moment": "Rinne lo inicia en un momento",
- "{name} is starting…": "{name} se está iniciando…"
+ "{name} is starting…": "{name} se está iniciando…",
+ "Ready to merge": "Lista para fusionar",
+ "Has work that is not in {base} yet": "Tiene trabajo que aún no está en {base}"
 }

@@ -1,75 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { failed } from "../../api";
 import { pick } from "../../pick";
 import { icons } from "../../shell/Shell";
 import { since } from "../../status";
 import { sessTitle, stateChip } from "../Sessions";
 import { Over } from "../Search";
-import { base, Check, Info, proj, RepoInfo, TabProps } from "./client";
+import { base, Check, proj, RepoInfo, TabProps } from "./client";
+import { Checklist, NoteDialog, progress, Progress, useInfo } from "./kit";
 import { ProjectTasks } from "./Tasks";
 import { Viewer } from "./Viewer";
 import { t, t as tr } from "../../i18n";
-
-/** Read the project's own records, again every few seconds: sessions tick items and write notes too. */
-export function useInfo(slug: string, onError: (m: string) => void) {
-  const [info, setInfo] = useState<Info | null>(null);
-  const said = useRef("");
-  const refresh = () => proj.read(slug).then((i) => { setInfo(i); said.current = ""; }, (e) => { if (said.current !== String(e)) { said.current = String(e); onError(failed(t("read the project"), e)); } });
-  useEffect(() => { setInfo(null); refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [slug]);
-  /** Do it, then read again either way; a refused change explains itself. */
-  const act = async (what: string, f: () => Promise<unknown>) => { try { await f(); return true; } catch (e) { onError(failed(what, e)); return false; } finally { refresh(); } };
-  return { info, refresh, act };
-}
-
-/** A checklist: tick, edit, remove, add. */
-export function Checklist({ items, label, empty, onTick, onEdit, onRemove, onAdd }: { items: Check[]; label: string; empty?: string; onTick: (c: Check) => void; onEdit: (c: Check, v: string) => void; onRemove: (c: Check) => void; onAdd: (v: string) => Promise<boolean> }) {
-  const [edit, setEdit] = useState<{ line: number; text: string } | null>(null);
-  const [add, setAdd] = useState("");
-  return (
-    <div className="stack" style={{ gap: 4 }}>
-      {items.length === 0 && empty && <p className="small">{empty}</p>}
-      {items.map((c) => (
-        <div key={`${c.line} ${c.text}`} className="pj-item">
-          <input type="checkbox" checked={c.done} aria-label={c.text} onChange={() => onTick(c)} />
-          {edit?.line === c.line ? (
-            <form className="row in-grow" style={{ gap: 4 }} onSubmit={(e) => { e.preventDefault(); if (edit.text.trim()) { onEdit(c, edit.text); setEdit(null); } }} onKeyDown={(e) => { if (e.key === "Escape") setEdit(null); }}>
-              <input className="input in-grow" autoFocus style={{ minHeight: 30, minWidth: 0 }} aria-label={t("Edit item")} maxLength={500} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} /><button className="btn btn--secondary btn--sm">{t("Save")}</button>
-            </form>
-          ) : <>
-            <span className="in-grow" style={{ overflowWrap: "anywhere", color: c.done ? "var(--ink-3)" : undefined, textDecoration: c.done ? "line-through" : undefined }}>{c.text}</span>
-            <span className="pj-acts"><button className="btn btn--ghost btn--sm" onClick={() => setEdit({ line: c.line, text: c.text })}>{t("Edit")}</button><button className="btn btn--ghost btn--sm" aria-label={t("Remove {text}", { text: c.text })} onClick={() => onRemove(c)}>{t("Remove")}</button></span>
-          </>}
-        </div>
-      ))}
-      <form className="row" style={{ gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (add.trim() && (await onAdd(add))) setAdd(""); }}>
-        <input className="input in-grow" style={{ minHeight: 32, minWidth: 0 }} aria-label={label} placeholder={label} maxLength={500} value={add} onChange={(e) => setAdd(e.target.value)} /><button className="btn btn--secondary btn--sm" disabled={!add.trim()}>{t("Add")}</button>
-      </form>
-    </div>
-  );
-}
-
-export function Progress({ n, m }: { n: number; m: number }) {
-  return <div className="row" style={{ gap: 12 }}><div className="bar" style={{ flex: 1 }} role="progressbar" aria-valuenow={n} aria-valuemin={0} aria-valuemax={m}><span style={{ width: `${m ? (100 * n) / m : 0}%` }} /></div><span className="mono">{n}/{m}</span></div>;
-}
-
-export const progress = (i: Info) => { const all = i.notes.phases.flatMap((p) => p.items); return [all.filter((x) => x.done).length, all.length] as const; };
-
-/** One of the project's notes in an editor, made the first time it is saved. */
-export function NoteDialog({ slug, file, have, onClose, onError }: { slug: string; file: string; have: boolean; onClose: () => void; onError: (m: string) => void }) {
-  const [made, setMade] = useState(have);
-  const [busy, setBusy] = useState(false);
-  const START: Record<string, string> = { "brief.md": "# Brief\n\nWhat this project is, who it is for, and the rules every session should know.\n", "plan.md": t("# Plan\n"), "tracker.md": "# Tracker\n\n## Phase 1: \n- [ ] \n", "todos.md": t("# Todos\n\n"), "memory.md": t("# Memory\n") };
-  const make = () => { setBusy(true); proj.noteSave(slug, file, null, START[file] ?? "", false).then(() => setMade(true)).catch((e) => onError(failed(`make ${file}`, e))).finally(() => setBusy(false)); };
-  return (
-    <Over title={file} onClose={onClose}>
-      <div style={{ height: "70vh", display: "flex", minHeight: 0 }}>
-        {made ? <Viewer slug={slug} at="notes" rel={file} note onError={onError} /> : <div className="empty" style={{ flex: 1 }}><p>{t("{file} is not there yet. Every session of this project is told about it once it is.", { file: file })}</p><button className="btn btn--primary btn--sm" disabled={busy} onClick={make}>{t("Make {file}", { file: file })}</button></div>}
-      </div>
-    </Over>
-  );
-}
 
 export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOpenFile, waiting }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
   const { info, act, refresh } = useInfo(ws.slug, onError);

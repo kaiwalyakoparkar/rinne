@@ -3,7 +3,7 @@ import { RoutineList } from "../Schedule";
 import { failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { base, isDone, proj, TabProps, Template } from "./client";
-import { NoteDialog, useInfo } from "./Overview";
+import { NoteDialog, useInfo } from "./kit";
 import { t, t as tr } from "../../i18n";
 
 /** Snooze choices in local time: Date handles clock changes. */

@@ -2528,5 +2528,7 @@
  "Starting": "शुरू हो रहा है",
  "Start {name}": "{name} शुरू करें",
  "Rinne starts it in a moment": "Rinne इसे थोड़ी देर में शुरू करता है",
- "{name} is starting…": "{name} शुरू हो रहा है…"
+ "{name} is starting…": "{name} शुरू हो रहा है…",
+ "Ready to merge": "मर्ज के लिए तैयार",
+ "Has work that is not in {base} yet": "इसमें ऐसा काम है जो अभी {base} में नहीं है"
 }

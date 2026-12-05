@@ -2528,5 +2528,7 @@
  "Starting": "起動中",
  "Start {name}": "{name} を開始",
  "Rinne starts it in a moment": "Rinne がまもなく起動します",
- "{name} is starting…": "{name} を起動中…"
+ "{name} is starting…": "{name} を起動中…",
+ "Ready to merge": "マージ可能",
+ "Has work that is not in {base} yet": "まだ {base} に入っていない作業があります"
 }
