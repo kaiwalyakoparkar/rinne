@@ -449,6 +449,11 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
             {s && s.kind !== "shell" && <button className="btn--icon" aria-label={t("Make a Harness job from this")} title={t("Make a Harness job from this")} onClick={() => makeJob(s.name)}>{icons.bookmark}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label={t("Open in Terminal")} title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
+            {shown.length < 4 && <RowMenu label={t("Open beside")} tip={t("Open beside")} icon={icons.beside} items={() => {
+              const rest = active.filter((x) => !shown.includes(x.terminal)).map((x) => ({ label: x.name, run: () => beside(x.terminal) }));
+              // A new session first opens alone (startedNew → show); beside() then puts the panes shown now back next to it.
+              return [...rest, ...(rest.length ? [null] : []), { label: t("New session"), run: () => { newSession().then((n) => n && beside(n)); } }];
+            }} />}
             {shown.length > 1 && <button className="btn--icon" aria-label={t("Close pane")} title={t("Close this pane. The session keeps running.")} onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
         </div>
