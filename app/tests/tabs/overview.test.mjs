@@ -77,6 +77,8 @@ describe("tracks and their sessions", () => {
     const page = await open();
     await card(page, "Finished 4").getByRole("button", { name: "Review in Git" }).first().click();
     assert.equal(await selectedTab(page).textContent(), "Git");
+    // That session's branch is the one picked (Git would pick upload-bug on its own).
+    await shows(page.getByRole("button", { pressed: true, name: /Update the config docs/ }));
   });
 
   test("board: two sessions changing one file stay visible as an alert that leads to Git", async () => {

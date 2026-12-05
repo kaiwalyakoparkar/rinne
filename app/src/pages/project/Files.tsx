@@ -102,7 +102,7 @@ function Landing({ ws, waiting, recent, placeName, onOpen, onSearch }: { ws: WsI
 }
 
 /** Files of your folder, a session's copy, the notes or an attached folder. `show`: open this one. */
-export function ProjectFiles({ ws, onError, waiting, show }: TabProps & { show?: { at: string; rel: string; line?: number } }) {
+export function ProjectFiles({ ws, onError, waiting, show, onOpenGit }: TabProps & { show?: { at: string; rel: string; line?: number } }) {
   const slug = ws.slug;
   const [at, setAt] = useState(show?.at ?? "repo");
   const [attached, setAttached] = useState<string[]>([]);
@@ -172,13 +172,10 @@ export function ProjectFiles({ ws, onError, waiting, show }: TabProps & { show?:
   }
   const places: [string, string][] = [["repo", t("Your folder · {base}", { base: ws.base })], ...ws.sessions.filter((s) => s.copy && s.status === "active").map((s) => [`session:${s.name}`, t("{name}’s copy", { name: s.name })] as [string, string]), ...(hasNotes ? [["notes", t("Project notes")] as [string, string]] : []), ...attached.map((f, i) => [`folder:${i}`, t("Attached · {slice}", { slice: base(f) })] as [string, string])];
   const placeName = (k: string) => places.find(([x]) => x === k)?.[1] ?? k;
-  // ponytail: the page's tab bar (Sessions.tsx, or the preview's) gives this tab no "show Git" call, so its Git tab is
-  // clicked. Upgrade: an onOpenGit prop from Sessions.tsx.
-  const openGit = () => [...document.querySelectorAll<HTMLElement>(".sx-tabs [role=tab]")].find((b) => b.textContent === t("Git"))?.click();
   const others = file ? ws.sessions.filter((s) => s.status === "active" && s.copy && s.changes.includes(file.rel) && `session:${s.name}` !== at) : [];
   const foot = file && (others.length > 0 || sess) ? <>
     {others.length > 0 && <span className="fi-also">{t("Also changed by")}{" "}{others.map((s, i) => <Fragment key={s.name}>{i > 0 && ", "}<button className="fi-link" title={t("Open {name}’s copy of this file", { name: s.name })} onClick={() => go(`session:${s.name}`, file.rel)}>{s.name}</button></Fragment>)}</span>}
-    {sess && <button className="btn btn--ghost btn--sm fi-git" onClick={openGit}>{icons.git}{t("Open in Git")}</button>}
+    {sess && <button className="btn btn--ghost btn--sm fi-git" onClick={() => onOpenGit?.(sess.name)}>{icons.git}{t("Open in Git")}</button>}
   </> : undefined;
   const closeDrawer = () => { setDrawer(false); drawerBtn.current?.focus(); };
   return (

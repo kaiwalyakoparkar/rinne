@@ -39,9 +39,9 @@ function useWidth() {
 }
 
 /** Session branches drawn off main, the picked one's files and actions below, and each repo's own state beside them. */
-export function ProjectGit({ ws, onError, onOpenFile, onNewSession, onOpenSession, waiting, discard, onDiscarded, onChanged, onSaveWorkflow }: TabProps & { onOpenFile?: (at: string, rel: string) => void; /** Ask about discarding this one. */ discard?: string | null; onDiscarded?: (s: SessInfo) => void; onChanged?: () => void; onSaveWorkflow?: (session: string) => void }) {
+export function ProjectGit({ ws, onError, onOpenFile, onNewSession, onOpenSession, waiting, picked, discard, onDiscarded, onChanged, onSaveWorkflow }: TabProps & { onOpenFile?: (at: string, rel: string) => void; /** The branch picked when the tab opens. */ picked?: string | null; /** Ask about discarding this one. */ discard?: string | null; onDiscarded?: (s: SessInfo) => void; onChanged?: () => void; onSaveWorkflow?: (session: string) => void }) {
   const [repos, setRepos] = useState<RepoInfo[] | null>(null);
-  const [pick, setPick] = useState<string | null>(discard ?? null);
+  const [pick, setPick] = useState<string | null>(discard ?? picked ?? null);
   const [sure, setSure] = useState<{ what: "merge" | "discard"; name: string } | null>(discard ? { what: "discard", name: discard } : null);
   const [busy, setBusy] = useState<{ name: string; cmd: Cmd } | null>(null);
   /** The last action's answer (or error) per session, shown on that branch. */
@@ -149,7 +149,7 @@ export function ProjectGit({ ws, onError, onOpenFile, onNewSession, onOpenSessio
       <section ref={detailEl} className={`gt-detail gt-detail--${tone(b)}${inline ? "" : " card"}`} aria-labelledby={hid} aria-busy={mine}>
         <div className="gt-dhead">
           <div className="gt-dname">
-            <h3 id={hid} className="gt-dtitle" title={b.label}>{b.label}</h3>
+            <h2 id={hid} className="gt-dtitle" title={b.label}>{b.label}</h2>
             {b.label !== s.name && <span className="mono">{s.name}</span>}
             <StateChip state={b.state} base={base} />
           </div>
@@ -189,7 +189,7 @@ export function ProjectGit({ ws, onError, onOpenFile, onNewSession, onOpenSessio
           </div>
         </Confirm>}
         {s.changes.length > 0 && <div className="gt-block">
-          <h4 className="gt-h">{t("Files changed")}</h4>
+          <h3 className="gt-h">{t("Files changed")}</h3>
           <div className="gt-files">
             {s.changes.map((f) => {
               const also = (ws.overlaps[f] ?? []).filter((x) => x !== s.name);

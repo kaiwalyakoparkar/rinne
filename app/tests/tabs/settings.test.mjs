@@ -375,7 +375,8 @@ describe("the project page around the tabs", () => {
     const page = await openShell();
     await menu(page, "Tasks");
     const dialog = page.getByRole("dialog", { name: "Tasks of Lantern" });
-    await shows(dialog.getByText("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none."));
+    // With tasks the dialog says where they come from; the line for a repo without tasks.json is not shown.
+    await shows(dialog.getByText("From .vscode/tasks.json. They run in your own repo folder, only when you click."));
     await called(page, "task_list", { slug });
     await shows(dialog.getByRole("button", { name: "Run" }));
     await page.keyboard.press("Escape");

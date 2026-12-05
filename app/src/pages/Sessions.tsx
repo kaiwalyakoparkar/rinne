@@ -132,6 +132,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [note, setNote] = useState("");
   /** Asked for from a row: the Git tab opens with this question. */
   const [discarding, setDiscarding] = useState<string | null>(null);
+  /** The branch the Git tab picks when it opens (Review in Git, Open in Git). */
+  const [gitPick, setGitPick] = useState<string | null>(null);
   /** The file the Files tab opens. */
   const [file, setFile] = useState<{ at: string; rel: string } | undefined>();
   const [marks, setMarks] = useState<Record<string, ProjState>>({});
@@ -480,9 +482,9 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     );
   };
 
-  const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession, waiting: isWaiting };
+  const goTab = (v: View) => { setDiscarding(null); setFile(undefined); setGitPick(null); setView(v); };
+  const tab: TabProps = { ws: ws!, onError, onOpenSession: show, onNewSession: newSession, waiting: isWaiting, onOpenGit: (s) => { goTab("git"); setGitPick(s ?? null); } };
   const openFile = (at: string, rel: string) => { setFile({ at, rel }); setView("files"); };
-  const goTab = (v: View) => { setDiscarding(null); setFile(undefined); setView(v); };
   /** ←/→/Home/End move to a tab and show it, as a click on it would (one tab is in the Tab order at a time). */
   const tabKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")], i = all.indexOf(e.target as HTMLElement), n = all.length;
@@ -624,14 +626,14 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           {view === "overview" && <ProjectOverview key={ws.slug} {...tab} onOpenFile={openFile} />}
           {view === "plan" && <ProjectPlan key={ws.slug} {...tab} />}
           {view === "files" && <ProjectFiles key={ws.slug} {...tab} show={file} />}
-          {view === "git" && <ProjectGit key={ws.slug} {...tab} onOpenFile={openFile} discard={discarding} onChanged={refresh} onSaveWorkflow={makeJob} onDiscarded={(s) => { setDiscarding(null); setPanes((p) => p.filter((x) => x !== s.terminal)); }} />}
+          {view === "git" && <ProjectGit key={ws.slug} {...tab} onOpenFile={openFile} picked={gitPick} discard={discarding} onChanged={refresh} onSaveWorkflow={makeJob} onDiscarded={(s) => { setDiscarding(null); setPanes((p) => p.filter((x) => x !== s.terminal)); }} />}
           {view === "settings" && <ProjectSettings key={ws.slug} {...tab} onChanged={refresh} onRemoved={() => { setSel(null); setView("sessions"); refresh(); }} />}
         </div>
       )}
 
       {dialog === "float" && ws && <NewSession ws={ws} track={newTrack} prompt={newPrompt} place="float" onClose={() => closeNew(null)} onStarted={(t) => { closeNew(t); startedNew(t); }} />}
       {resuming && ws && <NewSession key={resuming.name} ws={ws} track="" resume={resuming} place="float" anchor={resumeFrom.current} onClose={() => setResuming(null)} onStarted={(t) => { setResuming(null); startedNew(t); }} />}
-      {tasks && ws && <Over title={t("Tasks of {label}", { label: label(ws.slug) })} onClose={() => setTasks(false)}><div className="in-dbody stack"><p className="small">{t("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.")}</p><ProjectTasks slug={ws.slug} onError={onError} /></div></Over>}
+      {tasks && ws && <Over title={t("Tasks of {label}", { label: label(ws.slug) })} onClose={() => setTasks(false)}><div className="in-dbody"><ProjectTasks slug={ws.slug} onError={onError} bare /></div></Over>}
       {naming && ws && <AskLine title={t("Rename {label}", { label: label(ws.slug) })} label={t("Name")} value={label(ws.slug)} hint={t("Only what Rinne shows. The folder and its branches keep theirs. Empty = the folder’s name.")}
         onSave={(v) => { setNaming(false); proj.label(ws.slug, v === ws.slug ? "" : v).then(refresh).catch((e) => onError(failed(t("rename the project"), e))); }} onClose={() => setNaming(false)} />}
       {talk && <Conversation key={talk.path + talk.at} path={talk.path} at={talk.at} q={q} onClose={() => setTalk(null)} onError={onError} />}

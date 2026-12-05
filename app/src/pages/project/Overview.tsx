@@ -8,6 +8,7 @@ import { sessTitle, type SessInfo } from "../Sessions";
 import { Over } from "../Search";
 import { base, Check, proj, RepoInfo, TabProps } from "./client";
 import { Checklist, NoteDialog, progress, Progress, RowMenu, sessionState, SessionState, StateChip, useInfo } from "./kit";
+import { listOf } from "./Changes";
 import { ProjectTasks } from "./Tasks";
 import { Viewer } from "./Viewer";
 import { t } from "../../i18n";
@@ -18,11 +19,7 @@ const COLS: [Col, SessionState[]][] = [["needs", ["needs", "stopped"]], ["workin
 /** Cards a column shows before "Show N more". */
 const CAP = 5;
 const lastMs = (s: SessInfo) => s.last_ms ?? s.created_ms;
-// ponytail: Overview has no prop to change tab, so "Review in Git" clicks the page's own Git tab (the 4th of the
-// project tab list, in the app and in the preview). Upgrade: an onTab prop from Sessions.tsx.
-const toGit = () => document.querySelectorAll<HTMLElement>("[role=tablist] > [role=tab]")[3]?.click();
-
-export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOpenFile, waiting }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
+export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOpenFile, onOpenGit, waiting }: TabProps & { onOpenFile?: (at: string, rel: string) => void }) {
   const { info, act, refresh } = useInfo(ws.slug, onError);
   const [recent, setRecent] = useState<{ root: string; rel: string; at_ms: number }[]>([]);
   const [repos, setRepos] = useState<RepoInfo[]>([]);
@@ -72,7 +69,7 @@ export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOp
   const card = (s: SessInfo) => {
     const st = states.get(s)!, link = state.links[s.name];
     const action = st === "needs" || st === "stopped" ? <button className={`btn btn--sm ${s === gold ? "btn--primary" : "btn--secondary"}`} onClick={() => onOpenSession(s.terminal)}>{t("Open session")}</button>
-      : st === "ready" ? <button className="btn btn--secondary btn--sm" onClick={toGit}>{t("Review in Git")}</button> : null;
+      : st === "ready" ? <button className="btn btn--secondary btn--sm" onClick={() => onOpenGit?.(s.name)}>{t("Review in Git")}</button> : null;
     return (
       <li key={s.name} className={`ov-card ov-card--${st}`}>
         <button className="ov-open" onClick={() => onOpenSession(s.terminal)}>
@@ -83,7 +80,7 @@ export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOp
             {link && <span className="chip chip--neutral in-trunc ov-link" title={t("Started for {x}", { x: link })}>{link}</span>}
           </span>}
         </button>
-        {st !== "merged" && <RowMenu name={s.name} items={[{ label: t("Open session"), run: () => onOpenSession(s.terminal) }, { label: t("Review in Git"), run: toGit }]} />}
+        {st !== "merged" && <RowMenu name={s.name} items={[{ label: t("Open session"), run: () => onOpenSession(s.terminal) }, { label: t("Review in Git"), run: () => onOpenGit?.(s.name) }]} />}
         {action && <div className="ov-acts">{action}</div>}
       </li>
     );
@@ -94,8 +91,8 @@ export function ProjectOverview({ ws, onError, onOpenSession, onNewSession, onOp
       {Object.entries(ws.overlaps).map(([f, ss]) => (
         <div key={f} role="alert" className="ov-alert">
           {icons.alert}
-          <span className="ov-alert-text"><b><span className="mono">{f}</span>{" "}{t("is changed by")}{" "}{ss.join(" and ")}.</b><span className="small">{t("Whoever merges second is replayed on {base} first, and may hit a conflict.", { base: ws.base })}</span></span>
-          <button className="btn btn--secondary btn--sm" onClick={toGit}>{t("Review in Git")}</button>
+          <span className="ov-alert-text"><b><span className="mono">{f}</span>{" "}{t("is changed by")}{" "}{listOf(ss)}.</b><span className="small">{t("Whoever merges second is put on top of the newer {base} first, and may hit a conflict.", { base: ws.base })}</span></span>
+          <button className="btn btn--secondary btn--sm" onClick={() => onOpenGit?.(ss[0])}>{t("Review in Git")}</button>
         </div>
       ))}
 

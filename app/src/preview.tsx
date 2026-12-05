@@ -7,6 +7,7 @@
 //   &many               40 sessions, 13 of them in main (the Git tab with many branches)
 //   &waiting=a,b        those sessions wait for your approval (the "needs" state)
 //   &discard=name       the Git tab opens with that session's discard question (as from a session's ⋯ menu)
+//   &tab=Plan           opens on that tab (Overview, Plan, Files, Git or Settings) instead of Overview
 //   &start=name         New session starts a session with that name at once and returns it (Plan's Start links it)
 //   &tasks=running|failed|none   the "test" task is running / ended with exit 1 / there is no tasks.json
 //   &ondisk             a session rewrites README.md every 4 s ("changed on disk" while you edit it)
@@ -374,23 +375,24 @@ const addSession = (name: string, o: { prompt?: string; track?: string } = {}) =
   return `lantern--${name}`;
 };
 function ProjectPreview() {
-  const [tab, setTab] = React.useState(flags.get("discard") ? "Git" : "Overview"); // &discard: as the session menu's Discard… does
+  const [tab, setTab] = React.useState(flags.get("discard") ? "Git" : flags.get("tab") ?? "Overview"); // &discard: as the session menu's Discard… does
   const [show, setShow] = React.useState<{ at: string; rel: string } | undefined>();
   const [msg, setMsg] = React.useState("");
   const [theme, setTheme] = React.useState("light");
   const [discard, setDiscard] = React.useState(flags.get("discard"));
+  const [picked, setPicked] = React.useState<string | null>(null);
   const [, setV] = React.useState(0);
   // Like the Sessions page: the project is read again every 4 s and after a change, so what the mocks changed shows.
   React.useEffect(() => { bump = () => setV((v) => v + 1); const t = setInterval(bump, 4000); return () => clearInterval(t); }, []);
   const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions: [...sessions], overlaps: overlapsOf(sessions), escalations: [] } as any;
-  const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), waiting: (s: { name: string }) => waitingOn.has(s.name),
+  const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), waiting: (s: { name: string }) => waitingOn.has(s.name), onOpenGit: (s?: string) => { setTab("Git"); setDiscard(null); setPicked(s ?? null); },
     onNewSession: (o?: { prompt?: string; track?: string }) => { setMsg(`new session ${JSON.stringify(o ?? {})}`); const n = flags.get("start"); return n ? Promise.resolve(addSession(n, o)) : undefined; } };
   const openFile = (at: string, rel: string) => { setShow({ at, rel }); setTab("Files"); };
   React.useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   return <div className="app" data-theme={theme} style={{ gridTemplateColumns: "minmax(0,1fr)", gridTemplateRows: "44px minmax(0,1fr)" }}>
-    <div className="row" style={{ padding: "0 12px" }}><div className="sx-tabs" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setDiscard(null); }}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
+    <div className="row" style={{ padding: "0 12px" }}><div className="sx-tabs" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setDiscard(null); setPicked(null); }}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
     <div style={{ display: "flex", minHeight: 0, minWidth: 0 }}><div className="content" style={{ flex: 1 }}>
-      {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} discard={discard} onChanged={() => bump()} onSaveWorkflow={(n) => setMsg(`harness job from ${n}`)} onDiscarded={(s) => { setDiscard(null); setMsg(`discarded ${s.name}`); }} />
+      {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} picked={picked} discard={discard} onChanged={() => bump()} onSaveWorkflow={(n) => setMsg(`harness job from ${n}`)} onDiscarded={(s) => { setDiscard(null); setMsg(`discarded ${s.name}`); }} />
         : <P.ProjectSettings {...p} onChanged={() => bump()} onRemoved={() => setMsg("removed lantern")} />}
     </div><P.FilePanel onError={setMsg} /></div>
   </div>;

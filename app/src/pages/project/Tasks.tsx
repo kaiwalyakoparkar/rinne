@@ -6,7 +6,7 @@ import { t, t as tr } from "../../i18n";
 
 /** The repo's .vscode/tasks.json. A task starts only on your click; its exact command is shown first when it is new or
  * changed. No card of its own: it sits in Overview's folders box and in the Sessions page's Tasks dialog. */
-export function ProjectTasks({ slug, onError }: { slug: string; onError: (m: string) => void }) {
+export function ProjectTasks({ slug, onError, bare }: { slug: string; onError: (m: string) => void; /** In a dialog already titled Tasks: no heading of its own, and it says so when there are none. */ bare?: boolean }) {
   const [list, setList] = useState<TaskInfo[] | null>(null);
   const [bad, setBad] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -24,11 +24,13 @@ export function ProjectTasks({ slug, onError }: { slug: string; onError: (m: str
     } catch (e) { onError(failed(`run ${label}`, e)); } finally { setBusy(""); }
   }
   const stop = async (label: string) => { try { await proj.taskStop(slug, label); } catch (e) { onError(failed(`stop ${label}`, e)); } refresh(); };
-  if (bad) return <div className="ov-tasks"><h2>{t("Tasks")}</h2><p className="small" role="alert" style={{ color: "var(--danger)" }}>{bad}</p></div>;
-  if (!list?.length) return null; // no .vscode/tasks.json: nothing to say
+  const head = bare ? null : <h2>{t("Tasks")}</h2>;
+  if (bad) return <div className="ov-tasks">{head}<p className="small" role="alert" style={{ color: "var(--danger)" }}>{bad}</p></div>;
+  // No .vscode/tasks.json: nothing to say, except in the dialog that was opened to show them.
+  if (!list?.length) return bare && list ? <p className="small">{t("Tasks from the repo’s .vscode/tasks.json show here. A repo without that file has none.")}</p> : null;
   return (
     <div className="ov-tasks">
-      <h2>{t("Tasks")}</h2>
+      {head}
       <p className="small">{t("From .vscode/tasks.json. They run in your own repo folder, only when you click.")}</p>
       <ul className="ov-tasklist">
         {list.map((t) => {
