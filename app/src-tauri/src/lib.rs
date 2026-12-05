@@ -479,6 +479,7 @@ pub fn run() {
             setup::github_login_close,
             setup::project_context,
             selftest::selftest_enabled,
+            selftest::selftest_only,
             selftest::selftest_repo,
             selftest::selftest_hook,
             selftest::selftest_read_hook_answer,

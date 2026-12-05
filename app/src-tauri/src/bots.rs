@@ -455,17 +455,17 @@ pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, 
     start(&st, &slug, How::Continue).await
 }
 
-/// Running, unless you stopped it: that stays your call.
-pub(crate) async fn ensure_started(st: &AppState, slug: &str) -> Result<(), String> {
+/// Running, unless you stopped it: that stays your call. true = it was not running and was started now.
+pub(crate) async fn ensure_started(st: &AppState, slug: &str) -> Result<bool, String> {
     if stopped(slug) {
         let name = bots::read(&home(), slug).map(|b| b.name).unwrap_or_else(|_| slug.into());
         return Err(format!("You stopped {name}. Start it on the Bots page and it carries on."));
     }
     let _g = start_lock(slug).lock_owned().await;
-    if term_status(st, slug).await?.0 != "live" {
-        start_now(st, slug, How::Continue).await?;
+    if term_status(st, slug).await?.0 == "live" {
+        return Ok(false);
     }
-    Ok(())
+    start_now(st, slug, How::Continue).await.map(|_| true)
 }
 
 /// Every 10 s: a bot that is not running and that you did not stop is started again, at most once a minute each (a
@@ -487,8 +487,10 @@ pub fn keep_running(app: tauri::AppHandle) {
                     if tried.contains_key(&slug) {
                         continue;
                     }
-                    tried.insert(slug.clone(), std::time::Instant::now());
-                    let _ = ensure_started(&st, &slug).await;
+                    // Found running after all (you just started it) = not a try; a start or a failure is.
+                    if ensure_started(&st, &slug).await.unwrap_or(true) {
+                        tried.insert(slug, std::time::Instant::now());
+                    }
                 }
             }
             tokio::time::sleep(Duration::from_secs(10)).await;

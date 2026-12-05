@@ -15,6 +15,12 @@ pub fn selftest_enabled() -> bool {
     enabled()
 }
 
+/// RINNE_SELFTEST_ONLY: a pattern; only the steps whose name matches it run.
+#[tauri::command]
+pub fn selftest_only() -> Option<String> {
+    enabled().then(|| std::env::var("RINNE_SELFTEST_ONLY").ok()).flatten()
+}
+
 /// A throwaway git repo for the test, under RINNE_HOME.
 #[tauri::command(async)]
 pub fn selftest_repo() -> Result<String, String> {
