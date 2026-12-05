@@ -6,7 +6,7 @@ boards). Where this spec and the canvas disagree, the canvas wins. Loop design f
 https://github.com/Siddhant-Goswami/harness-engineering-2 (`loop.py`, `agents.py`, `verifier/score.py`); that repo
 has no licence, so we copy its ideas, not its code. Items marked **VERIFY** are assumptions not yet checked.
 
-Draft 3 replaces draft 2 ("Gravitee Harness"): Orbit, FFB, Google sign-in and Gemini are out of v1.
+Draft 3 replaces draft 2: Google sign-in and Gemini are out of v1.
 
 ## 1. Decisions taken in this draft
 
@@ -256,11 +256,13 @@ rinne/
 ## 12. Open questions
 
 - Q1 Whose account pays for loop runs? Default: each person's own Claude plan; loops pause at usage limits.
-- Q2 Terms: bulk unattended `claude -p` runs and bots on a personal subscription. Someone at Gravitee to check
-  against Anthropic's terms, and whether company seats are wanted instead.
+- Q2 Terms (checked 2026-12-05 against https://code.claude.com/docs/en/legal-and-compliance): each person signs
+  in to the unmodified `claude` binary with their own plan, which that page allows; Rinne never collects, stores or
+  passes on Claude credentials. Plan limits "assume ordinary, individual usage", and the page says nothing about
+  unattended `claude -p` loops or always-on bots, so heavy use is each person's call; ask Anthropic if in doubt.
 - Q3 Pin herdr-core by commit, or ask upstream for tagged releases?
-- Q4 Who maintains the Rust backend after v1? If nobody on the team writes Rust, T1 is the decision to revisit.
-- Q5 Licence for Rinne itself (canvas open item 9).
+- Q4 Who maintains the Rust backend after v1? If that becomes the bottleneck, T1 is the decision to revisit.
+- Q5 Licence: settled, FSL-1.1-ALv2 (LICENSE.md).
 - Q6 When a Developer ID is available, re-enable the hardened runtime for the scorer and lock the vault key to
   the app (A10).
 
