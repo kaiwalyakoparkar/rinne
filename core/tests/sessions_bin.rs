@@ -118,7 +118,7 @@ fn at_menu_lists_matching_sessions_first_then_files() {
     for s in ["one", "feature-1", "docs", "feat"] {
         ws.new_session(s, "").unwrap();
     }
-    for f in ["src/feature-flags.ts", "src/feat.rs", "docs/the-features.md", "fix/ea.txt", "main.rs"] {
+    for f in ["src/feature-flags.ts", "src/feat.rs", "docs/the-features.md", "fix/ea.txt", "main.rs", "src/ApiService.java", "src/ApiServiceImpl.java", "src/apiservice-ui.ts"] {
         std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
         std::fs::write(r.join(f), "x").unwrap();
     }
@@ -130,10 +130,13 @@ fn at_menu_lists_matching_sessions_first_then_files() {
         c.stdin.take().unwrap().write_all(serde_json::json!({"query": query, "cwd": r}).to_string().as_bytes()).unwrap();
         String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
     };
-    // The session first, then names that start with it, have it, paths that have it, letters in order.
-    // Sessions first, the closest name on top; then names that start with it, have it, paths that have it, letters in order.
-    assert_eq!(menu("one", "Fea"), ["feat", "feature-1", "src/feat.rs", "src/feature-flags.ts", "docs/the-features.md", "fix/ea.txt"]);
+    // Sessions first, the closest name on top; then names that start with it, have it, paths that have it, names with
+    // its letters in order (fix/ea.txt has them only across its path).
+    assert_eq!(menu("one", "Fea"), ["feat", "feature-1", "src/feat.rs", "src/feature-flags.ts", "docs/the-features.md"]);
     assert_eq!(menu("one", "./src/f"), ["src/feat.rs", "src/feature-flags.ts"]);
+    // A capital asks for that case, the exact name first.
+    assert_eq!(menu("one", "ApiService"), ["src/ApiService.java", "src/ApiServiceImpl.java", "src/apiservice-ui.ts"]);
+    assert_eq!(menu("one", "asimpl"), ["src/ApiServiceImpl.java"]);
     // Not yourself; with nothing typed, every other session and then the shortest paths.
     let all = menu("feature-1", "");
     assert_eq!(all[..5], ["one", "docs", "feat", "fix/", "src/"]);

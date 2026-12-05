@@ -133,8 +133,10 @@ fn news(ws: &Workspace, me: &str) {
 fn files(ws: Option<Workspace>, me: &str) {
     let mut input = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
-    let q = serde_json::from_str::<Value>(&input).ok().and_then(|v| v["query"].as_str().map(str::to_lowercase)).unwrap_or_default();
-    let q = q.strip_prefix("./").unwrap_or(&q);
+    let typed = serde_json::from_str::<Value>(&input).ok().and_then(|v| v["query"].as_str().map(str::to_owned)).unwrap_or_default();
+    let typed = typed.strip_prefix("./").unwrap_or(&typed);
+    let q = typed.to_lowercase();
+    let q = q.as_str();
     let mut out: Vec<String> = ws.map(|w| w.active().unwrap_or_default()).unwrap_or_default().into_iter()
         .filter(|s| s.name != me && s.kind != "shell" && s.name.to_lowercase().starts_with(q))
         .map(|s| s.name).collect();
@@ -147,19 +149,36 @@ fn files(ws: Option<Workspace>, me: &str) {
         paths.insert(f);
         paths.extend(f.match_indices('/').map(|(i, _)| &f[..=i])); // its folders, as "src/"
     }
-    // ponytail: four tiers (name starts with it, name has it, path has it, letters in order), shorter first.
-    let mut hits: Vec<(u8, usize, &str)> = paths.into_iter().filter_map(|p| {
+    // A capital letter asks for that case, as in Claude Code's own list: matches in that case first, the rest after.
+    let caps = typed.chars().any(char::is_uppercase);
+    let mut hits: Vec<_> = paths.into_iter().filter_map(|p| {
         let l = p.to_lowercase();
+        let (t, gap) = rank(&l, q)?;
+        let (t, gap) = if caps { rank(p, typed).unwrap_or((t + 4, gap)) } else { (t, gap) };
         let name = l.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
-        let mut rest = l.chars();
-        let tier = if name.starts_with(q) { 0 } else if name.contains(q) { 1 } else if l.contains(q) { 2 }
-            else if q.chars().all(|c| rest.any(|x| x == c)) { 3 } else { return None };
-        Some((tier, p.len(), p))
+        let exact = !q.is_empty() && (name == q || name.split('.').next() == Some(q)); // README.md for "readme"
+        Some((t, !exact, gap, p.len(), p))
     }).collect();
     hits.sort();
-    out.extend(hits.into_iter().map(|h| h.2.to_owned()));
+    out.extend(hits.into_iter().map(|h| h.4.to_owned()));
     out.truncate(15); // all Claude Code shows
     println!("{}", out.join("\n"));
+}
+
+/// How `p` matches `q`: 0 its name starts with it, 1 its name has it, 2 its path has it, 3 its letters in order within
+/// the name (within the path when `q` has a '/'), with where the last of them falls: sooner is better.
+/// ponytail: no fzf-style scoring; earliest end, then shortest path. Score word starts if names still rank badly.
+fn rank(p: &str, q: &str) -> Option<(u8, usize)> {
+    let name = p.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    if name.starts_with(q) { return Some((0, 0)) }
+    if name.contains(q) { return Some((1, 0)) }
+    if p.contains(q) { return Some((2, 0)) }
+    let mut at = if q.contains('/') { p } else { name }.char_indices();
+    let mut end = 0;
+    for c in q.chars() {
+        end = at.find(|&(_, x)| x == c)?.0;
+    }
+    Some((3, end))
 }
 
 /// Untracked files that aren't ignored. Listing them walks the whole copy (half a second in a 23,000-file repo), too slow
