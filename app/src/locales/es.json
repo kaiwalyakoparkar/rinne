@@ -2593,5 +2593,18 @@
  "Last commit": "Último commit",
  "This folder": "Esta carpeta",
  "1 line changed": "1 línea cambiada",
- "{n} lines changed": "{n} líneas cambiadas"
+ "{n} lines changed": "{n} líneas cambiadas",
+ "Updated to {to}": "Actualizado a {to}",
+ "What’s new": "Novedades",
+ "Rinne {version} · couldn’t download": "Rinne {version} · no se pudo descargar",
+ "Restarting…": "Reiniciando…",
+ "Rinne {version} is ready": "Rinne {version} está listo",
+ "Rinne {version}": "Rinne {version}",
+ "Updated": "Actualizado",
+ "What’s new in {to}": "Novedades de {to}",
+ "You were on {from}": "Antes tenías {from}",
+ "You have {current} · released {date}": "Tienes {current} · publicada el {date}",
+ "Full notes on GitHub": "Notas completas en GitHub",
+ "Rinne closes and opens again in a few seconds. Your sessions keep running.": "Rinne se cierra y vuelve a abrirse en unos segundos. Tus sesiones siguen en marcha.",
+ "Restart to update": "Reiniciar para actualizar"
 }

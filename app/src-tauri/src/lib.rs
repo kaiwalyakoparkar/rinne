@@ -29,6 +29,7 @@ mod selftest;
 mod sessions;
 mod setup;
 mod tables;
+mod update;
 mod workflows;
 
 /// hc instance for this Rinne home: "rinne" for ~/Rinne, a separate one per RINNE_HOME so terminal names from
@@ -343,11 +344,13 @@ pub fn run() {
             native::keep_awake(app.handle().clone());
             panel::run(app.handle().clone());
             app.manage(browser::Browser::default());
+            update::init(app.handle());
             // Not when another Rinne owns this data folder (the gate socket): its timer already runs these schedules.
             if app.state::<gate::GateStatus>().0.is_none() {
                 flow::init();
                 schedule::run(app.handle().clone());
                 github::run(app.handle().clone());
+                update::run(app.handle().clone());
             }
             Ok(())
         })
@@ -609,7 +612,11 @@ pub fn run() {
             browser::browser_close,
             browser::browser_external,
             browser::browser_clear,
-            github::schedule_github
+            github::schedule_github,
+            update::update_status,
+            update::update_check,
+            update::update_install,
+            update::update_dismiss
         ];
             // Windows other than the main one get only their own commands (panel::may_invoke).
             move |inv: tauri::ipc::Invoke| {

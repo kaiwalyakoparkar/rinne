@@ -3,6 +3,7 @@ import { needYou, Route, useNav } from "./nav";
 import { STATUS } from "../status";
 import { keyLabel, shortcuts, usePrefs } from "../prefs";
 import { t } from "../i18n";
+import { UpdatePill } from "./Update";
 
 const I = (d: string[], extra?: ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
@@ -46,6 +47,8 @@ export const icons = {
   gear: I(["M12 2.25v2.85M12 18.9v2.85M2.25 12h2.85M18.9 12h2.85M5.1 5.1l2 2M16.9 16.9l2 2M5.1 18.9l2-2M16.9 7.1l2-2"], <><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="6.9" /></>),
   down: I(["M7 10l5 5 5-5"]),
   enter: I(["M19 5v6a3 3 0 0 1-3 3H6M10 10l-4 4 4 4"]),
+  shield: I(["M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z", "M9 12l2 2 4-4"]),
+  external: I(["M8 16L16 8M9 8h7v7"]),
 };
 
 /** Native traffic lights sit over the left of this bar (titleBarStyle Overlay); the bar is the drag region. */
@@ -54,7 +57,8 @@ export function TitleBar({ title }: { title: string }) {
     <div className="titlebar" data-tauri-drag-region style={{ height: 40, display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", padding: "0 16px 0 84px", background: "var(--surface-2)", borderBottom: "1px solid var(--line)", color: "var(--ink-2)" }}>
       <span data-tauri-drag-region />
       <div data-tauri-drag-region style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
-      <span data-tauri-drag-region />
+      {/* Only the empty space drags: the pill and its popover have no drag attribute, so they stay clickable. */}
+      <div data-tauri-drag-region style={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}><UpdatePill /></div>
     </div>
   );
 }

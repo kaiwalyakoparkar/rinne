@@ -2593,5 +2593,18 @@
  "Last commit": "आख़िरी कमिट",
  "This folder": "यह फ़ोल्डर",
  "1 line changed": "1 लाइन बदली",
- "{n} lines changed": "{n} लाइनें बदलीं"
+ "{n} lines changed": "{n} लाइनें बदलीं",
+ "Updated to {to}": "{to} पर अपडेट हो गया",
+ "What’s new": "नया क्या है",
+ "Rinne {version} · couldn’t download": "Rinne {version} · डाउनलोड नहीं हो सका",
+ "Restarting…": "फिर से शुरू हो रहा है…",
+ "Rinne {version} is ready": "Rinne {version} तैयार है",
+ "Rinne {version}": "Rinne {version}",
+ "Updated": "अपडेट हो गया",
+ "What’s new in {to}": "{to} में नया क्या है",
+ "You were on {from}": "पहले आपके पास {from} था",
+ "You have {current} · released {date}": "आपके पास {current} है · {date} को जारी",
+ "Full notes on GitHub": "पूरे नोट्स GitHub पर",
+ "Rinne closes and opens again in a few seconds. Your sessions keep running.": "Rinne बंद होकर कुछ सेकंड में फिर खुल जाएगा। आपके सेशन चलते रहेंगे।",
+ "Restart to update": "अपडेट के लिए फिर से शुरू करें"
 }
