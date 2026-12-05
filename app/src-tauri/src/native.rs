@@ -310,7 +310,7 @@ pub fn app_notify(app: AppHandle, title: String, body: String, kind: Option<Stri
 /// back on. Sending meanwhile still returns ok, the banner is just dropped. With `ask` and "unknown", asks macOS and
 /// waits (up to two minutes) for the answer. An ad-hoc signed build is refused that request (UNErrorDomain 1) and
 /// reads back "unknown" even once allowed; its first notification is what shows the Allow prompt, so callers send on
-/// anything but "denied". "denied" is only seen when the bundle is signed as io.gravitee.rinne (tauri.conf.json).
+/// anything but "denied". "denied" is only seen when the bundle is signed as com.kaiwalyakoparkar.rinne (tauri.conf.json).
 #[tauri::command]
 pub async fn notify_permission(ask: bool) -> String {
     #[cfg(target_os = "macos")]

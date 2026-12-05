@@ -227,7 +227,7 @@ async fn verify(app: &Path, version: &str) -> Result<(), String> {
     let bad = |_| "The downloaded update did not pass its signature check, so it was not installed.".to_string();
     exec(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app), 120).await.map_err(bad)?;
     let req = exec(Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(app), 30).await.map_err(bad)?;
-    if !req.contains(r#"identifier "io.gravitee.rinne""#) {
+    if !req.contains(r#"identifier "com.kaiwalyakoparkar.rinne""#) {
         return Err(bad(String::new()));
     }
     let plist = app.join("Contents/Info.plist");
