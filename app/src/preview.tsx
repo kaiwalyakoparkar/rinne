@@ -4,6 +4,7 @@
 // Query flags for the project tabs (app/tests/tabs uses them; combine with &):
 //   ?project            the five project tabs of "lantern" on their own (no query: the whole app)
 //   &empty              an empty project: no sessions, tracks, plan, todos, notes, recent or added files, folders, tasks
+//   &many               40 sessions, 13 of them in main (the Git tab with many branches)
 //   &waiting=a,b        those sessions wait for your approval (the "needs" state)
 //   &discard=name       the Git tab opens with that session's discard question (as from a session's ⋯ menu)
 //   &start=name         New session starts a session with that name at once and returns it (Plan's Start links it)
@@ -344,6 +345,8 @@ if (flags.has("project") && flags.has("empty")) {
   handlers.project_recent = () => [];
   handlers.task_list = () => [];
 }
+// ?project&many: 40 sessions (the Git tab's map with many branches): 33 more, a third of them already in main.
+if (flags.has("project") && flags.has("many")) for (let i = 1; i <= 33; i++) sessions.push({ name: `task-${i}`, task: `Task ${i}: tidy part ${i} of the uploader`, status: i % 3 ? "active" : "merged", created_ms: now - i * 5 * 3600e3, terminal: `lantern--task-${i}`, state: i % 4 === 1 ? "live" : null, activity: i % 4 === 1 ? "working" : null, changes: i % 3 && i % 5 ? [`src/part-${i}.ts`] : [], ahead: i % 3 ? i % 4 : 0, copy: "", track: "" } as any);
 /** A session writes `rel` (the Viewer's 3 s look at the file's time sees it). */
 const disk = (rel: string, text = `${pFiles[rel] ?? ""}Edited by a session.\n`) => { pFiles[rel] = text; pStamp++; };
 if (flags.has("ondisk")) setInterval(() => disk("README.md"), 4000);
