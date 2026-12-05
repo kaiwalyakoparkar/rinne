@@ -1,47 +1,126 @@
 // Overview tab: .impeccable/plans/project-tabs/inventory-overview.md (OV-*) and the Tasks panel it holds (TK-*).
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { called, control, gone, hidden, near, newSessionAsked, notCalled, openTab, sawMsg, selectedTab, setup, shows } from "./helper.mjs";
+import { called, card, control, gone, hidden, near, newSessionAsked, notCalled, openTab, preview, sawMsg, selectedTab, setup, shows, until } from "./helper.mjs";
 
 setup();
 const slug = "lantern";
-const open = (flags) => openTab("Overview", flags);
+const open = (flags, opts) => openTab("Overview", flags, opts);
+// The board by state: track chips on top ("All tracks 7"), track editing behind "Edit tracks" with a ··· menu per
+// track, sessions as cards in four columns headed "Needs you 0", "Working 1", "Finished 4", "In main 2".
+const chip = (page, name) => page.getByRole("button", { name, exact: true });
+const editTracks = (page) => page.getByRole("button", { name: "Edit tracks" }).click();
+/** Picks `item` in the ··· menu of `name` (a track, a session, a folder). */
+async function menu(page, name, item) {
+  await page.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
 
 describe("tracks and their sessions", () => {
-  test("OV-13, OV-10, OV-11, OV-12: each track lists its sessions with title, phase link, age and state", async () => {
+  test("OV-13, OV-10, OV-11, OV-12: track chips count their sessions; each card shows title, state, name, age and phase link", async () => {
     const page = await open();
-    for (const h of ["src/upload/", "Docs", "src/search/", "Other sessions"]) await shows(page.getByRole("heading", { name: h, exact: true }));
+    for (const c of ["All tracks 7", "src/upload/ 3", "Docs 0", "src/search/ 1", "No track 3"]) await shows(chip(page, c));
+    assert.equal(await chip(page, "src/upload/ 3").getAttribute("title"), "Works in src/upload");
+    await editTracks(page);
+    for (const h of ["src/upload/", "Docs", "src/search/"]) await shows(page.getByRole("heading", { name: h, exact: true }));
     await shows(page.getByText("Works in src/upload"));
-    await shows(page.getByText("Not in a track"));
     await shows(near(page, "Docs", "No sessions yet."));
     const upload = page.getByRole("button", { name: /Upload crash on missing cache folder/ });
-    assert.match(await upload.textContent(), /Phase 1: Read the code.*1h.*Working/);
+    assert.match(await upload.textContent(), /Working.*upload-bug.*1h.*src\/upload\/.*Phase 1: Read the code/);
     await shows(page.getByTitle("Started for Phase 1: Read the code"));
-    await shows(page.getByRole("button", { name: /Retry busy-cache uploads.*3d.*Stopped/ }));
-    await shows(page.getByRole("button", { name: /Issue triage: #452.*Merged/ })); // merged is listed, discarded is not
+    await shows(page.getByRole("button", { name: /Retry busy-cache uploads.*Ready to merge.*cache-retry.*3d/ })); // stopped, with work not in main
+    await shows(page.getByRole("button", { name: /Issue triage: #452.*In main/ })); // merged is listed, discarded is not
   });
 
-  test("OV-12: a session waiting for approval says Needs you", async () => {
+  test("OV-13: a track chip shows only that track's sessions; a track with none says so", async () => {
+    const page = await open();
+    await chip(page, "No track 3").click();
+    assert.equal(await chip(page, "No track 3").getAttribute("aria-pressed"), "true");
+    await shows(page.getByRole("button", { name: /Update the config docs/ }));
+    await hidden(page.getByRole("button", { name: /Upload crash on missing cache folder/ }));
+    await chip(page, "Docs 0").click();
+    await shows(page.getByText("No sessions in Docs yet."));
+    await chip(page, "All tracks 7").click();
+    await shows(page.getByRole("button", { name: /Upload crash on missing cache folder/ }));
+  });
+
+  test("board: four columns by state, in order; an empty column says so", async () => {
+    const page = await open();
+    for (const h of ["Needs you 0", "Working 1", "Finished 4", "In main 2"]) await shows(page.getByRole("heading", { name: h, exact: true }));
+    await shows(card(page, "Needs you 0").getByText("Nothing needs you."));
+    await shows(card(page, "Working 1").getByRole("button", { name: /Upload crash on missing cache folder/ }));
+    const done = await card(page, "Finished 4").locator(".ov-title").allTextContents(); // Ready to merge first, then Finished
+    assert.equal(done.at(-1), "issue-triage: #453 search fails when the file is over 2 GB");
+    await shows(card(page, "In main 2").getByRole("button", { name: /Spike: stream uploads in chunks/ }));
+    await hidden(page.getByRole("button", { name: "Open session" })); // nothing waits: no gold button
+  });
+
+  test("OV-12: a session waiting for approval says Needs you and gets the one gold Open session", async () => {
     const page = await open("waiting=upload-bug");
     await shows(page.getByRole("button", { name: /Upload crash on missing cache folder.*Needs you/ }));
+    const go = card(page, "Needs you 1").getByRole("button", { name: "Open session", exact: true });
+    assert.match(await go.getAttribute("class"), /btn--primary/);
+    await go.click();
+    await sawMsg(page, "open lantern--upload-bug");
+    await shows(card(page, "Working 0").getByText("No session is working."));
   });
 
-  test("OV-10: a session row opens that session", async () => {
+  test("OV-10: a session card opens that session, also from its ··· menu", async () => {
     const page = await open();
     await page.getByRole("button", { name: /Upload crash on missing cache folder/ }).click();
     await sawMsg(page, "open lantern--upload-bug");
+    await menu(page, "docs-fix", "Open session");
+    await sawMsg(page, "open lantern--docs-fix");
   });
 
-  test("OV-09: +Session on a track asks for a new session in that track", async () => {
+  test("board: Review in Git on a session ready to merge opens the Git tab", async () => {
     const page = await open();
-    await control(page, "Docs", "Session").click();
+    await card(page, "Finished 4").getByRole("button", { name: "Review in Git" }).first().click();
+    assert.equal(await selectedTab(page).textContent(), "Git");
+  });
+
+  test("board: two sessions changing one file stay visible as an alert that leads to Git", async () => {
+    const page = await open();
+    const alert = page.getByRole("alert").filter({ hasText: "src/config/defaults.ts" });
+    await shows(alert);
+    assert.match(await alert.textContent(), /is changed by upload-bug and docs-fix\..*may hit a conflict/);
+    await alert.getByRole("button", { name: "Review in Git" }).click();
+    assert.equal(await selectedTab(page).textContent(), "Git");
+  });
+
+  test("board: a long column shows five cards and Show N more", async () => {
+    const page = await open();
+    for (const n of ["a1", "a2", "a3", "a4", "a5", "a6"]) await preview(page, (pv, x) => pv.addSession(x), n);
+    const col = card(page, "Working 7");
+    await shows(col);
+    await until(async () => (await col.locator(".ov-card").count()) === 5, "the column does not stop at five cards");
+    await col.getByRole("button", { name: "Show 2 more" }).click();
+    assert.equal(await col.locator(".ov-card").count(), 7);
+    await col.getByRole("button", { name: "Show fewer" }).click();
+    assert.equal(await col.locator(".ov-card").count(), 5);
+  });
+
+  test("board: at 760 px the columns stack in order Needs you, Working, Finished, In main", async () => {
+    const page = await open("", { width: 760 });
+    const at = [];
+    for (const h of ["Needs you 0", "Working 1", "Finished 4", "In main 2"]) at.push(await page.getByRole("heading", { name: h, exact: true }).boundingBox());
+    assert.ok(at.every((b, i) => i === 0 || (b.y > at[i - 1].y && Math.abs(b.x - at[0].x) < 2)), JSON.stringify(at));
+    await shows(page.getByRole("button", { name: "New session", exact: true }));
+  });
+
+  test("OV-09: New session starts in the track whose chip is picked", async () => {
+    const page = await open();
+    await chip(page, "Docs 0").click();
+    await page.getByRole("button", { name: "New session", exact: true }).click();
     assert.deepEqual(await newSessionAsked(page), { track: "Docs" });
-    await control(page, "Other sessions", "Session").click();
+    await chip(page, "No track 3").click();
+    await page.getByRole("button", { name: "New session", exact: true }).click();
     assert.deepEqual(await newSessionAsked(page), { track: "" });
   });
 
   test("OV-01, OV-02, OV-03, OV-04: New track makes a track; Cancel and Escape close the form", async () => {
     const page = await open();
+    await editTracks(page);
     await page.getByRole("button", { name: "New track" }).click();
     const make = page.getByRole("button", { name: "Make track" });
     assert.ok(await make.isDisabled(), "Make track waits for a name");
@@ -50,6 +129,7 @@ describe("tracks and their sessions", () => {
     await make.click();
     await called(page, "project_track", { slug, from: "", to: "Uploads", folder: "src/x" });
     await shows(page.getByRole("heading", { name: "Uploads", exact: true }));
+    await shows(chip(page, "Uploads 0"));
     await gone(page.getByLabel("Track name"));
     await page.getByRole("button", { name: "New track" }).click();
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -61,6 +141,7 @@ describe("tracks and their sessions", () => {
 
   test("OV-03: a refused track keeps the form open and says why", async () => {
     const page = await open();
+    await editTracks(page);
     await page.getByRole("button", { name: "New track" }).click();
     await page.getByLabel("Track name").fill("Docs");
     await page.getByRole("button", { name: "Make track" }).click();
@@ -70,7 +151,8 @@ describe("tracks and their sessions", () => {
 
   test("OV-05, OV-03: Edit renames a track", async () => {
     const page = await open();
-    await control(page, "Docs", "Edit").click();
+    await editTracks(page);
+    await menu(page, "Docs", "Edit");
     const name = page.getByLabel("Track name");
     assert.equal(await name.inputValue(), "Docs");
     await name.fill("Docs2");
@@ -81,15 +163,17 @@ describe("tracks and their sessions", () => {
 
   test("OV-06, OV-07, OV-08: Delete asks first; Keep keeps, Delete removes the track", async () => {
     const page = await open();
-    await control(page, "Docs", "Delete").click();
+    await editTracks(page);
+    await menu(page, "Docs", "Delete");
     await shows(page.getByText("Delete the track? Its sessions stay."));
-    await page.getByRole("button", { name: "Keep" }).click();
+    await page.getByRole("menuitem", { name: "Keep" }).click();
     await gone(page.getByText("Delete the track? Its sessions stay."));
     await notCalled(page, "project_track");
-    await control(page, "Docs", "Delete").click();
-    await control(page, "Delete the track? Its sessions stay.", "Delete").click();
+    await menu(page, "Docs", "Delete");
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await called(page, "project_track", { slug, from: "Docs", to: "", folder: "" });
     await gone(page.getByRole("heading", { name: "Docs", exact: true }));
+    await gone(chip(page, "Docs 0"));
   });
 });
 
@@ -224,7 +308,7 @@ describe("todos", () => {
   test("OV-27, OV-28: Edit changes a todo; Escape and a blank text change nothing", async () => {
     const page = await open();
     const todo = "Ask about the 2 GB limit";
-    await page.getByText(todo, { exact: true }).hover();
+    await page.getByText(todo, { exact: true }).hover({ position: { x: 4, y: 4 } }); // its start: Edit and Remove show over its end
     await control(page, todo, "Edit").click();
     const input = page.getByRole("textbox", { name: "Edit item" });
     assert.equal(await input.inputValue(), todo);
@@ -322,12 +406,16 @@ describe("files and folders", () => {
     assert.equal(pick.options.directory, true);
     await called(page, "project_attach", { slug, path: "/Users/you/code/shared-lib" });
     await shows(page.getByTitle("/Users/you/code/shared-lib"));
-    await control(page, "harbor", "Remove").click();
+    await menu(page, "harbor", "Remove"); // in the ··· menu, which says first that the folder itself stays
+    await shows(page.getByText("Remove harbor from this project? The folder itself stays."));
+    await notCalled(page, "project_unattach");
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await called(page, "project_unattach", { slug, path: "/Users/you/code/harbor" });
     await gone(page.getByTitle("/Users/you/code/harbor"));
     await shows(page.getByTitle("/Users/you/code/shared-lib"));
-    assert.equal(await control(page, "shared-lib", "Remove").getAttribute("title"), "The folder itself stays");
-    await control(page, "shared-lib", "Remove").click();
+    await menu(page, "shared-lib", "Remove");
+    await shows(page.getByText("Remove shared-lib from this project? The folder itself stays."));
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await shows(page.getByText("Other folders new sessions may read. Changes there wait for your approval."));
   });
 
@@ -343,10 +431,16 @@ describe("files and folders", () => {
 });
 
 describe("states", () => {
-  test("OV states: an empty project explains each card", async () => {
+  test("OV states: an empty project explains each card and offers one New session", async () => {
     const page = await open("empty");
-    await shows(page.getByRole("heading", { name: "Other sessions" }));
-    await shows(page.getByText("No sessions yet."));
+    await shows(page.getByRole("heading", { name: "No sessions yet", exact: true }));
+    await shows(page.getByText(/^A session is Claude Code working in its own copy of the repo/));
+    await hidden(page.getByRole("heading", { name: "Working 0" })); // no empty board
+    await hidden(page.getByRole("group", { name: "Tracks" })); // no chips without tracks
+    const go = page.getByRole("button", { name: "New session", exact: true });
+    assert.equal(await go.count(), 1);
+    await go.click();
+    assert.deepEqual(await newSessionAsked(page), { track: "" });
     await shows(page.getByText("No plan yet. Make one on the Plan tab."));
     await shows(page.getByRole("heading", { name: "Todos 0 open" }));
     await shows(page.getByText("No changed files."));
