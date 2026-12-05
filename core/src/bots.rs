@@ -187,6 +187,8 @@ pub struct Entry {
     pub unread: bool,
     /// Time of the newest reply you have seen (transcript timestamp).
     pub seen: String,
+    /// You stopped it. A bot runs by itself (Rinne starts it and starts it again) until you do.
+    pub stopped: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

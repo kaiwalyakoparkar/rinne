@@ -102,7 +102,7 @@ export function Roster({ bots, folders, channels, sel, channel, waitingFor, onCh
           <span className="sx-text">
             <span className="row" style={{ gap: 6 }}><b className="sx-trunc" style={{ fontWeight: b.unread ? 700 : 600 }}>{b.name}</b>
               {b.muted && <span className="small" title={t("Muted: no notices")}>{t("muted")}</span>}{b.hidden && <span className="small">{t("hidden")}</span>}
-              <span className="sx-meta" style={{ marginLeft: "auto", color: s === "needs" ? "var(--warn)" : undefined }}>{s === "idle" || s === "new" || s === "stopped" ? (b.last_at ? since(+new Date(b.last_at)) : "") : STATUS[s].label}</span></span>
+              <span className="sx-meta" style={{ marginLeft: "auto", color: s === "needs" ? "var(--warn)" : undefined }}>{s === "idle" || s === "new" || s === "starting" ? (b.last_at ? since(+new Date(b.last_at)) : "") : STATUS[s].label}</span></span>
             <span className="row" style={{ gap: 6 }}><span className="small sx-trunc" style={{ flex: 1, color: s === "needs" ? "var(--warn)" : undefined }}>{line}</span>
               {b.queued > 0 && <span className="chip chip--neutral" title={t("{queued} waiting to be sent", { queued: b.queued })}>{b.queued}</span>}
               {b.unread && <span className="dot" role="img" aria-label={t("Unread")} style={{ background: "var(--accent)" }} />}</span>

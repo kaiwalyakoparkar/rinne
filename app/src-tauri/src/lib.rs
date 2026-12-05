@@ -336,6 +336,7 @@ pub fn run() {
             sessions::save_login_env();
             ide::init(app.handle().clone());
             bots::run_queues(app.handle().clone());
+            bots::keep_running(app.handle().clone());
             app.manage(schedule::Schedules::default());
             app.manage(flow::Flows::default());
             app.manage(keep::Kept::default());

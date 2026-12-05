@@ -20,6 +20,8 @@ export type SessInfo = { name: string; task: string; status: string; created_ms:
 export type WsInfo = { slug: string; repo: string; base: string; sessions: SessInfo[]; overlaps: Record<string, string[]>; escalations: unknown[] };
 
 export const listWorkspaces = () => invoke<WsInfo[]>("workspace_list");
+/** Bots run by themselves and live on the Bots page: no row, pane or terminal for them here. */
+const withoutBots = (l: WsInfo[]) => l.map((w) => ({ ...w, sessions: w.sessions.filter((s) => !s.bot) }));
 
 const initials = (s: string) => s.split(/[-_ ]/).map((w) => w[0]?.toUpperCase()).join("").slice(0, 2);
 /** Project badge colours: token pairs that hold in light and dark. Picked by name, so a project keeps its colour. */
@@ -28,7 +30,7 @@ function Badge({ slug, size = 32 }: { slug: string; size?: number }) {
   const [bg, fg] = TINTS[[...slug].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
   return <span aria-hidden="true" className="sx-badge" style={{ width: size, height: size, background: `var(${bg})`, color: `var(${fg})`, fontSize: size < 28 ? 11 : 12 }}>{initials(slug)}</span>;
 }
-const DOT: Record<Status, string> = { needs: "var(--warn-dot)", working: "var(--accent)", finished: "var(--ok)", idle: "var(--line-strong)", new: "var(--line-strong)", stopped: "var(--danger-dot)", merged: "var(--ok)" };
+const DOT: Record<Status, string> = { needs: "var(--warn-dot)", working: "var(--accent)", finished: "var(--ok)", idle: "var(--line-strong)", new: "var(--line-strong)", starting: "var(--line-strong)", stopped: "var(--danger-dot)", merged: "var(--ok)" };
 /** Last sign of life: Claude Code's transcript, else when the session started. */
 const lastMs = (s: SessInfo) => s.last_ms ?? s.created_ms;
 /** Your Rinne rename, else Claude Code's title, else the first message (until Claude names it); never the name. */
@@ -197,7 +199,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
 
   /** The first project that is neither done nor snoozed. */
   const firstProject = (l: WsInfo[], m: Record<string, ProjState> | null) => l.find((w) => !projectDone(w, m?.[w.slug]) && !((m?.[w.slug]?.snooze_until ?? 0) > Date.now())) ?? l[0];
-  const refresh = () => Promise.all([listWorkspaces(), proj.marks().catch(() => null)]).then(([l, m]) => { setList(l); if (m) setMarks(m); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? firstProject(l, m).slug : firstProject(l, m).slug) : null)); }).catch((e) => onError(String(e)));
+  const refresh = () => Promise.all([listWorkspaces().then(withoutBots), proj.marks().catch(() => null)]).then(([l, m]) => { setList(l); if (m) setMarks(m); setSel((cur) => (cur && l.some((w) => w.slug === cur) ? cur : null) ?? (l.length ? (open ? l.find((w) => w.sessions.some((s) => s.terminal === open))?.slug ?? firstProject(l, m).slug : firstProject(l, m).slug) : null)); }).catch((e) => onError(String(e)));
   useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, []);
   useEffect(() => { api.workflowList().then(setWorkflows).catch(() => {}); }, []);
   useEffect(() => { if (open) setView("sessions"); }, [open]);
@@ -398,9 +400,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     const hit = said(s), marked = !!s.mark && (!on || kept.current.has(s.terminal));
     const gone = s.status !== "active" && t("Its copy was merged.");
     const menuItems = () => [
-      ...(live ? [{ label: t("Stop"), run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" && !s.bot ? [{ label: t("Resume with options…"), run: () => resumeAt(s) }] : []),
-      ...(s.bot ? [{ label: t("Open on the Bots page"), run: () => go({ page: "bots", bot: s.bot! }) }] : []),
-      ...(shell ? [] : [...(s.bot ? [] : [{ label: t("Fork"), run: () => { fork(s); }, off: gone || undefined }]), { label: t("View messages"), run: () => { messages(s); } }, { label: t("Copy session id"), run: () => { copyId(s); } }]),
+      ...(live ? [{ label: t("Stop"), run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" ? [{ label: t("Resume with options…"), run: () => resumeAt(s) }] : []),
+      ...(shell ? [] : [{ label: t("Fork"), run: () => { fork(s); }, off: gone || undefined }, { label: t("View messages"), run: () => { messages(s); } }, { label: t("Copy session id"), run: () => { copyId(s); } }]),
       null,
       { label: s.mark ? t("Mark read") : t("Mark unread"), run: () => { if (!s.mark) kept.current.add(s.terminal); edit(s, { mark: s.mark ? "" : "unread" }); } },
       { label: t("Rename…"), run: () => setAsk({ kind: "title", s }) },
@@ -440,7 +441,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const pane = (term: string) => {
     const s = ws?.sessions.find((x) => x.terminal === term);
     return (
-      <DropPane key={term} id={term} className="sx-pane" known={!!s} ready={!!s && s.state === "live" && s.activity !== "trust"} files={!s || (s.state === "live" && !s.bot)} onError={onError}>
+      <DropPane key={term} id={term} className="sx-pane" known={!!s} ready={!!s && s.state === "live" && s.activity !== "trust"} files={!s || s.state === "live"} onError={onError}>
         <div className="sx-panehead">
           {(!s || title(s) !== s.name) && <b className="sx-trunc" title={s ? title(s) : term} style={{ fontSize: 14, minWidth: 0 }}>{s ? title(s) : term}</b>}
           {s && <button className="sx-name sx-hue" style={{ "--h": nameHue(s.name) } as CSSProperties} title={t("Copy session name")} onClick={() => navigator.clipboard.writeText(s.name).catch(() => {})}>{s.name}</button>}
@@ -470,12 +471,11 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
         })()}
         {s && s.state === "live" && s.activity === "trust" && <div style={{ padding: 12, minWidth: 0 }}><TrustCard id={term} copy={s.copy} onError={onError} /></div>}
         {s?.state === "live" || fresh === term
-          ? <div style={{ flex: 1, minHeight: s?.activity === "trust" ? 120 : 200, display: "flex" }}><SessionView id={term} onError={onError} files={!s?.bot} /></div>
+          ? <div style={{ flex: 1, minHeight: s?.activity === "trust" ? 120 : 200, display: "flex" }}><SessionView id={term} onError={onError} files /></div>
           : !s ? <div className="empty" style={{ flex: 1 }}><p>{t("Starting…")}</p></div>
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? t("This session is merged") : s.state === "finished" ? t("This session ended") : t("This session stopped")}</h2><p>{s.status === "merged" ? t("Its work is in {base}.", { base: ws!.base }) : t("Its own copy and branch are kept.")}</p>
-                {s.bot && <button className="btn btn--primary" onClick={() => go({ page: "bots", bot: s.bot! })}>{t("Open on the Bots page")}</button>}
-                {s.status === "active" && !s.bot && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}
-                {s.status === "active" && !s.bot && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={(e) => resumeAt(s, e.currentTarget)}>{t("Resume with options…")}</button>}</div>}
+                {s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}
+                {s.status === "active" && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={(e) => resumeAt(s, e.currentTarget)}>{t("Resume with options…")}</button>}</div>}
       </DropPane>
     );
   };
