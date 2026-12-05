@@ -1,5 +1,24 @@
 // Dev-only preview: the real UI in a browser, with sample data behind every backend command (Tauri mockIPC).
 // Not part of the app build (vite builds index.html only).
+//
+// Query flags for the project tabs (app/tests/tabs uses them; combine with &):
+//   ?project            the five project tabs of "lantern" on their own (no query: the whole app)
+//   &empty              an empty project: no sessions, tracks, plan, todos, notes, recent or added files, folders, tasks
+//   &waiting=a,b        those sessions wait for your approval (the "needs" state)
+//   &discard=name       the Git tab opens with that session's discard question (as from a session's ⋯ menu)
+//   &start=name         New session starts a session with that name at once and returns it (Plan's Start links it)
+//   &tasks=running|failed|none   the "test" task is running / ended with exit 1 / there is no tasks.json
+//   &ondisk             a session rewrites README.md every 4 s ("changed on disk" while you edit it)
+//   &fail=cmd,cmd       those backend commands fail, e.g. fail=session_merge or fail=task_list
+//   &hang=cmd,cmd       those backend commands never answer (to see "Loading…" and busy states)
+//   &pick=/a/path       what the native file or folder picker returns; &pick= (empty) = cancelled. A path with
+//                       "plain" in it is a folder that is not a git repository.
+//   &ide                a change proposed by Claude Code waits in the file panel
+// fail, hang and pick work on the whole app too (preview.html?pick=…); there ?empty is a new user with no projects.
+// Tests: window.__calls is every command call ({cmd, args}), window.__resetCalls() empties it; window.__preview has
+// pick (as &pick), fails and hangs (Sets, as &fail and &hang), disk(rel, text?) (a session writes a file) and
+// addSession(name) (a session appears, as if started from the New session form).
+const flags = new URLSearchParams(location.search);
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { t } from "./i18n";
 import React from "react";
@@ -42,6 +61,9 @@ const others = [
     { name: "move-to-astro", task: "Move the site to Astro", status: "merged", created_ms: now - 40 * 86400e3, terminal: "old-site--move-to-astro", state: null, activity: null, changes: [], ahead: 0, copy: "", track: "" },
   ] },
 ];
+/** Files changed by more than one active session (the backend works this out the same way). */
+const overlapsOf = (ss: any[]) => { const by: Record<string, string[]> = {}; for (const s of ss) if (s.status === "active") for (const f of s.changes) (by[f] ??= []).push(s.name); return Object.fromEntries(Object.entries(by).filter(([, v]) => v.length > 1)); };
+const removed = new Set<string>();
 let servers = [{ name: "github", target: "github-mcp-server stdio", enabled: true, token_env: "GITHUB_TOKEN" }, { name: "linear", target: "https://mcp.linear.app/mcp?team=abc", enabled: false, token_env: "" }, { name: "long-one", target: "npx -y @example/a-tool-server-with-a-long-name@latest --workspace /Users/you/code/lantern --verbose", enabled: true, token_env: "" }];
 // raw: the name as `claude mcp list` gives it; key: Claude Code's server key (setup.rs server_key).
 const tool = (raw: string, status: string, where: string) => {
@@ -76,7 +98,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   workflow_versions: () => [{ name: "v1", commit: "a1b2c3d", when: "2026-11-27T10:00:00+05:30" }, { name: "v2", commit: "e4f5a6b", when: "2026-11-27T12:00:00+05:30" }],
   workflow_inputs: () => ["Issue"],
   harness_patterns: () => ({ patterns: [["labels", ["issue-triage"], 14], ["no invented labels", ["issue-triage"], 3]], latest: rounds.map((r) => ["issue-triage", r.round, r.verdict, r.reason]) }),
-  workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] }, ...others],
+  workspace_list: () => [{ slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: overlapsOf(sessions), escalations: [] }, ...others].filter((w) => !removed.has(w.slug)),
   workflow_progress: () => ({ steps: ["Read the issue", "Pick labels (review stop)", "Post the labels"], step: 2, last: "LABELS: bug", state: "live", activity: "done" }),
   gate_list: () => [{ id: 2, session: "lantern--bot-triage-bot", tool_name: "mcp__sessions__table_write", tool_input: { table: "people-1a2b", add: [{ Name: "Linus Torvalds", Company: "Kernel", Status: "New" }], update: [{ row: "r1", set: { Status: "Customer", "Next step date": "2026-12-09" } }], delete: ["r3"] }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/bot-triage-bot/copy", since_ms: now - 40e3 }, { id: 1, session: "lantern--docs-fix", tool_name: "Bash", tool_input: { command: "git push origin rinne/docs-fix", description: "Push the branch" }, cwd: "/Users/you/Rinne/workspaces/lantern/sessions/docs-fix/copy", since_ms: now - 120e3 }],
   ...botHandlers,
@@ -190,7 +212,7 @@ Object.assign(handlers, {
   ].map((e, i) => ({ ...e, time: "", at_ms: now - 3600e3 + i * 60e3, usage: null, model: "claude-opus-5-5" })),
 });
 const pMarks: Record<string, any> = { "ledger-api": { label: "Ledger", snooze_until: now + 3600e3, done: false } };
-const pState = (slug: string): any => (slug === "lantern" ? (handlers.project_read({}) as any).state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
+const pState = (slug: string): any => (slug === "lantern" ? pInfo.state : (pMarks[slug] ??= { label: "", snooze_until: 0, done: false }));
 // Harness jobs (pages/harness/preview.ts); ?harness also leaves a half-done draft to continue.
 Object.assign(handlers, harnessHandlers(location.search.includes("harness") && !location.search.includes("empty"), handlers));
 // Harness round 2 (HB): fallbacks until pages/harness/preview.ts mocks these with its own job state.
@@ -232,6 +254,16 @@ Object.assign(handlers, {
   session_defaults_set: () => null,
   session_draft: () => ({ name: "", task: "Suggest labels for #452", inputs: [], steps: [{ text: "Read the issue", review: false }, { text: "Post the labels", review: true }], rules: ["Use only labels the repo has."] }),
 });
+// The Git tab's actions, with the store changing as the real ones change it (sessions.rs merge_msg for the texts).
+const sessOf = ({ slug, name }: any) => { const s = (slug === "lantern" ? sessions : others.find((o) => o.slug === slug)?.sessions ?? []).find((x) => x.name === name); if (!s) throw `There is no session named ${name}.`; return s as any; };
+const commits = (n: number) => `${n} commit${n === 1 ? "" : "s"}`;
+Object.assign(handlers, {
+  session_merge: (a: any) => { const s = sessOf(a), n = s.ahead + (s.changes.length ? 1 : 0); if (!n) return "Nothing to merge yet."; Object.assign(s, { status: "merged", state: null, activity: null, changes: [], ahead: 0 }); return `Merged: ${commits(n)} on main.`; },
+  session_update: (a: any) => { const s = sessOf(a); return s.ahead ? `Replayed: ${commits(s.ahead)} on main.` : "Nothing to merge yet."; },
+  session_pr: (a: any) => { const s = sessOf(a); if (s.changes.length) Object.assign(s, { ahead: s.ahead + 1, changes: [] }); return "https://github.com/you/lantern/pull/42"; },
+  session_discard: (a: any) => { Object.assign(sessOf(a), { status: "discarded", state: null, activity: null }); return null; },
+  session_message: () => null, // the call log (window.__calls) holds what was sent
+});
 handlers.terminal_states = () => [...sessions, ...(handlers.bot_list({}) as typeof sessions)].filter((s) => s.terminal && s.state).map((s) => [s.terminal, s.state, s.activity]);
 // ?project: the project tabs on their own, until the Sessions page mounts them.
 const pInfo = {
@@ -241,52 +273,128 @@ const pInfo = {
 };
 const pFiles: Record<string, string> = {
   "README.md": PLAN, "src/upload/chunk.ts": "// Sends a file in chunks.\nexport const retries = 3;\n\nexport async function send(name: string) {\n  for (let i = 0; i < retries; i++) {\n    if (await put(`/up/${name}`)) return true; /* done */\n  }\n  return false;\n}\n" + Array.from({ length: 400 }, (_, i) => `const line${i} = "${"x".repeat(i % 90)}";`).join("\n") + "\n",
-  "page.html": "<h1 style='color:teal'>Hello</h1><script>document.body.innerHTML='SCRIPT RAN'</script><img src='https://example.com/x.png'><p>A page</p>", "data.json": '{"name": "lantern", "sizes": [1, 2, {"deep": true}], "none": null}', "broken.json": '{\n  "a": 1,\n  "b": [1, 2,],\n}\n', "shot.png": "", "deck.pptx": "", "brief.md": "# Brief\n\nWe build lanterns.\n", "plan.md": PLAN, "tracker.md": "# Tracker\n", "todos.md": "# Todos\n",
+  "page.html": "<h1 style='color:teal'>Hello</h1><script>document.body.innerHTML='SCRIPT RAN'</script><img src='https://example.com/x.png'><p>A page</p>", "data.json": '{"name": "lantern", "sizes": [1, 2, {"deep": true}], "none": null}', "broken.json": '{\n  "a": 1,\n  "b": [1, 2,],\n}\n', "shot.png": "", "deck.pptx": "", "manual.pdf": "", "data.bin": "", "brief.md": "# Brief\n\nWe build lanterns.\n", "plan.md": PLAN, "tracker.md": "# Tracker\n", "todos.md": "# Todos\n",
 };
-let pTask: any = { state: null, exit_code: null }, pOk = "", pStamp = 1;
+const taskRun = "npm 'run' 'test'\n\nin /Users/you/code/lantern";
+const tasksAs = flags.get("tasks");
+let pTask: any = tasksAs === "running" ? { state: "live", exit_code: null } : tasksAs === "failed" ? { state: "finished", exit_code: 1 } : { state: null, exit_code: null }, pOk = pTask.state ? taskRun : "", pStamp = 1;
+/** Folders made with New folder: the tree is otherwise worked out from the files' paths. */
+const pDirs = new Set<string>();
+/** Each path under `rel` (itself included), for a folder's rename or Trash. */
+const under = (rel: string) => Object.keys(pFiles).filter((k) => k === rel || k.startsWith(`${rel}/`));
+let templates = [{ name: "Starter", files: ["brief.md", "plan.md", "todos.md"], builtin: true }, { name: "Web app", files: ["brief.md", "todos.md"], builtin: false }];
+let ideDiffs = location.search.includes("ide") ? [{ id: 1, slug: "lantern", session: "upload-bug", at: "session:upload-bug", rel: "src/upload/chunk.ts", tab: "t", patch: "@@ -1,2 +1,2 @@\n // Sends a file in chunks.\n-export const retries = 1;\n+export const retries = 3;\n", new_file: false }] : [];
+const harbor = { name: "harbor", path: "/Users/you/code/harbor", branch: "dev", changes: [[" M", "web/login.tsx"]], branches: [], commits: [] };
 Object.assign(handlers, {
-  project_read: () => pInfo, project_marks: () => ({ lantern: pInfo.state, ...pMarks }), project_free_notes: ({ on }: any) => { (pInfo.state as any).free_notes = on; return null; },
+  project_read: () => structuredClone(pInfo), project_marks: () => ({ lantern: pInfo.state, ...pMarks }), project_free_notes: ({ on }: any) => { (pInfo.state as any).free_notes = on; return null; },
   project_label: ({ slug, label }: any) => { pState(slug).label = label; return null; }, project_snooze: ({ slug, until }: any) => { pState(slug).snooze_until = until; return null; }, project_done: ({ slug, done }: any) => { Object.assign(pState(slug), { done, kept_active: !done }); return null; },
-  project_track: ({ from, to, folder }: any) => { pInfo.state.tracks = [...pInfo.state.tracks.filter((t) => t.name !== from), ...(to ? [{ name: to, folder }] : [])]; return null; },
-  project_unattach: () => { pInfo.state.folders = []; return null; }, project_link: () => null,
+  project_track: ({ from, to, folder }: any) => {
+    if (!from && !to) throw "Give the track a name.";
+    if (to && to !== from && pInfo.state.tracks.some((t) => t.name === to)) throw `There is a track named ${to} already.`;
+    pInfo.state.tracks = [...pInfo.state.tracks.filter((t) => t.name !== from), ...(to ? [{ name: to, folder }] : [])];
+    if (from && to) for (const s of sessions) if (s.track === from) s.track = to; // a rename moves its sessions too
+    return null;
+  },
+  project_attach: ({ path }: any) => { if (path === "/Users/you/code/lantern") throw "That is the project's own repo."; if (pInfo.state.folders.includes(path)) throw `${path} is attached already.`; pInfo.state.folders.push(path); return null; },
+  project_unattach: ({ path }: any) => { pInfo.state.folders = pInfo.state.folders.filter((f) => f !== path); return null; },
+  project_add_file: ({ path }: any) => { const n = path.split("/").pop(); if (n.startsWith(".env")) throw `${n} usually holds passwords, so it is not added.`; if (!pInfo.notes.added.includes(n)) pInfo.notes.added.push(n); return `${pInfo.notes.dir}/added-files/${n}`; },
+  project_link: ({ session, phase }: any) => { if (!sessions.some((s) => s.name === session)) throw `There is no session named ${session}.`; (pInfo.state.links as Record<string, string>)[session] = phase; return null; },
   project_list_change: ({ file, op, line, value }: any) => { const all = file === "todos.md" ? [pInfo.notes.todos] : pInfo.notes.phases.map((p) => p.items); for (const l of all) { const i = l.findIndex((x) => x.line === line); if (op === "tick" && i >= 0) l[i] = { ...l[i], done: !l[i].done }; if (op === "edit" && i >= 0) l[i] = { ...l[i], text: value }; if (op === "remove" && i >= 0) l.splice(i, 1); } if (op === "add") (file === "todos.md" ? pInfo.notes.todos : pInfo.notes.phases.find((p) => p.line === line)!.items).push({ line: Math.random(), text: value, done: false }); return null; },
   project_recent: () => [{ root: "session:upload-bug", rel: "src/upload/chunk.ts", at_ms: now - 6e5 }, { root: "repo", rel: "README.md", at_ms: now - 36e5 }],
-  project_tree: ({ rel }: any) => { const seen = new Map<string, any>(); for (const f of Object.keys(pFiles)) { if (rel && !f.startsWith(rel + "/")) continue; const rest = rel ? f.slice(rel.length + 1) : f, n = rest.split("/")[0]; seen.set(n, { name: n, rel: rel ? `${rel}/${n}` : n, dir: rest.includes("/") }); } return [...seen.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)); },
+  project_tree: ({ rel }: any) => { const seen = new Map<string, any>(); for (const f of [...Object.keys(pFiles), ...[...pDirs].map((d) => `${d}/`)]) { if (rel && !f.startsWith(rel + "/")) continue; const rest = rel ? f.slice(rel.length + 1) : f, n = rest.split("/")[0]; if (n) seen.set(n, { name: n, rel: rel ? `${rel}/${n}` : n, dir: rest.includes("/") }); } return [...seen.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)); },
   project_find: ({ q }: any) => Object.keys(pFiles).filter((f) => f.includes(q)),
-  project_open: ({ rel }: any) => { if (/\.(png|pptx)$/.test(rel)) return { ...(handlers.library_preview({ path: "x.png" }) as object), ...(rel.endsWith(".pptx") ? { note: "A picture of the first page, made by macOS Quick Look. Open the file in its app for the rest." } : {}), at_ms: 1, size: 68, editable: false }; if (!(rel in pFiles)) throw `${rel} is not there any more.`; return { kind: "text", mime: "text/plain", data: pFiles[rel], note: "", at_ms: pStamp, size: pFiles[rel].length, editable: true }; },
-  project_stat: ({ rel }: any) => (/\.(png|pptx)$/.test(rel) ? 1 : pStamp),
+  project_open: ({ rel }: any) => {
+    if (rel.endsWith(".pdf") && rel in pFiles) return { kind: "pdf", mime: "application/pdf", data: "JVBERi0xLjQKJSVFT0YK", note: "", at_ms: 1, size: 14, editable: false };
+    if (rel.endsWith(".bin") && rel in pFiles) return { kind: "none", mime: "", data: "", note: "This type of file has no preview. Open it, or show it in Finder.", at_ms: 1, size: 900, editable: false };
+    if (/\.(png|pptx)$/.test(rel)) return { ...(handlers.library_preview({ path: "x.png" }) as object), ...(rel.endsWith(".pptx") ? { note: "A picture of the first page, made by macOS Quick Look. Open the file in its app for the rest." } : {}), at_ms: 1, size: 68, editable: false }; if (!(rel in pFiles)) throw `${rel} is not there any more.`; return { kind: "text", mime: "text/plain", data: pFiles[rel], note: "", at_ms: pStamp, size: pFiles[rel].length, editable: true }; },
+  project_stat: ({ rel }: any) => (/\.(png|pptx|pdf|bin)$/.test(rel) ? 1 : pStamp),
   project_save: ({ rel, base, text, force }: any) => { if (base != null && pFiles[rel] !== base && !force) throw "The file changed on disk since you opened it."; pFiles[rel] = text; pStamp++; return null; },
   project_note_save: ({ file, text }: any) => { pFiles[file] = text; pStamp++; if (!pInfo.notes.have.includes(file)) pInfo.notes.have.push(file); return null; },
-  project_rename: ({ from, to }: any) => { pFiles[to] = pFiles[from]; delete pFiles[from]; return null; }, project_trash: ({ rel }: any) => { delete pFiles[rel]; return null; }, project_new_folder: () => null, project_finder: () => null, project_remove: () => null,
+  project_rename: ({ from, to }: any) => { if (to in pFiles || pDirs.has(to)) throw `${to} is there already.`; for (const k of under(from)) { pFiles[to + k.slice(from.length)] = pFiles[k]; delete pFiles[k]; } if (pDirs.delete(from)) pDirs.add(to); return null; },
+  project_trash: ({ rel }: any) => { for (const k of under(rel)) delete pFiles[k]; pDirs.delete(rel); return null; },
+  project_new_folder: ({ rel }: any) => { pDirs.add(rel); return null; }, project_finder: () => null,
+  project_remove: ({ slug }: any) => { const live = sessions.filter((s) => s.status === "active").map((s) => s.name); if (slug === "lantern" && live.length) throw `Still active here: ${live.join(", ")}. Merge or discard them first.`; removed.add(slug); return null; },
   project_diff: () => ({ against: "where it branched from main", patch: "@@ -1,4 +1,5 @@\n // Sends a file in chunks.\n-export const retries = 1;\n+export const retries = 3;\n+export const wait = 200;\n \n export async function send(name: string) {\n" }),
-  template_list: () => [{ name: "Starter", files: ["brief.md", "plan.md", "todos.md"], builtin: true }, { name: "Web app", files: ["brief.md", "todos.md"], builtin: false }], template_save: ({ name }: any) => (name ? ["brief.md", "plan.md"] : null), template_apply: () => ["plan.md"], template_trash: () => null,
-  ide_diffs: () => (location.search.includes("ide") ? [{ id: 1, slug: "lantern", session: "upload-bug", at: "session:upload-bug", rel: "src/upload/chunk.ts", tab: "t", patch: "@@ -1,2 +1,2 @@\n // Sends a file in chunks.\n-export const retries = 1;\n+export const retries = 3;\n", new_file: false }] : []), ide_answer: () => null, ide_selection: () => null, project_ide: ({ on }: any) => { (pInfo.state as any).ide = on; return null; },
+  template_list: () => templates,
+  template_save: ({ name }: any) => { const files = [...pInfo.notes.have]; templates = [...templates.filter((t) => t.name !== name), { name, files, builtin: false }]; return files; },
+  template_apply: ({ name }: any) => { const w = templates.find((t) => t.name === name)!.files.filter((f) => !pInfo.notes.have.includes(f)); for (const f of w) { pInfo.notes.have.push(f); pFiles[f] ??= `# ${f}\n`; } return w; },
+  template_trash: ({ name }: any) => { templates = templates.filter((t) => t.name !== name); return null; },
+  ide_diffs: () => ideDiffs, ide_answer: ({ id }: any) => { ideDiffs = ideDiffs.filter((d) => d.id !== id); return null; }, ide_selection: () => null, project_ide: ({ on }: any) => { (pInfo.state as any).ide = on; return null; },
   change_diff: ({ input }: any) => ({ at: "repo", rel: String(input.file_path ?? "").split("/").pop(), patch: "@@ -1,2 +1,2 @@\n # Config\n-retries = 1\n+retries = 3\n", new_file: false }),
   session_add_file: ({ name }: any) => `/Users/you/Rinne/workspaces/lantern/project/added-files/${name}`, session_add_dropped: () => [],
   project_locate: ({ text }: any) => { if (!(text in pFiles)) throw `${text} is not a file of this project.`; return { slug: "lantern", at: "repo", rel: text }; },
-  project_git: () => [{ root: "repo", name: "lantern", path: "/Users/you/code/lantern", branch: "main", changes: [[" M", "README.md"], ["??", "page.html"]], branches: [{ name: "main", current: true, at_ms: now - 36e5 }, { name: "rinne/upload-bug", current: false, at_ms: now - 72e5 }], commits: Array.from({ length: 8 }, (_, i) => ({ hash: `a1b2c${i}`, subject: `Commit number ${i}: change the uploader so it waits before it tries again`, author: "You", at_ms: now - i * 86400e3 })) }, { root: "folder:0", name: "harbor", path: "/Users/you/code/harbor", branch: "dev", changes: [[" M", "web/login.tsx"]], branches: [], commits: [] }],
-  task_list: () => [{ label: "test", line: "npm 'run' 'test'", cwd: "/Users/you/code/lantern", env: {}, problem: "", terminal: "task-test-1", ...pTask }, { label: "deploy", line: "echo ${input:x}", cwd: "", env: {}, problem: "It uses ${input:x}, which only VS Code can fill in.", terminal: "task-deploy-1", state: null, exit_code: null }],
-  task_run: ({ accepted }: any) => { const text = "npm 'run' 'test'\n\nin /Users/you/code/lantern"; if (pOk !== text && accepted !== text) return text; pOk = text; pTask = { state: "finished", exit_code: 1 }; return null; },
-  task_stop: () => null, task_output: () => "> lantern@1.0.0 test\n\n1 failing\n",
+  project_git: () => [{ root: "repo", name: "lantern", path: "/Users/you/code/lantern", branch: "main", changes: [[" M", "README.md"], ["??", "page.html"]], branches: [{ name: "main", current: true, at_ms: now - 36e5 }, { name: "rinne/upload-bug", current: false, at_ms: now - 72e5 }], commits: Array.from({ length: 8 }, (_, i) => ({ hash: `a1b2c${i}`, subject: `Commit number ${i}: change the uploader so it waits before it tries again`, author: "You", at_ms: now - i * 86400e3 })) },
+    ...pInfo.state.folders.map((path, i) => ({ ...(path === harbor.path ? harbor : { name: path.split("/").pop(), path, branch: path.includes("plain") ? null : "main", changes: [], branches: [], commits: [] }), root: `folder:${i}` }))],
+  task_list: () => tasksAs === "none" ? [] : [{ label: "test", line: "npm 'run' 'test'", cwd: "/Users/you/code/lantern", env: {}, problem: "", terminal: "task-test-1", ...pTask }, { label: "deploy", line: "echo ${input:x}", cwd: "", env: {}, problem: "It uses ${input:x}, which only VS Code can fill in.", terminal: "task-deploy-1", state: null, exit_code: null }],
+  // Asks first (the exact command), then "runs": a running one restarts and keeps running, otherwise it ends with exit 1.
+  task_run: ({ accepted }: any) => { if (pOk !== taskRun && accepted !== taskRun) return taskRun; pOk = taskRun; if (pTask.state !== "live") pTask = { state: "finished", exit_code: 1 }; return null; },
+  task_stop: () => { pTask = { state: "finished", exit_code: null }; return null; }, task_output: () => "> lantern@1.0.0 test\n\n1 failing\n",
 });
+// ?project&empty: a project just added, with nothing in it yet.
+if (flags.has("project") && flags.has("empty")) {
+  sessions.length = 0;
+  Object.assign(pInfo.state, { tracks: [], folders: [], links: {} });
+  Object.assign(pInfo.notes, { have: [], added: [], todos: [], phases: [] });
+  handlers.project_recent = () => [];
+  handlers.task_list = () => [];
+}
+/** A session writes `rel` (the Viewer's 3 s look at the file's time sees it). */
+const disk = (rel: string, text = `${pFiles[rel] ?? ""}Edited by a session.\n`) => { pFiles[rel] = text; pStamp++; };
+if (flags.has("ondisk")) setInterval(() => disk("README.md"), 4000);
+// New project (Sessions page): a folder whose path has "plain" in it is not a git repo until Set up git.
+const inited = new Set<string>();
+Object.assign(handlers, {
+  workspace_add: ({ repo }: any) => {
+    const slug = repo.split("/").pop();
+    if (repo.includes("plain") && !inited.has(repo)) throw `${repo} is not a git repository. Pick the folder that has your project's .git in it.`;
+    removed.delete(slug);
+    if (slug !== "lantern" && !others.some((o) => o.slug === slug)) others.push({ slug, repo, base: "main", overlaps: {}, escalations: [], sessions: [] });
+    return slug;
+  },
+  workspace_init: ({ path }: any) => { inited.add(path); return handlers.workspace_add({ repo: path }); },
+  // The native picker (pick.tsx): &pick, or window.__preview.pick, else a sample path.
+  "plugin:dialog|open": ({ options }: any) => (pv.pick !== undefined ? pv.pick : options?.directory ? "/Users/you/code/shared-lib" : "/Users/you/Downloads/notes.txt"),
+});
+let bump = () => {};
+const waitingOn = new Set((flags.get("waiting") ?? "").split(",").filter(Boolean));
+/** A session the New session form started (&start, window.__preview.addSession). */
+const addSession = (name: string, o: { prompt?: string; track?: string } = {}) => {
+  if (sessions.some((s) => s.name === name)) throw `A session named ${name} already exists in this workspace.`;
+  sessions.unshift({ name, task: o.prompt ?? "", status: "active", created_ms: Date.now(), terminal: `lantern--${name}`, state: "live", activity: "working", changes: [], ahead: 0, copy: `/Users/you/Rinne/workspaces/lantern/sessions/${name}/copy`, track: o.track ?? "" });
+  bump();
+  return `lantern--${name}`;
+};
 function ProjectPreview() {
-  const [tab, setTab] = React.useState("Overview");
+  const [tab, setTab] = React.useState(flags.get("discard") ? "Git" : "Overview"); // &discard: as the session menu's Discard… does
   const [show, setShow] = React.useState<{ at: string; rel: string } | undefined>();
   const [msg, setMsg] = React.useState("");
   const [theme, setTheme] = React.useState("light");
-  const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] } as any;
-  const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), onNewSession: (o?: object) => setMsg(`new session ${JSON.stringify(o ?? {})}`) };
+  const [discard, setDiscard] = React.useState(flags.get("discard"));
+  const [, setV] = React.useState(0);
+  // Like the Sessions page: the project is read again every 4 s and after a change, so what the mocks changed shows.
+  React.useEffect(() => { bump = () => setV((v) => v + 1); const t = setInterval(bump, 4000); return () => clearInterval(t); }, []);
+  const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions: [...sessions], overlaps: overlapsOf(sessions), escalations: [] } as any;
+  const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), waiting: (s: { name: string }) => waitingOn.has(s.name),
+    onNewSession: (o?: { prompt?: string; track?: string }) => { setMsg(`new session ${JSON.stringify(o ?? {})}`); const n = flags.get("start"); return n ? Promise.resolve(addSession(n, o)) : undefined; } };
   const openFile = (at: string, rel: string) => { setShow({ at, rel }); setTab("Files"); };
   React.useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   return <div className="app" data-theme={theme} style={{ gridTemplateColumns: "minmax(0,1fr)", gridTemplateRows: "44px minmax(0,1fr)" }}>
-    <div className="row" style={{ padding: "0 12px" }}><div className="seg" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
+    <div className="row" style={{ padding: "0 12px" }}><div className="seg" role="tablist">{["Overview", "Plan", "Files", "Git", "Settings"].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setDiscard(null); }}>{t}</button>)}</div><button className="btn btn--ghost btn--sm" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>Theme</button><button className="btn btn--ghost btn--sm" onClick={() => window.dispatchEvent(new CustomEvent("rinne-open-file", { detail: { term: "lantern--upload-bug", text: "src/upload/chunk.ts", line: 120 } }))}>Click a path</button><span id="msg" className="small in-trunc">{msg}</span></div>
     <div style={{ display: "flex", minHeight: 0, minWidth: 0 }}><div className="content" style={{ flex: 1 }}>
-      {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} /> : <P.ProjectSettings {...p} />}
+      {tab === "Overview" ? <P.ProjectOverview {...p} onOpenFile={openFile} /> : tab === "Plan" ? <P.ProjectPlan {...p} /> : tab === "Files" ? <P.ProjectFiles {...p} show={show} /> : tab === "Git" ? <P.ProjectGit {...p} onOpenFile={openFile} discard={discard} onChanged={() => bump()} onSaveWorkflow={(n) => setMsg(`harness job from ${n}`)} onDiscarded={(s) => { setDiscard(null); setMsg(`discarded ${s.name}`); }} />
+        : <P.ProjectSettings {...p} onChanged={() => bump()} onRemoved={() => setMsg("removed lantern")} />}
     </div><P.FilePanel onError={setMsg} /></div>
   </div>;
 }
+const pv = { pick: flags.has("pick") ? flags.get("pick") || null : undefined as string | null | undefined, fails: new Set((flags.get("fail") ?? "").split(",").filter(Boolean)), hangs: new Set((flags.get("hang") ?? "").split(",").filter(Boolean)), disk, addSession };
+const calls: { cmd: string; args: unknown }[] = [];
+Object.assign(window, { __preview: pv, __calls: calls, __resetCalls: () => { calls.length = 0; } });
 mockIPC((cmd, args) => {
   if (cmd.startsWith("plugin:event|")) return 0;
+  let copy = args; try { copy = JSON.parse(JSON.stringify(args ?? {})); } catch {}
+  calls.push({ cmd, args: copy });
+  if (pv.fails.has(cmd)) throw `${cmd} failed in the preview.`;
+  if (pv.hangs.has(cmd)) return new Promise(() => {});
   const h = handlers[cmd];
   if (!h) { console.log("[preview] no mock for", cmd, args); return null; }
   return h(args);
