@@ -8,6 +8,8 @@ setup();
 const slug = "lantern";
 const open = (flags) => openTab("Settings", flags);
 const section = (page, name) => card(page, name);
+// The project's state is a word on a chip in the State row (before the redesign it was a card's heading).
+const state = (page, word) => section(page, "State").getByText(word, { exact: true });
 const schedule = (page, name) => page.locator(".sc-row", { has: page.getByText(name, { exact: true }) });
 const menu = async (page, item) => { await page.getByRole("button", { name: "More", exact: true }).click(); await page.getByRole("menuitem", { name: item }).click(); };
 const projects = (page) => page.getByRole("complementary", { name: "Projects" });
@@ -25,6 +27,7 @@ describe("settings", () => {
     await save.click();
     await called(page, "project_label", { slug, label: "Lantern lights" });
     await until(() => save.isDisabled(), "Save waits again");
+    await shows(section(page, "Name").getByRole("status").filter({ hasText: "Saved" })); // said where it was changed
     assert.equal(await name.inputValue(), "Lantern lights");
     await name.fill("");
     await name.press("Enter");
@@ -44,12 +47,12 @@ describe("settings", () => {
     await page.getByRole("button", { name: "1 hour" }).click();
     const { until: at } = await called(page, "project_snooze", { slug });
     assert.ok(at >= t0 + 3600e3 - 5000 && at <= Date.now() + 3600e3 + 5000, `snoozed until ${at}`);
-    await shows(page.getByRole("heading", { name: "Snoozed" }));
+    await shows(state(page, "Snoozed"));
     await shows(page.getByText(/^Hidden from the active projects until .+\. Its sessions keep running\.$/));
     await hidden(page.getByRole("button", { name: "3 hours" }));
     await page.getByRole("button", { name: "Wake now" }).click();
     await called(page, "project_snooze", { slug, until: 0 });
-    await shows(page.getByRole("heading", { name: "Active" }));
+    await shows(state(page, "Active"));
   });
 
   test("ST-02: Tomorrow 9:00 and Next Monday 9:00 are at 9:00", async () => {
@@ -61,12 +64,13 @@ describe("settings", () => {
       assert.deepEqual(d.slice(0, 2), [9, 0], name);
       if (name.startsWith("Next Monday")) assert.equal(d[2], 1);
       await page.getByRole("button", { name: "Wake now" }).click();
-      await shows(page.getByRole("heading", { name: "Active" }));
+      await shows(state(page, "Active"));
     }
   });
 
   test("ST-05: snooze until a time you pick; a time gone by is refused", async () => {
     const page = await open();
+    await page.getByRole("button", { name: "Until…" }).click(); // the time field opens on demand
     const until = page.getByLabel("Until");
     const snooze = page.getByRole("button", { name: "Snooze", exact: true });
     await until.fill("2020-01-01T09:00");
@@ -76,19 +80,19 @@ describe("settings", () => {
     await snooze.click();
     const want = await page.evaluate(() => new Date("2030-01-01T09:00").getTime());
     await called(page, "project_snooze", { slug, until: want });
-    await shows(page.getByRole("heading", { name: "Snoozed" }));
+    await shows(state(page, "Snoozed"));
   });
 
   test("ST-04: Mark done, then Mark active", async () => {
     const page = await open();
     await page.getByRole("button", { name: "Mark done" }).click();
     await called(page, "project_done", { slug, done: true });
-    await shows(page.getByRole("heading", { name: "Done", exact: true }));
+    await shows(state(page, "Done"));
     await shows(page.getByText("It is out of the active projects until you mark it active."));
     await hidden(page.getByRole("button", { name: "1 hour" }));
     await page.getByRole("button", { name: "Mark active" }).click();
     await called(page, "project_done", { slug, done: false });
-    await shows(page.getByRole("heading", { name: "Active" }));
+    await shows(state(page, "Active"));
   });
 
   test("ST-06: the five notes open; one not made yet says so", async () => {
@@ -180,9 +184,11 @@ describe("settings", () => {
 
   test("ST-14: a schedule's switch turns it off and on", async () => {
     const page = await open();
+    await shows(section(page, "Schedules").getByText("2 of 2 on", { exact: true }));
     await page.getByRole("switch", { name: "Watch the build is on" }).click();
     await until(async () => (await callsOf(page, "schedule_save")).some((a) => a.schedule.id === "s2" && a.schedule.on === false), "schedule_save with on: false");
     await shows(page.getByRole("switch", { name: "Watch the build is off" }));
+    await shows(section(page, "Schedules").getByText("1 of 2 on", { exact: true }));
     await page.getByRole("switch", { name: "Watch the build is off" }).click();
     await shows(page.getByRole("switch", { name: "Watch the build is on" }));
   });
