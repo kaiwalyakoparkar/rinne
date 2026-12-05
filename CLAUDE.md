@@ -17,6 +17,8 @@
   and `app/package-lock.json`. Path-dependency `version = "0.1.0"` requirements stay as they are.
 - **Into main by pull request**, merged with a merge commit (not squash or rebase). Merging and releasing each need the
   user's OK.
+- **Release notes go in `docs/releases/v<version>.md`**, written on the release branch and kept up to date as work
+  lands; `scripts/release.sh` publishes them and refuses to run without them.
 - **Publish only with `scripts/release.sh`**, from a clean `main` after building and `scripts/sign.sh`. It uploads
   `Rinne-macos-arm64.zip` as `v<version>`, marks it **Latest** explicitly, and checks GitHub agrees. Every new release
   is Latest: `install.sh` downloads whatever Latest is.
