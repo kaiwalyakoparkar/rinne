@@ -274,7 +274,7 @@ function ProjectPreview() {
   const [show, setShow] = React.useState<{ at: string; rel: string } | undefined>();
   const [msg, setMsg] = React.useState("");
   const [theme, setTheme] = React.useState("light");
-  const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: {}, escalations: [] } as any;
+  const ws = { slug: "lantern", repo: "/Users/you/code/lantern", base: "main", sessions, overlaps: { "src/config/defaults.ts": ["upload-bug", "docs-fix"] }, escalations: [] } as any;
   const p = { ws, onError: setMsg, onOpenSession: (t: string) => setMsg(`open ${t}`), onNewSession: (o?: object) => setMsg(`new session ${JSON.stringify(o ?? {})}`) };
   const openFile = (at: string, rel: string) => { setShow({ at, rel }); setTab("Files"); };
   React.useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
