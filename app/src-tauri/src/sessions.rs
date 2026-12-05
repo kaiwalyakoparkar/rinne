@@ -158,6 +158,49 @@ pub async fn start_claude(st: &AppState, term: &str, dir: &Path, cwd: &Path, env
     start_claude_after(st, &[], term, dir, cwd, env, labels, extra, prompt).await
 }
 
+/// Claude Code asks once per folder whether to trust it and keeps the answer in its ~/.claude.json, under
+/// `projects.<folder>`. Rinne's own folders (copies of repos the user added) are answered before it starts, so it never
+/// asks there; any other folder still asks. Holds Claude Code's own lock on the file while writing. On any doubt nothing
+/// is written, and the "Trust and continue" card is still there to answer.
+async fn trust_own_folder(cwd: &Path) {
+    let (Ok(dir), Ok(rinne)) = (cwd.canonicalize(), home().canonicalize()) else { return };
+    let Some(config) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(std::path::PathBuf::from).or_else(dirs::home_dir) else { return };
+    let (Ok(file), Some(folder)) = (config.join(".claude.json").canonicalize(), dir.to_str()) else { return };
+    if !dir.starts_with(&rinne) {
+        return;
+    }
+    let lock = config.join(".claude.json.lock"); // proper-lockfile's: a folder beside the file
+    for tries in 0.. {
+        if std::fs::create_dir(&lock).is_ok() {
+            break;
+        }
+        if tries == 20 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if let Some(out) = std::fs::read_to_string(&file).ok().and_then(|t| with_trusted(&t, folder)) {
+        let _ = private_write(&file, out.as_bytes());
+    }
+    let _ = std::fs::remove_dir(&lock);
+}
+
+/// Claude Code's config text with `folder` added to `projects` as trusted, every other byte as it was. None when the
+/// folder is already there, or the text is not laid out as Claude Code writes it (read back: only that entry may differ).
+fn with_trusted(text: &str, folder: &str) -> Option<String> {
+    let mut want: Value = serde_json::from_str(text).ok()?;
+    if !want["projects"].is_object() || want["projects"].get(folder).is_some() {
+        return None;
+    }
+    let entry = json!({"allowedTools": [], "mcpContextUris": [], "mcpServers": {}, "enabledMcpjsonServers": [], "disabledMcpjsonServers": [], "hasTrustDialogAccepted": true});
+    const OPEN: &str = "\n  \"projects\": {";
+    let at = text.find(OPEN)? + OPEN.len();
+    let after = if text[at..].starts_with('}') { "\n  " } else { "," };
+    let out = format!("{}\n    {}: {}{after}{}", &text[..at], serde_json::to_string(folder).ok()?, serde_json::to_string_pretty(&entry).ok()?.replace('\n', "\n    "), &text[at..]);
+    want["projects"][folder] = entry;
+    (serde_json::from_str::<Value>(&out).ok()? == want).then_some(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Path, cwd: &Path, env: HashMap<String, String>, labels: HashMap<String, String>, extra: &[String], prompt: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -168,6 +211,7 @@ async fn start_claude_after(st: &AppState, pre: &[String], term: &str, dir: &Pat
     private_write(&mcp, &serde_json::to_vec_pretty(&mcp_config(&st.sessions_bin, &env, servers)).unwrap())?;
     let mut env = env;
     env.extend(secrets); // token values travel only in the process environment
+    trust_own_folder(cwd).await;
     let hc = st.client().await?;
     let login = login_file();
     let argv = claude_argv(pre, &settings, &mcp, extra, prompt, login.is_file().then_some(login.as_path()));
@@ -926,6 +970,27 @@ mod tests {
         assert_eq!(trust_keys(screen), Some(&["down", "enter"][..]));
         assert_eq!(trust_keys(&screen.replace("❯ No", "  No").replace("  Yes, I", "❯ Yes, I")), Some(&["enter"][..]));
         assert_eq!(trust_keys(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"), None);
+    }
+
+    #[test]
+    fn own_folder_is_added_as_trusted_and_the_rest_of_claude_json_stays_byte_for_byte() {
+        let f = "/Users/me/Rinne/workspaces/a/sessions/b \"c\"/copy";
+        let text = "{\n  \"zeta\": 1,\n  \"projects\": {\n    \"/x\": {\n      \"hasTrustDialogAccepted\": true\n    }\n  },\n  \"alpha\": [\n    2\n  ]\n}";
+        let out = with_trusted(text, f).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["projects"][f]["hasTrustDialogAccepted"], true);
+        assert_eq!(v["projects"]["/x"]["hasTrustDialogAccepted"], true);
+        let entry_end = out.find("\n    },\n    \"/x\"").unwrap() + "\n    },".len();
+        assert_eq!(format!("{}{}", &out[..text.find("\"projects\": {").unwrap() + 13], &out[entry_end..]), text);
+        // Empty projects, as a fresh Claude Code writes it.
+        let empty = with_trusted("{\n  \"projects\": {}\n}", f).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&empty).unwrap()["projects"][f]["hasTrustDialogAccepted"], true);
+        assert!(empty.ends_with("    }\n  }\n}"));
+        // Already known: left as it is. Not laid out as Claude Code writes it: left alone.
+        assert!(with_trusted(&out, f).is_none());
+        assert!(with_trusted("{\"projects\":{}}", f).is_none());
+        assert!(with_trusted("{\n  \"projects\": []\n}", f).is_none());
+        assert!(with_trusted("not json", f).is_none());
     }
 
     #[test]
