@@ -831,6 +831,20 @@ mod tests {
     }
 
     #[test]
+    fn a_session_without_a_turn_is_woken_only_when_its_input_box_shows() {
+        let rule = "─".repeat(40);
+        // A new session at its prompt (as hc reads it: a no-break space after ❯).
+        let fresh = format!(" ▝▝   ▝▝   ~/Rinne/workspaces/n8n/sessions/feature-1/copy\n{rule}\n❯\u{a0}Try \"fix typecheck errors\"\n{rule}\n   no-branch  Opus 5.5\n");
+        assert!(input_box(&fresh));
+        // Never the folder-trust question: Enter there answers "No, exit".
+        assert!(!input_box(" Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n"));
+        assert!(!input_box(&format!("{fresh} Quick safety check\n ❯ No, exit\n   Yes, I trust this folder\n")));
+        // Nor another question, nor a screen still starting.
+        assert!(!input_box(&format!("{rule}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")));
+        assert!(!input_box(" ▐▛███▜▌   Claude Code v2.1.336\n"));
+    }
+
+    #[test]
     fn trust_question_shows_as_trust_and_is_answered_yes_only_on_its_own_screen() {
         assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "trust this folder"})).as_deref(), Some("trust"));
         assert_eq!(activity(&json!({"state": "blocked", "kind": "permission", "msg": "Bash"})).as_deref(), Some("blocked"));
@@ -1053,9 +1067,12 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
             let st = app.state::<AppState>();
             let Ok(hc) = st.client().await else { continue };
             let Ok(list) = hc.call("terminal.list", json!({})).await else { continue };
-            let at_prompt: Vec<String> = list["terminals"].as_array().into_iter().flatten()
-                .filter(|t| at_prompt(&t["state"], &t["status"], &t["turn"]))
-                .filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+            let names = |keep: &dyn Fn(&Value) -> bool| -> Vec<String> {
+                list["terminals"].as_array().into_iter().flatten().filter(|t| keep(t)).filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
+            };
+            // Idle before its first turn: at its prompt, or on the folder-trust question. Its screen decides (below).
+            let fresh = names(&|t| t["state"] == "live" && activity(&t["status"]).as_deref() == Some("idle") && t["turn"].as_u64().unwrap_or(0) == 0);
+            let at_prompt = [names(&|t| at_prompt(&t["state"], &t["status"], &t["turn"])), fresh.clone()].concat();
             let mut now: HashMap<String, String> = list["terminals"].as_array().into_iter().flatten().filter(|t| t["state"] == "live")
                 .filter_map(|t| Some((t["name"].as_str()?.to_owned(), activity(&t["status"])?))).collect();
             // A call waiting for approval looks like "working" to hc.
@@ -1088,6 +1105,10 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
             }).await.unwrap_or_default();
             for (term, n) in due {
                 if woken.get(&term) == Some(&n) { continue; }
+                if fresh.contains(&term) {
+                    let screen = hc.call("terminal.read", json!({"terminal": &term})).await.ok().and_then(|v| v["text"].as_str().map(str::to_owned));
+                    if !screen.is_some_and(|s| input_box(&s)) { continue; }
+                }
                 if hc.call("terminal.send", json!({"terminal": term, "text": "You have a new message from another session (Rinne)."})).await.is_ok() {
                     woken.insert(term, n);
                 }
@@ -1101,6 +1122,14 @@ pub fn wake_on_messages(app: tauri::AppHandle) {
 pub fn at_prompt(state: &Value, status: &Value, turn: &Value) -> bool {
     let s = status["state"].as_str().or(status.as_str());
     state == "live" && (s == Some("done") || (s == Some("idle") && turn.as_u64().unwrap_or(0) > 0))
+}
+
+/// A session that hasn't had a turn yet sits at its prompt when Claude Code's input box shows: a ❯ line between two
+/// rules. Not on the folder-trust question, where Enter would answer "No, exit" and close the session.
+fn input_box(screen: &str) -> bool {
+    let rule = |l: &str| l.trim().chars().count() > 10 && l.trim().chars().all(|c| c == '─');
+    let lines: Vec<&str> = screen.lines().collect();
+    trust_keys(screen).is_none() && lines.windows(3).any(|w| rule(w[0]) && w[1].starts_with('❯') && rule(w[2]))
 }
 
 /// The mark a session gets when its activity goes from `was` (None: not seen yet in this run of Rinne) to `now`.
