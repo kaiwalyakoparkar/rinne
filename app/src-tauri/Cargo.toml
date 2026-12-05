@@ -1,6 +1,7 @@
 [package]
 name = "rinne"
 version = "0.1.1"
+license = "FSL-1.1-ALv2"
 description = "Rinne"
 edition = "2024"
 

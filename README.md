@@ -183,3 +183,9 @@ pauses drawing in a covered window, which made runs flaky while the Mac was in u
 - [`docs/ui-spec.md`](docs/ui-spec.md) — every screen
 - [`docs/m1-results.md`](docs/m1-results.md) — size, memory and reliability checks
 - [Design canvas](https://claude.ai/artifact/PSYfZUWgKAi1e9Gn6dETZm)
+
+## ⚖️ License
+
+[Functional Source License 1.1, Apache 2.0 future license](LICENSE.md) (`FSL-1.1-ALv2`). You can use, change and share
+Rinne for anything except a competing product or service. Two years after each version comes out, that version is
+also available under Apache 2.0. Bundled third-party programs: [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
