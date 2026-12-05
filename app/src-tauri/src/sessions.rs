@@ -94,6 +94,8 @@ pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
             "SessionStart": [{"hooks": [{"type": "command", "command": format!("{s} brief")}]}],
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
         },
+        // Claude Code's @ menu: other sessions first (`@fea` offers feature-1), then this copy's files.
+        "fileSuggestion": {"type": "command", "command": format!("{s} files")},
         "permissions": {"deny": deny}
     })
 }
@@ -1028,6 +1030,7 @@ mod tests {
         assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "'/A/bin/rinne-hook'");
         assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' brief");
         assert_eq!(v["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' news");
+        assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
         let deny = v["permissions"]["deny"].to_string();
         for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
             assert!(deny.contains(p), "{p} missing from {deny}");

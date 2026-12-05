@@ -2,18 +2,24 @@
 //!   rinne-sessions mcp     stdio MCP server: list_sessions, message_session, table_list, table_read, table_write
 //!   rinne-sessions brief   SessionStart hook: prints who else is here
 //!   rinne-sessions news    UserPromptSubmit hook: prints unread messages, once
+//!   rinne-sessions files   fileSuggestion command: Claude Code's @ menu, other sessions first
 //! Env: RINNE_HOME, RINNE_WORKSPACE (slug), RINNE_SESSION.
 
 use rinne_core::workspace::Workspace;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 fn main() {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     let home = PathBuf::from(env("RINNE_HOME"));
     let me = env("RINNE_SESSION");
-    let ws = match Workspace::open(&home, &env("RINNE_WORKSPACE")) {
+    let ws = Workspace::open(&home, &env("RINNE_WORKSPACE"));
+    if std::env::args().nth(1).as_deref() == Some("files") {
+        return files(ws.ok(), &me); // files are listed even when the workspace can't be read
+    }
+    let ws = match ws {
         Ok(w) => w,
         Err(e) => {
             eprintln!("rinne-sessions: {e:#}");
@@ -119,6 +125,58 @@ fn news(ws: &Workspace, me: &str) {
         );
     }
     print!("{out}");
+}
+
+/// Claude Code's @ menu (the fileSuggestion command; it replaces Claude Code's own file list and keeps this order, the
+/// first line on top). Other sessions whose name starts with what was typed come first, so `@fea` offers feature-1
+/// and picking it writes `@feature-1`; then this copy's files and folders, best match first.
+fn files(ws: Option<Workspace>, me: &str) {
+    let mut input = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+    let q = serde_json::from_str::<Value>(&input).ok().and_then(|v| v["query"].as_str().map(str::to_lowercase)).unwrap_or_default();
+    let q = q.strip_prefix("./").unwrap_or(&q);
+    let mut out: Vec<String> = ws.map(|w| w.active().unwrap_or_default()).unwrap_or_default().into_iter()
+        .filter(|s| s.name != me && s.kind != "shell" && s.name.to_lowercase().starts_with(q))
+        .map(|s| s.name).collect();
+    // Only the first line is sure to beat Claude Code's agents (it scores the rest lower), so the closest name goes there.
+    out.sort_by_key(|n| (n.len(), n.clone()));
+    let tracked = Command::new("git").args(["-c", "core.quotepath=false", "ls-files"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let listed = tracked + &untracked();
+    let mut paths = std::collections::BTreeSet::new();
+    for f in listed.lines() {
+        paths.insert(f);
+        paths.extend(f.match_indices('/').map(|(i, _)| &f[..=i])); // its folders, as "src/"
+    }
+    // ponytail: four tiers (name starts with it, name has it, path has it, letters in order), shorter first.
+    let mut hits: Vec<(u8, usize, &str)> = paths.into_iter().filter_map(|p| {
+        let l = p.to_lowercase();
+        let name = l.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+        let mut rest = l.chars();
+        let tier = if name.starts_with(q) { 0 } else if name.contains(q) { 1 } else if l.contains(q) { 2 }
+            else if q.chars().all(|c| rest.any(|x| x == c)) { 3 } else { return None };
+        Some((tier, p.len(), p))
+    }).collect();
+    hits.sort();
+    out.extend(hits.into_iter().map(|h| h.2.to_owned()));
+    out.truncate(15); // all Claude Code shows
+    println!("{}", out.join("\n"));
+}
+
+/// Untracked files that aren't ignored. Listing them walks the whole copy (half a second in a 23,000-file repo), too slow
+/// for each key typed, so this reads a list refreshed in the background, as Claude Code's own index does.
+/// ponytail: a few seconds stale at most, and the very first @ shows tracked files only.
+fn untracked() -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::env::current_dir().unwrap_or_default().hash(&mut h);
+    let list = std::env::temp_dir().join(format!("rinne-untracked-{:x}", h.finish()));
+    let fresh = list.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < 3);
+    if !fresh {
+        let tmp = list.with_extension(std::process::id().to_string());
+        let _ = Command::new("sh").args(["-c", r#"git -c core.quotepath=false ls-files -o --exclude-standard > "$1" && mv "$1" "$2" || rm -f "$1""#, "sh"])
+            .arg(&tmp).arg(&list).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    }
+    std::fs::read_to_string(&list).unwrap_or_default()
 }
 
 /// Workflows the user turned on in Connections ("Let agents run these as a step").

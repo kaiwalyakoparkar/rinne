@@ -32,7 +32,7 @@
 | 📚 **Library** | Every file your sessions and bots made or were given, with a preview. Plans and agent files too. |
 | 📊 **Usage** | Tokens and an estimated cost per day, model, session, bot and project. |
 | 🔎 **Search** | Titles and everything said, archived sessions included. |
-| 💬 **@mentions** | Send a prompt to another session with `@name`; it wakes up and picks it up. |
+| 💬 **@mentions** | Send a prompt to another session with `@name` (type `@` and a few letters: the menu offers the session first); it wakes up and picks it up. |
 | 🪶 **Light** | 5.7 MB DMG, about 78 MB memory with the app open ([measured](docs/m1-results.md)). |
 
 ## 🧭 How it fits together

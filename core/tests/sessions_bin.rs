@@ -108,3 +108,34 @@ fn mentioning_a_session_forwards_the_prompt() {
     assert!(!out.contains("forwarded"), "{out}");
     assert!(ws.wake_needed("try").is_none());
 }
+
+#[test]
+fn at_menu_lists_matching_sessions_first_then_files() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("Rinne");
+    let r = repo(t.path());
+    let ws = Workspace::open_or_create(&home, &r).unwrap();
+    for s in ["one", "feature-1", "docs", "feat"] {
+        ws.new_session(s, "").unwrap();
+    }
+    for f in ["src/feature-flags.ts", "src/feat.rs", "docs/the-features.md", "fix/ea.txt", "main.rs"] {
+        std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+        std::fs::write(r.join(f), "x").unwrap();
+    }
+    assert!(Command::new("git").arg("-C").arg(&r).args(["add", "."]).status().unwrap().success());
+    let menu = |me: &str, query: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_rinne-sessions")).arg("files").current_dir(&r)
+            .env("RINNE_HOME", &home).env("RINNE_WORKSPACE", &ws.slug).env("RINNE_SESSION", me)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(serde_json::json!({"query": query, "cwd": r}).to_string().as_bytes()).unwrap();
+        String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    // The session first, then names that start with it, have it, paths that have it, letters in order.
+    // Sessions first, the closest name on top; then names that start with it, have it, paths that have it, letters in order.
+    assert_eq!(menu("one", "Fea"), ["feat", "feature-1", "src/feat.rs", "src/feature-flags.ts", "docs/the-features.md", "fix/ea.txt"]);
+    assert_eq!(menu("one", "./src/f"), ["src/feat.rs", "src/feature-flags.ts"]);
+    // Not yourself; with nothing typed, every other session and then the shortest paths.
+    let all = menu("feature-1", "");
+    assert_eq!(all[..5], ["one", "docs", "feat", "fix/", "src/"]);
+    assert!(!all.contains(&"feature-1".to_string()));
+}
