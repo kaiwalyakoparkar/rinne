@@ -389,10 +389,26 @@ fn set_stopped(slug: &str, on: bool) -> Result<(), String> {
     roster_update(|r| { r.bots.entry(slug.into()).or_default().stopped = on; Ok(()) })
 }
 
-/// Starts it (again) now; a bot you stopped runs again from here on.
+/// You pressed Start (or New chat, opened a chat…): starts it (again) now, and a bot you stopped runs again from here on.
+/// Only these, your own commands, undo Stop.
 async fn start(st: &AppState, slug: &str, how: How) -> Result<String, String> {
     let _g = start_lock(slug).lock_owned().await;
     set_stopped(slug, false)?;
+    start_now(st, slug, how).await
+}
+
+fn stopped_error(slug: &str) -> String {
+    let name = bots::read(&home(), slug).map(|b| b.name).unwrap_or_else(|_| slug.into());
+    format!("You stopped {name}. Start it on the Bots page and it carries on.")
+}
+
+/// What Rinne starts by itself (a schedule, a flow, a waiting message): never a bot you stopped. Stop is looked at
+/// under the lock: bot_stop sets it before it takes the lock, so a start can never come right after a Stop.
+async fn start_auto(st: &AppState, slug: &str, how: How) -> Result<String, String> {
+    let _g = start_lock(slug).lock_owned().await;
+    if stopped(slug) {
+        return Err(stopped_error(slug));
+    }
     start_now(st, slug, how).await
 }
 
@@ -457,11 +473,10 @@ pub async fn bot_start(slug: String, st: State<'_, AppState>) -> Result<String, 
 
 /// Running, unless you stopped it: that stays your call. true = it was not running and was started now.
 pub(crate) async fn ensure_started(st: &AppState, slug: &str) -> Result<bool, String> {
-    if stopped(slug) {
-        let name = bots::read(&home(), slug).map(|b| b.name).unwrap_or_else(|_| slug.into());
-        return Err(format!("You stopped {name}. Start it on the Bots page and it carries on."));
-    }
     let _g = start_lock(slug).lock_owned().await;
+    if stopped(slug) {
+        return Err(stopped_error(slug)); // under the lock, as in start_auto
+    }
     if term_status(st, slug).await?.0 == "live" {
         return Ok(false);
     }
@@ -896,7 +911,7 @@ pub async fn bot_post(slug: String, text: String, st: State<'_, AppState>) -> Re
 
 async fn post(st: &AppState, slug: &str, text: &str) -> Result<String, String> {
     let b = bots::read(&home(), slug).map_err(e)?;
-    let (state, status, _) = term_status(st, slug).await?;
+    let (state, status, turn) = term_status(st, slug).await?;
     if state != "live" {
         return Err(format!("Start {} to message it.", b.name));
     }
@@ -909,7 +924,11 @@ async fn post(st: &AppState, slug: &str, text: &str) -> Result<String, String> {
         interrupt_and_send(st, slug, text).await?;
         return Ok("sent".into());
     }
-    if held || word(&status) == "working" || !ChatStore::load(&home(), slug).queue.is_empty() {
+    // Claude Code may still be starting (just created, or Rinne just started it again): what is typed then is lost, so
+    // it waits until the chat sat at its prompt for a moment (see ready).
+    let store = ChatStore::load(&home(), slug);
+    let starting = turn == 0 && now_ms().saturating_sub(store.current_ms) < 8000;
+    if held || starting || word(&status) == "working" || !store.queue.is_empty() {
         ChatStore::update(&home(), slug, |c| c.queue.push(Queued { id: bots::uuid(), text: text.into(), ..Queued::default() })).map_err(e)?;
         return Ok("queued".into());
     }
@@ -935,7 +954,7 @@ async fn send_item(app: &tauri::AppHandle, slug: &str, q: &Queued) -> Result<(),
     use tauri::Manager;
     let st = app.state::<AppState>();
     if q.separate {
-        start(&st, slug, How::NewWith(q.text.clone())).await?;
+        start_auto(&st, slug, How::NewWith(q.text.clone())).await?;
     } else {
         send_checked(&st, slug, &q.text).await?;
     }
@@ -1025,7 +1044,7 @@ pub(crate) async fn deliver(app: &tauri::AppHandle, slug: &str, owner: &str, pro
                     if !live || ready(&st, slug).await.unwrap_or(false) {
                         // Its place is given up only when it is in; a screen that asks something first keeps it waiting.
                         let mark = if separate {
-                            start(&st, slug, How::NewWith(prompt.into())).await?;
+                            start_auto(&st, slug, How::NewWith(prompt.into())).await?;
                             Some((chat_path(slug), 0))
                         } else {
                             let p = chat_path(slug);
@@ -1085,8 +1104,12 @@ pub(crate) async fn send_or_queue(app: &tauri::AppHandle, slug: &str, q: Queued)
     let live = term_status(&st, slug).await?.0 == "live";
     let waiting = turn.is_err() || !ChatStore::load(&home(), slug).queue.is_empty();
     let id = q.schedule.clone();
+    if stopped(slug) {
+        ChatStore::update(&home(), slug, |c| c.queue.push(q)).map_err(e)?;
+        return Ok(Delivered::Waits("You stopped the bot: the prompt goes in when you start it."));
+    }
     if q.separate && !waiting && (!live || ready(&st, slug).await?) {
-        start(&st, slug, How::NewWith(q.text)).await?;
+        start_auto(&st, slug, How::NewWith(q.text)).await?;
         set_last(slug, &id);
         return Ok(Delivered::Sent);
     }
@@ -1100,7 +1123,7 @@ pub(crate) async fn send_or_queue(app: &tauri::AppHandle, slug: &str, q: Queued)
     if live {
         return Ok(Delivered::Waits("The bot is busy or waits for you: the prompt is sent when it is free."));
     }
-    if let Err(x) = start(&st, slug, How::Continue).await {
+    if let Err(x) = start_auto(&st, slug, How::Continue).await {
         ChatStore::update(&home(), slug, |c| c.queue.retain(|q| q.id != qid)).map_err(e)?;
         return Err(x);
     }
@@ -1147,7 +1170,8 @@ pub fn run_queues(app: tauri::AppHandle) {
                     }
                     continue;
                 }
-                if !ready(&app.state::<AppState>(), &slug).await.unwrap_or(false) {
+                // A bot you stopped keeps its messages until you start it (one that is stopping may still look ready).
+                if stopped(&slug) || !ready(&app.state::<AppState>(), &slug).await.unwrap_or(false) {
                     continue;
                 }
                 let Ok(Some(q)) = ChatStore::update(&home(), &slug, |c| if c.queue.first().is_some_and(|q| q.id == head.id) { Some(c.queue.remove(0)) } else { None }) else { continue };

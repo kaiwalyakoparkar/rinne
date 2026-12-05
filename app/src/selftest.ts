@@ -406,19 +406,20 @@ export async function selftest() {
     if (document.querySelector(".banner")) throw new Error(`error shown: ${document.querySelector(".banner")!.textContent}`);
     return `refused while asking: ${refused.slice(0, 60)}…; trusted; replied “${reply.trim().slice(0, 60)}”; ${shown}; stopped`;
   });
+  // "Keep bot": the next two steps.
+  type B = { slug: string; name: string; state: string | null; stopped: boolean; queued: number; workspace: string | null; terminal: string | null };
+  const me = async () => (await invoke<B[]>("bot_list")).find((b) => b.name === "Keep bot");
+  const until = async (what: string, f: (b: B) => boolean, ms: number) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const b = await me(); if (b && f(b)) return b; await sleep(1000); }
+    throw new Error(`timed out after ${Math.round(ms / 1000)} s waiting for ${what}: ${JSON.stringify(await me())}`);
+  };
+  const head = () => document.querySelector<HTMLElement>(".bt-head")?.innerText ?? "";
+  const openBot = async () => {
+    (await waitFor("Keep bot in the rail", () => [...document.querySelectorAll<HTMLElement>("button.rail-item")].find((b) => b.innerText.trim().startsWith("Keep bot")))).click();
+    await waitFor("its chat", () => head().includes("Keep bot"));
+  };
   await step("bots: run by themselves: no row on Sessions; started again when its process ends; Stop holds until Start", async () => {
-    type B = { slug: string; name: string; state: string | null; stopped: boolean; workspace: string | null; terminal: string | null };
-    const me = async () => (await invoke<B[]>("bot_list")).find((b) => b.name === "Keep bot");
-    const until = async (what: string, f: (b: B) => boolean, ms: number) => {
-      const end = Date.now() + ms;
-      while (Date.now() < end) { const b = await me(); if (b && f(b)) return b; await sleep(1000); }
-      throw new Error(`timed out after ${Math.round(ms / 1000)} s waiting for ${what}: ${JSON.stringify(await me())}`);
-    };
-    const head = () => document.querySelector<HTMLElement>(".bt-head")?.innerText ?? "";
-    const openBot = async () => {
-      (await waitFor("Keep bot in the rail", () => [...document.querySelectorAll<HTMLElement>("button.rail-item")].find((b) => b.innerText.trim().startsWith("Keep bot")))).click();
-      await waitFor("its chat", () => head().includes("Keep bot"));
-    };
     await newBot("Keep bot", repo);
     const b0 = await until("the bot running", (b) => b.state === "live" && !!b.terminal, 90000);
     const ws = b0.workspace!, name = b0.terminal!.slice(ws.length + 2);
@@ -454,6 +455,28 @@ export async function selftest() {
     await click("Stop"); // nothing left running after the test
     await until("it to stop", (b) => b.state !== "live", 15000);
     return `no row on Sessions; process ended → running again in ${took} s${starting ? " (shown as Starting)" : ""}; Stop held 32 s; Start runs it`;
+  });
+  await step("bots: a schedule never wakes a bot you stopped: its prompts wait, and go in when you press Start", async () => {
+    const b = await me();
+    if (!b || !b.stopped || b.state === "live") throw new Error(`needs the step above to leave Keep bot stopped: ${JSON.stringify(b)}`);
+    // Both ways a schedule reaches a bot: into its chat, and as the start of a chat of its own.
+    const runs: { result: string; reason: string }[] = [];
+    for (const [name, separate] of [["Into its chat", false], ["In a chat of its own", true]] as const) {
+      const id = await invoke<string>("schedule_save", { schedule: { id: "", name, prompt: "Reply with only the word ok.", target: { kind: "bot", slug: b.slug, separate }, when: { kind: "manual" }, model: "", effort: "", on: true, missed: "skip", keep: 0 } });
+      runs.push(await invoke<{ result: string; reason: string }>("schedule_run", { id }));
+    }
+    if (runs.some((r) => r.result === "failed")) throw new Error(`a run failed: ${JSON.stringify(runs)}`);
+    await sleep(25000); // Rinne's keep-running check runs twice meanwhile
+    const now = (await me())!;
+    if (now.state === "live" || !now.stopped) throw new Error(`a schedule woke the bot you stopped: ${JSON.stringify(now)}`);
+    if (now.queued !== 2) throw new Error(`expected 2 prompts waiting, found ${now.queued}`);
+    await openBot();
+    await shot("11e-bot-stopped-waiting");
+    await click("Start");
+    await until("both prompts to go in", (x) => x.state === "live" && x.queued === 0, 240000);
+    await click("Stop", 30000); // nothing left running after the test
+    await until("it to stop", (x) => x.state !== "live", 15000);
+    return `${runs.map((r) => r.reason || r.result).join(" / ")}; stayed stopped 25 s with 2 waiting; Start sent both`;
   });
   await step("layout: no sideways scroll or clipped buttons at 960, 1100 and 1440 wide", async () => {
     const stops: [string, () => Promise<void>, string?][] = [
