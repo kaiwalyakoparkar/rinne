@@ -94,10 +94,42 @@ pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
             "SessionStart": [{"hooks": [{"type": "command", "command": format!("{s} brief")}]}],
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
         },
-        // Claude Code's @ menu: other sessions first (`@fea` offers feature-1), then this copy's files.
-        "fileSuggestion": {"type": "command", "command": format!("{s} files")},
+        "fileSuggestion": at_menu(sessions),
         "permissions": {"deny": deny}
     })
+}
+
+/// Claude Code's @ menu: other sessions first (`@fea` offers feature-1), then this copy's files.
+fn at_menu(sessions: &Path) -> Value {
+    json!({"type": "command", "command": format!("{} files", sh_quote(&sessions.to_string_lossy()))})
+}
+
+/// A session started by an older Rinne has no @ menu of sessions: its settings file predates it, and Claude Code
+/// doesn't read that file again. It does reread the copy's .claude/settings.local.json, so the menu goes there, added
+/// to what the file holds, and only where git ignores that file (as Claude Code sets up), so it never gets committed.
+pub fn menu_for_older_sessions(home: &Path, sessions: &Path) {
+    for ws in Workspace::list(home) {
+        for s in ws.active().unwrap_or_default().into_iter().filter(|s| s.kind != "shell") {
+            let s = ws.session(&s.name);
+            if std::fs::read_to_string(s.dir.join("settings.json")).map_or(true, |t| t.contains("fileSuggestion")) {
+                continue;
+            }
+            // Not ignored, or tracked (check-ignore says no for a tracked file): leave it; Resume gives the menu.
+            let ignored = std::process::Command::new("git").arg("-C").arg(&s.copy).args(["check-ignore", "-q", ".claude/settings.local.json"])
+                .status().is_ok_and(|x| x.success());
+            let local = s.copy.join(".claude/settings.local.json");
+            let mut v = match std::fs::read(&local) {
+                Err(_) => json!({}),
+                Ok(b) => match serde_json::from_slice::<Value>(&b) { Ok(v) if v.is_object() => v, _ => continue }, // never clobber
+            };
+            if !ignored || v.get("fileSuggestion").is_some() {
+                continue;
+            }
+            v["fileSuggestion"] = at_menu(sessions);
+            let _ = std::fs::create_dir_all(s.copy.join(".claude"));
+            let _ = private_write(&local, &serde_json::to_vec_pretty(&v).unwrap());
+        }
+    }
 }
 
 /// Rinne's sessions server plus the servers turned on in Connections.
@@ -828,6 +860,47 @@ mod tests {
         assert!(!p("live", json!("idle"), 0)); // may be the folder-trust question
         assert!(!p("live", json!("working"), 3));
         assert!(!p("finished", json!("done"), 3));
+    }
+
+    #[test]
+    fn sessions_from_an_older_rinne_get_the_at_menu_through_their_copys_local_settings() {
+        let t = tempfile_dir("menu").canonicalize().unwrap();
+        let home = t.join("Rinne");
+        let git = |dir: &Path, a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(dir).args(a).status().unwrap().success());
+        let mut ws = vec![];
+        for r in ["plain", "tracked"] {
+            let repo = t.join(r);
+            std::fs::create_dir_all(&repo).unwrap();
+            rinne_core::workspace::init_repo(&repo).unwrap();
+            if r == "plain" {
+                std::fs::write(repo.join(".git/info/exclude"), ".claude/settings.local.json\n").unwrap();
+            } else {
+                std::fs::create_dir_all(repo.join(".claude")).unwrap();
+                std::fs::write(repo.join(".claude/settings.local.json"), "{}").unwrap();
+                git(&repo, &["add", "-f", ".claude/settings.local.json"]);
+                git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "local settings"]);
+            }
+            ws.push(Workspace::open_or_create(&home, &repo).unwrap());
+        }
+        let bin = Path::new("/A/bin/rinne-sessions");
+        let start = |w: &Workspace, name: &str, current: bool| {
+            let s = w.new_session(name, "").unwrap();
+            let v = if current { session_settings(Path::new("/A/bin/rinne-hook"), bin, &[]) } else { json!({"hooks": {}}) };
+            std::fs::write(s.dir.join("settings.json"), v.to_string()).unwrap();
+            s.copy.join(".claude/settings.local.json")
+        };
+        let old = start(&ws[0], "old", false);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, r#"{"permissions": {"allow": ["Bash(ls)"]}}"#).unwrap();
+        let new = start(&ws[0], "new", true);
+        let in_git = start(&ws[1], "old-too", false);
+
+        menu_for_older_sessions(&home, bin);
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&old).unwrap()).unwrap();
+        assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
+        assert_eq!(v["permissions"]["allow"][0], "Bash(ls)", "what was there stays");
+        assert!(!new.exists(), "a session started by this Rinne has it in its own settings");
+        assert_eq!(std::fs::read_to_string(&in_git).unwrap(), "{}", "a file git tracks is never changed");
     }
 
     #[test]

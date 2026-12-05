@@ -331,6 +331,8 @@ pub fn run() {
                 }
             }
             sessions::wake_on_messages(app.handle().clone());
+            let bin = dir.join("bin/rinne-sessions");
+            std::thread::spawn(move || sessions::menu_for_older_sessions(&loops::home(), &bin));
             sessions::save_login_env();
             ide::init(app.handle().clone());
             bots::run_queues(app.handle().clone());
