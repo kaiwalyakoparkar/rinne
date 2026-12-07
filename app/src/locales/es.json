@@ -2199,7 +2199,6 @@
  "{name}: the coach suggests a change": "{name}: el entrenador sugiere un cambio",
  "Open the job ›": "Abrir la tarea ›",
  "Projects, sessions and everything said in them, bots, files, plans, schedules and Harness jobs. Merged and discarded sessions too.": "Proyectos, sesiones y todo lo que se dijo en ellas, bots, archivos, planes, programaciones y tareas de Harness. También las sesiones fusionadas y descartadas.",
- "Make a Harness job from this": "Convertir en tarea de Harness",
  "Checks Claude's answers while a Harness job practises.": "Comprueba las respuestas de Claude mientras practica una tarea de Harness.",
  "Work with Claude Code, and teach it the jobs you repeat": "Trabaja con Claude Code y enséñale las tareas que repites",
  "Run Claude Code in sessions, each in its own copy of your repo. Show it a job done right a few times, and it gets better at it on its own.": "Ejecuta Claude Code en sesiones, cada una en su propia copia de tu repositorio. Muéstrale unas cuantas veces una tarea bien hecha y mejorará por sí solo.",
@@ -2609,7 +2608,6 @@
  "Full notes on GitHub": "Notas completas en GitHub",
  "Rinne closes and opens again in a few seconds. Your sessions keep running.": "Rinne se cierra y vuelve a abrirse en unos segundos. Tus sesiones siguen en marcha.",
  "Restart to update": "Reiniciar para actualizar",
- "Make a Harness job from this chat…": "Crear una tarea de Harness a partir de este chat…",
  "it is exactly the right answer": "es exactamente la respuesta correcta",
  "every tag matches": "coinciden todas las etiquetas",
  "it says the words you listed": "contiene las palabras que indicaste",
@@ -2754,5 +2752,5 @@
  "Tick at least one exchange first.": "Marca primero al menos un intercambio.",
  "Tick at least one part first.": "Marca primero al menos una parte.",
  "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne lee solo lo que elegiste, sin herramientas. Unos 30 segundos.",
- "Make a Harness job": "Crear tarea de Harness"
+ "Convert into Harness job": "Convertir en tarea de Harness"
 }

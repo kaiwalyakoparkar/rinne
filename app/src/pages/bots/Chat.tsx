@@ -347,12 +347,12 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
           <span className="small bt-model" title={t("Model")}>{modelName(v?.model_now || b.model)}</span>
           {speaking && <button className="btn btn--secondary btn--sm" onClick={hush}>{t("Stop reading")}</button>}
           {pins.length > 0 && <button className="btn btn--ghost btn--sm" aria-expanded={pop === "pins"} onClick={() => setPop(pop === "pins" ? null : "pins")}>{t("Pinned {length}", { length: pins.length })}</button>}
+          {items.some((i) => i.kind === "user") && <button className="btn--icon hfc-make" aria-pressed={picking} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => { if (picking) return setPicking(false); setPop(null); kept.current = box.current?.scrollTop ?? null; setPicking(true); }}>{icons.rinne}</button>}
           <button className="btn--icon" aria-label={t("Search in this chat")} title={t("Search in this chat · ⌘F")} aria-pressed={find != null} onClick={() => setFind(find == null ? "" : null)}>{icons.search}</button>
           <button className="btn--icon" aria-label={t("New chat")} title={t("New chat")} disabled={!!busy} onClick={newChat}>{icons.plus}</button>
           <Menu label={t("More")} icon={icons.more}>{(close) => <>
             <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("side"); }}>{t("Side question")}</button>
             {items.some((i) => i.kind === "user") && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop("teach"); }}>{t("Teach a skill from this chat…")}</button>}
-            {items.some((i) => i.kind === "user") && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); setPop(null); kept.current = box.current?.scrollTop ?? null; setPicking(true); }}>{t("Make a Harness job from this chat…")}</button>}
             {live && !working && !blocked && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); run("bot_resume", {}, t("resume the bot")); }}>{t("Resume")}</button>}
             {(v?.hidden.length ?? 0) > 0 && <button role="menuitem" className="btn btn--ghost btn--sm" onClick={() => { close(); Promise.all(v!.hidden.map((id) => invoke("bot_mark", { slug: b.slug, kind: "hide", id }))).then(() => load.current(), (e) => onError(failed(t("show hidden messages"), e))); }}>{t("Show {length} hidden", { length: v!.hidden.length })}</button>}
           </>}</Menu>

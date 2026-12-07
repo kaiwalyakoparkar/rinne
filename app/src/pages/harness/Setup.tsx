@@ -143,7 +143,7 @@ function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p
   const go = useNav();
   const [wss, setWss] = useState<WsInfo[] | null>(null);
   useEffect(() => { if (d.template === "session" && !wss) listWorkspaces().then(setWss).catch((e) => onError(failed(t("list your sessions"), e))); }, [d.template]);
-  // "Make a Harness job from this" on a session: that session is already chosen.
+  // "Convert into Harness job" on a session: that session is already chosen.
   useEffect(() => { if (from && d.template === "session" && !d.from_session) fromSession(`${from.slug}\n${from.name}`); }, [d.template]);
   async function fromSession(v: string) {
     const [slug, name] = v.split("\n");

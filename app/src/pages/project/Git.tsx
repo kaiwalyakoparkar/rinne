@@ -162,7 +162,7 @@ export function ProjectGit({ ws, onError, onOpenFile, onNewSession, onOpenSessio
                 { label: t("Discard…"), danger: true, off: busy ? wait ?? BUSY[busy.cmd] : undefined, run: () => ask("discard", s.name) },
               ]} />
             </>}
-            {!active && onSaveWorkflow && <button className="btn btn--secondary btn--sm" onClick={() => onSaveWorkflow(s.name)}>{t("Make a Harness job from this")}</button>}
+            {!active && onSaveWorkflow && <button className="btn btn--secondary btn--sm" onClick={() => onSaveWorkflow(s.name)}>{t("Convert into Harness job")}</button>}
           </div>
         </div>
         <p className="gt-meta">

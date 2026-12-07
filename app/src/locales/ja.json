@@ -2199,7 +2199,6 @@
  "{name}: the coach suggests a change": "{name}: コーチが変更を提案しています",
  "Open the job ›": "作業を開く ›",
  "Projects, sessions and everything said in them, bots, files, plans, schedules and Harness jobs. Merged and discarded sessions too.": "プロジェクト、セッションとその中の会話すべて、ボット、ファイル、プラン、スケジュール、Harness 作業。マージ済み・破棄済みのセッションも含みます。",
- "Make a Harness job from this": "これから Harness 作業を作る",
  "Checks Claude's answers while a Harness job practises.": "Harness 作業の練習中に Claude の答えを確認します。",
  "Work with Claude Code, and teach it the jobs you repeat": "Claude Code と一緒に働き、繰り返す作業を教えましょう",
  "Run Claude Code in sessions, each in its own copy of your repo. Show it a job done right a few times, and it gets better at it on its own.": "Claude Code をセッションで動かします。それぞれがリポジトリの専用コピーで作業します。正しくできた作業を何度か見せれば、自分で上達していきます。",
@@ -2609,7 +2608,6 @@
  "Full notes on GitHub": "GitHub で全文を見る",
  "Rinne closes and opens again in a few seconds. Your sessions keep running.": "Rinne は閉じて、数秒でまた開きます。セッションは動き続けます。",
  "Restart to update": "再起動してアップデート",
- "Make a Harness job from this chat…": "このチャットから Harness 作業を作る…",
  "it is exactly the right answer": "正解と完全に一致する",
  "every tag matches": "タグがすべて一致する",
  "it says the words you listed": "指定した語を含む",
@@ -2754,5 +2752,5 @@
  "Tick at least one exchange first.": "まず、やり取りを 1 つ以上チェックしてください。",
  "Tick at least one part first.": "まず、1 か所以上にチェックを付けてください。",
  "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne は選んだ部分だけを、ツールを使わずに読みます。約 30 秒です。",
- "Make a Harness job": "Harness 作業を作る"
+ "Convert into Harness job": "Harness 作業に変換"
 }

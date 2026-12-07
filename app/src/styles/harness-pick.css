@@ -4,13 +4,8 @@
 .hfc-col > .scroll { background: var(--canvas); }
 /* A bot chat in pick mode: the bot list and the bot's settings fold away; the pick pane takes the right. */
 .bt:has(.hfc) > .bt-roster, .bt-main:has(> .hfc) > .bt-panel { display: none; }
-/* The session header's "Make a Harness job": named, so you can find it; gold while its session is in pick mode.
-   A narrow pane keeps only the icon (its name stays for screen readers). */
-.hfc-make { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-.hfc-make > svg { width: 16px; height: 16px; flex: none; }
-.hfc-make:hover { color: var(--ink); border-color: var(--line-strong); }
+/* "Convert into Harness job" in a session's or bot chat's header (Rinne's mark): gold while picking. */
 .hfc-make[aria-pressed=true] { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
-@container (max-width: 640px) { .hfc-make { width: 28px; padding: 0; justify-content: center; } .hfc-make-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 .hfc-pickbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
 .hfc-pickbar > svg { flex: none; }

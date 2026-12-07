@@ -28,6 +28,15 @@ export const icons = {
   lock: I(["M8 11V8a4 4 0 0 1 8 0v3"], <rect x="5" y="11" width="14" height="9" rx="2" />),
   alert: I(["M12 8v5M12 16h.01"], <circle cx="12" cy="12" r="9" />),
   bookmark: I(["M6 4h12v16l-6-4-6 4z"]),
+  /** Rinne's mark (icons/rinne.svg): the wheel, with its top spoke and hub in gold. */
+  rinne: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
+      <circle cx="12" cy="12" r="5.6" strokeWidth="1.6" />
+      {[45, 90, 135, 180, 225, 270, 315].map((a) => <g key={a} transform={`rotate(${a} 12 12)`}><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>)}
+      <g stroke="var(--accent)" fill="var(--accent)"><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>
+      <circle cx="12" cy="12" r="1.9" fill="var(--accent)" stroke="none" />
+    </svg>
+  ),
   back: I(["M15 6l-6 6 6 6"]),
   panel: I(["M9 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
   more: I(["M6 12h.01M12 12h.01M18 12h.01"]),

@@ -407,7 +407,7 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
     const gone = s.status !== "active" && t("Its copy was merged.");
     const menuItems = () => [
       ...(live ? [{ label: t("Stop"), run: () => { invoke("session_stop", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`stop ${s.name}`, e))); } }] : s.status === "active" ? [{ label: t("Resume with options…"), run: () => resumeAt(s) }] : []),
-      ...(shell ? [] : [{ label: t("Fork"), run: () => { fork(s); }, off: gone || undefined }, { label: t("View messages"), run: () => { messages(s); } }, { label: t("Copy session id"), run: () => { copyId(s); } }, { label: t("Make a Harness job from this"), run: () => { show(s.terminal); setPicking(s.terminal); } }]),
+      ...(shell ? [] : [{ label: t("Fork"), run: () => { fork(s); }, off: gone || undefined }, { label: t("View messages"), run: () => { messages(s); } }, { label: t("Copy session id"), run: () => { copyId(s); } }, { label: t("Convert into Harness job"), run: () => { show(s.terminal); setPicking(s.terminal); } }]),
       null,
       { label: s.mark ? t("Mark read") : t("Mark unread"), run: () => { if (!s.mark) kept.current.add(s.terminal); edit(s, { mark: s.mark ? "" : "unread" }); } },
       { label: t("Rename…"), run: () => setAsk({ kind: "title", s }) },
@@ -455,7 +455,7 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
           <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? t("Plain terminal") : t("Claude Code")} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? t("Plain terminal") : t("Claude Code")}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
-            {s && s.kind !== "shell" && <button className="hfc-make" aria-pressed={picked} title={t("Make a Harness job from this")} onClick={() => setPicking(picked ? null : term)}>{icons.harness}<span className="hfc-make-l">{t("Make a Harness job")}</span></button>}
+            {s && s.kind !== "shell" && <button className="btn--icon hfc-make" aria-pressed={picked} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => setPicking(picked ? null : term)}>{icons.rinne}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label={t("Open in Terminal")} title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
             {!picked && shown.length < 4 && <RowMenu label={t("Open beside")} tip={t("Open beside")} icon={icons.beside} items={() => {
               const rest = active.filter((x) => !shown.includes(x.terminal)).map((x) => ({ label: x.name, run: () => beside(x.terminal) }));
