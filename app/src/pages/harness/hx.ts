@@ -12,7 +12,7 @@ export type Preset = "quick" | "normal" | "thorough";
 export type Practice = { preset: Preset; ask_each: boolean; model?: string; coach_model?: string };
 export type Draft = { name: string; job: string; template: string; instructions: string; answer_kind: AnswerKind; choices?: string[]; examples: Example[]; check: Check; practice: Practice; from_session?: { slug: string; name: string }; from_chat?: FromChatInfo; step?: number };
 
-// ---- A job made from a chat (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md, "Contract") ----
+// ---- A job made from a chat (docs/harness-job-from-chat.md, "Contract") ----
 
 /** Where the job is read from: a bot's chat (`chat` = its id; none = the running chat) or a project's session. */
 export type ChatSource = { kind: "bot"; slug: string; chat?: string } | { kind: "session"; slug: string; name: string };

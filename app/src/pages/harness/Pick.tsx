@@ -1,5 +1,5 @@
 // Pick mode: a bot chat or a session as exchanges with a tick each, what Rinne will take from each, then Build the job.
-// docs/superpowers/plans/2026-12-07-harness-job-from-chat.md, screens 1 and 2. Styles: styles/harness-pick.css.
+// docs/harness-job-from-chat.md, screens 1 and 2. Styles: styles/harness-pick.css.
 import { Fragment, ReactNode, useEffect, useId, useRef, useState } from "react";
 import { count } from "../../api";
 import { t } from "../../i18n";

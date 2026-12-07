@@ -1,1 +1,1 @@
-{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/Users/kaiwalya/Documents/Work/MAH/spike/t4/brief.sh guardian-scene"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"/Users/kaiwalya/Documents/Work/MAH/spike/t4/inbox.sh guardian-scene"}]}]}}
+{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/Users/me/Documents/Work/MAH/spike/t4/brief.sh guardian-scene"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"/Users/me/Documents/Work/MAH/spike/t4/inbox.sh guardian-scene"}]}]}}

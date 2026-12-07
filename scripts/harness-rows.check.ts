@@ -33,7 +33,7 @@ assert.equal(slug("  Tag issues! "), "tag-issues");
 assert.equal(uniqueName("Tag issues", []), "Tag issues");
 assert.equal(uniqueName("Tag issues", ["tag-issues", "Tag issues 2"]), "Tag issues 3", "a job folder or a draft's name takes it");
 assert.equal(uniqueName("課題", ["job-1", "課題"]), "課題 2", "a name with no ASCII letters is compared as typed");
-// The job sheet's gaps, lantern scenario (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md): only #455 and
+// The job sheet's gaps, lantern scenario (docs/harness-job-from-chat.md): only #455 and
 // 3 more examples need you.
 const ln = (n: number, a: string[]) => ({ id: `x${n}`, input: `#${n}: issue ${n}`, answer: a, aside: false });
 const lantern: Draft = {

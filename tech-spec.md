@@ -262,7 +262,7 @@ rinne/
   unattended `claude -p` loops or always-on bots, so heavy use is each person's call; ask Anthropic if in doubt.
 - Q3 Pin herdr-core by commit, or ask upstream for tagged releases?
 - Q4 Who maintains the Rust backend after v1? If that becomes the bottleneck, T1 is the decision to revisit.
-- Q5 Licence: settled, FSL-1.1-ALv2 (LICENSE.md).
+- Q5 Licence: settled, Apache-2.0 (LICENSE). Was FSL-1.1-ALv2 up to v0.1.1.
 - Q6 When a Developer ID is available, re-enable the hardened runtime for the scorer and lock the vault key to
   the app (A10).
 

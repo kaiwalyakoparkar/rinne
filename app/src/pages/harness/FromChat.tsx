@@ -1,6 +1,6 @@
 // The job sheet: a Harness job written from the exchanges you picked in a bot chat or a session. What Rinne could tell
 // from the chat is plain text; what it could not is a gold blank. Saved as a draft as you go, like the setup, and Start
-// practising stays off until no blank is left. Plan: docs/superpowers/plans/2026-12-07-harness-job-from-chat.md.
+// practising stays off until no blank is left. Plan: docs/harness-job-from-chat.md.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { api, failed } from "../../api";

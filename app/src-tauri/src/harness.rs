@@ -356,7 +356,7 @@ pub fn harness_drafts() -> Result<Vec<hx::DraftInfo>, String> {
     Ok(hx::drafts(&home(), &vault_key()?))
 }
 
-// ---------- a job made from a chat (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md) ----------
+// ---------- a job made from a chat (docs/harness-job-from-chat.md) ----------
 
 /// A chat to read a job from: its lines and the evidence, who and where, where the model call runs, and the repo.
 struct ChatIn {

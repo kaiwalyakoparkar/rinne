@@ -1,4 +1,4 @@
-//! A Harness job made from a bot chat or a session (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md). Pure:
+//! A Harness job made from a bot chat or a session (docs/harness-job-from-chat.md). Pure:
 //! group the chat into exchanges and mark each from evidence only (your reactions, pins, Inbox decisions, the shape of
 //! the chat); write the prompt for the one model call; check its JSON against the chat and turn it into a Draft. The
 //! model proposes, the evidence decides: it never sets a mark, a status or an answer.

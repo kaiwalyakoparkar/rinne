@@ -29,7 +29,7 @@
   },
   "bundle": {
     "active": true,
-    "copyright": "Copyright 2026 Kaiwalya Koparkar. Licensed under FSL-1.1-ALv2.",
+    "copyright": "Copyright 2026 Kaiwalya Koparkar. Licensed under Apache-2.0.",
     "targets": [
       "app",
       "dmg"
@@ -48,7 +48,7 @@
       "bin/hc": "bin/hc",
       "bin/rinne-hook": "bin/rinne-hook",
       "bin/rinne-sessions": "bin/rinne-sessions",
-      "../../LICENSE.md": "LICENSE.md",
+      "../../LICENSE": "LICENSE",
       "../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
       "../../licenses/herdr-core-LICENSE": "licenses/herdr-core-LICENSE"
     }
