@@ -146,10 +146,10 @@ pub fn connections_save(server: Server) -> Result<(), String> {
     }
     all.push(server.clone());
     fs::create_dir_all(home()).map_err(unsaved)?;
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
+    rinne_core::bots::write_private(&servers_path(), &serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
 }
 
-fn unsaved(x: std::io::Error) -> String {
+fn unsaved(x: impl std::fmt::Display) -> String {
     format!("Could not save the list of tools ({x}). Check that Rinne's folder can be written, then try again.")
 }
 
@@ -157,7 +157,7 @@ fn unsaved(x: std::io::Error) -> String {
 pub fn connections_remove(name: String) -> Result<(), String> {
     let mut all = servers();
     all.retain(|s| s.name != name);
-    fs::write(servers_path(), serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
+    rinne_core::bots::write_private(&servers_path(), &serde_json::to_vec_pretty(&all).unwrap()).map_err(unsaved)
 }
 
 /// Enabled servers as mcp.json entries. A token is only ever a `${VAR}` reference that Claude Code expands from the

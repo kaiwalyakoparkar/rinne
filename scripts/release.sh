@@ -11,7 +11,13 @@ git fetch -q origin main
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Release from a clean main that matches GitHub." >&2; exit 1; }
 built=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
 [ "$built" = "$v" ] || { echo "The built app is $built but the code says $v. Build again." >&2; exit 1; }
-codesign -d -r- "$app" 2>&1 | grep -q 'identifier "com.kaiwalyakoparkar.rinne"' || { echo "Run scripts/sign.sh first." >&2; exit 1; }
+pin=$(sed -n 's/^const RELEASE_CERT: &str = "\([0-9A-F]*\)";$/\1/p' app/src-tauri/src/update.rs)
+codesign --verify --deep --strict -R="identifier \"com.kaiwalyakoparkar.rinne\" and certificate leaf = H\"$pin\"" "$app" 2>/dev/null ||
+  { echo "Not signed with Rinne's release key: installed copies would refuse it. Run scripts/sign.sh (needs the key)." >&2; exit 1; }
+# A build without reload.sh's --remap-path-prefix carries this Mac's home folder path in its panic messages.
+if grep -rlaF "$HOME/" "$app/Contents/MacOS" "$app/Contents/Resources/bin/rinne-hook" "$app/Contents/Resources/bin/rinne-sessions" >/dev/null; then
+  echo "The build contains $HOME paths. Build with scripts/reload.sh." >&2; exit 1
+fi
 notes=docs/releases/v$v.md
 [ -f "$notes" ] || { echo "Write the release notes in $notes first." >&2; exit 1; }
 tmp=$(mktemp -d)

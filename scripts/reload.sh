@@ -6,6 +6,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 git pull -q --ff-only || echo "git pull skipped (local changes or no upstream)"
 git log --oneline -5
+# This Mac's home folder stays out of the binaries (cargo puts source paths in panic messages); release.sh checks.
+export RUSTFLAGS="--remap-path-prefix=$HOME=~ ${RUSTFLAGS:-}"
 (cd app && npm run -s tauri build -- --bundles app)
 built="$root/target/release/bundle/macos/Rinne.app"
 app=/Applications/Rinne.app

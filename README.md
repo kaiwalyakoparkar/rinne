@@ -93,9 +93,9 @@ npm run tauri build -- --bundles app
 The app lands in `target/release/bundle/macos/`. `sign.sh` gives it a signature that stays the same from build to build,
 so macOS does not ask for folder access again after each one. Without it, every build counts as a different app.
 
-> [!WARNING]
-> That signature goes by the name `com.kaiwalyakoparkar.rinne` only: any program signed with this identifier would match the same
-> permission; a Developer ID certificate is the real fix.
+Your own build is signed ad-hoc: it runs, but Rinne's updater and `install.sh` accept only builds signed with Rinne's
+release certificate, whose key never leaves the maintainer's Mac. So a build of yours never replaces an official one
+by update, and nobody can pass off a build of theirs as Rinne.
 
 To pass it on as a DMG: `hdiutil create -volname Rinne -srcfolder ../target/release/bundle/macos/Rinne.app -format UDZO Rinne.dmg`.
 

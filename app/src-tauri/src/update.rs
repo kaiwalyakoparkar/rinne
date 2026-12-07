@@ -13,6 +13,9 @@ use tokio::process::Command;
 
 const REPO: &str = "kaiwalyakoparkar/rinne";
 const ASSET: &str = "Rinne-macos-arm64.zip";
+/// SHA-1 of Rinne's release certificate (scripts/sign.sh holds the key). An update must be signed with it: anyone can
+/// put the bundle id on an app, but not this signature. install.sh pins the same one.
+const RELEASE_CERT: &str = "5C1BB0AC22FAB585D75D2558C447F47D17A8B3CF";
 /// In the data folder: what was installed, so the next launch can say "updated to …" with its notes.
 const INSTALLED: &str = "update-installed.json";
 const AGAIN: &str = "Rinne will try again in an hour.";
@@ -222,14 +225,15 @@ async fn fetch(dir: &Path, version: &str) -> Result<(), String> {
     verify(&app, version).await
 }
 
-/// install.sh's and release.sh's checks: a valid signature, Rinne's identity, and the version the release says.
+/// What a real Rinne meets: its bundle id, signed with Rinne's release certificate.
+fn requirement() -> String {
+    format!(r#"identifier "com.kaiwalyakoparkar.rinne" and certificate leaf = H"{RELEASE_CERT}""#)
+}
+
+/// install.sh's and release.sh's checks: a valid signature by Rinne's release certificate, and the version the release says.
 async fn verify(app: &Path, version: &str) -> Result<(), String> {
     let bad = |_| "The downloaded update did not pass its signature check, so it was not installed.".to_string();
-    exec(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app), 120).await.map_err(bad)?;
-    let req = exec(Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(app), 30).await.map_err(bad)?;
-    if !req.contains(r#"identifier "com.kaiwalyakoparkar.rinne""#) {
-        return Err(bad(String::new()));
-    }
+    exec(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(format!("-R={}", requirement())).arg(app), 120).await.map_err(bad)?;
     let plist = app.join("Contents/Info.plist");
     let v = exec(Command::new("/usr/libexec/PlistBuddy").args(["-c", "Print CFBundleShortVersionString"]).arg(plist), 30).await.map_err(bad)?;
     if v.trim() != version {
@@ -332,6 +336,25 @@ mod tests {
         assert!(!newer("0.1.3-beta", "0.1.2"));
         assert!(!newer("../1.2.3", "0.1.2"));
         assert!(!newer("0.1.3.1", "0.1.2"));
+    }
+
+    /// The attack the pin stops: anyone can sign an app ad-hoc with Rinne's bundle id and the right version.
+    #[tokio::test]
+    async fn an_app_with_rinnes_id_but_not_its_certificate_is_refused() {
+        let t = std::env::temp_dir().join(format!("rinne-forged-{}", std::process::id()));
+        let app = t.join("Rinne.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::copy("/bin/echo", app.join("Contents/MacOS/rinne")).unwrap();
+        let plist = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>rinne</string><key>CFBundleIdentifier</key><string>com.kaiwalyakoparkar.rinne</string><key>CFBundleShortVersionString</key><string>9.9.9</string></dict></plist>"#;
+        std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+        let signed = std::process::Command::new("/usr/bin/codesign").args(["--force", "--sign", "-", "--identifier", "com.kaiwalyakoparkar.rinne"]).arg(&app).status().unwrap();
+        assert!(signed.success());
+        // The old check (a valid signature with Rinne's id) passes it: the pin is what stops it.
+        let old = std::process::Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", r#"-R=identifier "com.kaiwalyakoparkar.rinne""#]).arg(&app).status().unwrap();
+        assert!(old.success());
+        let refused = verify(&app, "9.9.9").await.is_err();
+        let _ = std::fs::remove_dir_all(&t);
+        assert!(refused);
     }
 
     #[test]
