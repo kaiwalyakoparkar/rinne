@@ -67,10 +67,19 @@ const TERM: Record<string, { bg: string; theme: Record<string, string>; contrast
     brightBlack: "#8A8F99", brightRed: "#A23828", brightGreen: "#1E6A3A", brightYellow: "#7E5A0A", brightBlue: "#3D5FA8", brightMagenta: "#7051C4", brightCyan: "#1F7A70", brightWhite: "#2D3039" } },
 };
 const given = new WeakMap<Terminal, string>();
+let told = "";
 function dressTerminals() {
-  const which = prefs.term_theme ?? "dark", look = TERM[which === "match" ? themeNow() : which] ?? TERM.dark, size = prefs.term_font ?? 13;
+  const which = prefs.term_theme ?? "match", look = TERM[which === "match" ? themeNow() : which] ?? TERM.dark, size = prefs.term_font ?? 13;
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#D9A93F"; // a #RRGGBB token
   const sig = `${which}${look.bg}${size}${accent}`;
+  // hc answers the programs' colour questions with these, so Claude Code (theme "auto") is light in a light terminal.
+  // Open views attach again on a change: that hands the new colours to programs already running, and they switch.
+  const display = { fg: look.theme.foreground, bg: look.bg, cursor: look.theme.cursor ?? accent };
+  if (isTauri() && JSON.stringify(display) !== told) {
+    const first = !told;
+    told = JSON.stringify(display);
+    invoke("term_display", display).then(() => { if (!first) window.dispatchEvent(new Event("rinne-term-look")); }, () => {});
+  }
   for (const t of liveTerms) {
     if (given.get(t) === sig) continue;
     given.set(t, sig);

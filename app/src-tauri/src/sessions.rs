@@ -84,6 +84,8 @@ pub fn save_login_env() {
 /// Every tool call goes through the gate hook; secret paths are denied outright; awareness via SessionStart and
 /// UserPromptSubmit (A7). `off`: Claude Code tool servers switched off in Connections (server keys), each denied
 /// whole as `mcp__<key>`, so Rinne's sessions and bots can't use them; Claude Code elsewhere is untouched.
+/// Theme "auto": Claude Code asks the terminal for its background, which hc answers with the colours Rinne shows
+/// (term_display), and switches when they change, so it is light in a light terminal and dark in a dark one.
 pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
     let s = sh_quote(&sessions.to_string_lossy());
     let mut deny = vec!["Read(~/.ssh/**)".to_string(), "Read(~/.aws/**)".into(), "Read(~/Rinne/vault/**)".into(), "Read(./.env*)".into(), "Edit(./.env*)".into()];
@@ -95,6 +97,7 @@ pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": format!("{s} news")}]}]
         },
         "fileSuggestion": at_menu(sessions),
+        "theme": "auto",
         "permissions": {"deny": deny}
     })
 }
@@ -1184,6 +1187,7 @@ mod tests {
         assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' brief");
         assert_eq!(v["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' news");
         assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
+        assert_eq!(v["theme"], "auto");
         let deny = v["permissions"]["deny"].to_string();
         for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
             assert!(deny.contains(p), "{p} missing from {deny}");

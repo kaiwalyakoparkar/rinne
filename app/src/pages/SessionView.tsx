@@ -206,8 +206,11 @@ export default function SessionView({ id, onError, files }: { id: string; onErro
     attach();
     const trusted = (e: Event) => { if ((e as CustomEvent<string>).detail === id) focusIfFree(); };
     window.addEventListener("rinne-trusted", trusted);
+    // New terminal colours (prefs.ts): attach again, so hc passes them on and Claude Code switches light or dark.
+    window.addEventListener("rinne-term-look", attach);
     return () => {
       window.removeEventListener("rinne-trusted", trusted);
+      window.removeEventListener("rinne-term-look", attach);
       ro.disconnect();
       links.dispose();
       invoke("session_detach", { id }).catch(() => {});

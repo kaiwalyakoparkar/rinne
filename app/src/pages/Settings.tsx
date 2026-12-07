@@ -54,7 +54,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         </Line>
         <Line title={t("Language")} sub={t("System follows macOS. Words not translated yet stay in English.")}>{pick1(p.language ?? "system", LANGUAGES, t("Language"), (v) => setPref("language", v).then(() => location.reload(), (e) => onError(failed(t("save the setting"), e))))}</Line>
         <Line title={t("Text size")} sub={t("The whole window, terminals included.")}>{pick1(p.text_size ?? 100, [90, 100, 110, 120, 130].map((n) => [n, n === 100 ? t("Normal") : `${n} %`]), t("Text size"), (v) => set("text_size", Number(v)))}</Line>
-        <Line title={t("Terminal colours")}>{pick1(p.term_theme ?? "dark", [["dark", t("Dark")], ["light", t("Light")], ["match", t("Same as the app")], ["contrast", t("High contrast")]], t("Terminal colours"), (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
+        <Line title={t("Terminal colours")}>{pick1(p.term_theme ?? "match", [["dark", t("Dark")], ["light", t("Light")], ["match", t("Same as the app")], ["contrast", t("High contrast")]], t("Terminal colours"), (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
         <Line title={t("Terminal text size")}>{pick1(p.term_font ?? 13, [10, 11, 12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), t("Terminal text size"), (v) => set("term_font", Number(v)))}</Line>
       </Section>
       <Section title={t("Notifications")} sub={t("Only while Rinne is in the background. The Dock icon always counts what needs you.")}>
