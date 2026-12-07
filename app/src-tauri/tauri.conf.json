@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Rinne",
-  "version": "0.1.1",
-  "identifier": "io.gravitee.rinne",
+  "version": "0.1.2",
+  "identifier": "com.kaiwalyakoparkar.rinne",
   "build": {
     "beforeDevCommand": "sh ../scripts/build-bins.sh && npm run dev",
     "devUrl": "http://localhost:1420",

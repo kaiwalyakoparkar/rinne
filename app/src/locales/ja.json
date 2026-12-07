@@ -2593,5 +2593,18 @@
  "Last commit": "最新のコミット",
  "This folder": "このフォルダ",
  "1 line changed": "1 行を変更",
- "{n} lines changed": "{n} 行を変更"
+ "{n} lines changed": "{n} 行を変更",
+ "Updated to {to}": "{to} にアップデートしました",
+ "What’s new": "新機能",
+ "Rinne {version} · couldn’t download": "Rinne {version} · ダウンロードできませんでした",
+ "Restarting…": "再起動中…",
+ "Rinne {version} is ready": "Rinne {version} の準備ができました",
+ "Rinne {version}": "Rinne {version}",
+ "Updated": "アップデート済み",
+ "What’s new in {to}": "{to} の新機能",
+ "You were on {from}": "以前のバージョン: {from}",
+ "You have {current} · released {date}": "現在 {current} · {date} 公開",
+ "Full notes on GitHub": "GitHub で全文を見る",
+ "Rinne closes and opens again in a few seconds. Your sessions keep running.": "Rinne は閉じて、数秒でまた開きます。セッションは動き続けます。",
+ "Restart to update": "再起動してアップデート"
 }

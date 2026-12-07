@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<!-- data-access: "request" (repo private) shows Request access; switch to "public" when the repo is public to show the curl install line.
+     Preview the other one with ?access=request or ?access=public. -->
+<html lang="en" data-access="request">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rinne: Claude Code that doesn't need you watching</title>
+<meta name="description" content="Rinne is a Mac app for Claude Code. Start several sessions and step away: they message each other before touching a shared file, and the jobs you repeat practise until they score better.">
+<meta name="theme-color" content="#F6F5F2">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Rinne: Claude Code that doesn't need you watching">
+<meta property="og:description" content="Sessions that coordinate with each other. Jobs that practise until they score better. A Mac app for Claude Code.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/syne-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/manrope-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  (function () {
+    var a = new URLSearchParams(location.search).get('access');
+    if (a === 'public' || a === 'request') document.documentElement.dataset.access = a;
+    if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('motion');
+  })();
+</script>
+<style>
+  @font-face { font-family: Syne; font-weight: 600; font-display: swap; src: url(fonts/syne-latin-600-normal.woff2) format('woff2'); }
+  @font-face { font-family: Syne; font-weight: 800; font-display: swap; src: url(fonts/syne-latin-800-normal.woff2) format('woff2'); }
+  @font-face { font-family: Manrope; font-weight: 400; font-display: swap; src: url(fonts/manrope-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: Manrope; font-weight: 500; font-display: swap; src: url(fonts/manrope-latin-500-normal.woff2) format('woff2'); }
+  @font-face { font-family: Manrope; font-weight: 600; font-display: swap; src: url(fonts/manrope-latin-600-normal.woff2) format('woff2'); }
+  @font-face { font-family: Manrope; font-weight: 700; font-display: swap; src: url(fonts/manrope-latin-700-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400; font-display: swap; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 500; font-display: swap; src: url(fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2'); }
+
+  :root {
+    --canvas: #F6F5F2; --surface: #FFFFFF; --surface-3: #F1F0EC;
+    --gold: #D9A93F; --gold-hover: #CB9A2F; --gold-deep: #7E5A0A; --gold-bg: rgba(217,169,63,.15);
+    --ink: #0E0F13; --ink-2: #2D3039; --ink-3: #50555F;
+    --line: #E5E3DD; --line-soft: #EEEDE8;
+    --ok: #1E6A3A; --ok-bg: rgba(111,191,138,.2); --ok-bar: #6FBF8A;
+    --blue: #2F4F8F; --blue-bg: rgba(143,168,216,.22);
+    --bad: #A23828; --bad-bg: rgba(208,112,95,.15);
+    --night: #0E0F13; --night-line: #262A33; --night-ink: #C9CED6; --night-gold: #E8C77A; --night-green: #8FD3A6; --night-dim: #9AA0AC;
+    --display: Syne, 'Avenir Next', sans-serif;
+    --body: Manrope, system-ui, sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+    --pad: clamp(20px, 6.6vw, 96px);
+    --shadow: 0 1px 2px rgba(14,15,19,.05), 0 30px 60px -36px rgba(14,15,19,.38);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--canvas); color: var(--ink); font-family: var(--body); font-size: 16px; -webkit-font-smoothing: antialiased; scroll-behavior: smooth; scrollbar-color: #CFCCC3 var(--canvas); }
+  body { min-width: 320px; overflow-x: hidden; font-variant-numeric: tabular-nums; }
+  ::selection { background: rgba(217,169,63,.35); color: var(--ink); }
+  a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  .wrap { max-width: calc(1248px + 2 * var(--pad)); margin: 0 auto; padding: 0 var(--pad); }
+  .skip { position: absolute; left: 12px; top: -60px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 9; }
+  .skip:focus { top: 12px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [data-access="public"] .req-only, [data-access="request"] .pub-only { display: none !important; }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 600 15px/1 var(--body); border-radius: 99px; padding: 13px 22px; background: var(--ink); color: #fff; border: 0; cursor: pointer; text-decoration: none; white-space: nowrap; transition: background .2s var(--ease), transform .2s var(--ease); }
+  .btn:hover { background: #262A33; }
+  .btn:active { transform: scale(.97); }
+  .btn.gold { background: var(--gold); color: var(--ink); }
+  .btn.gold:hover { background: var(--gold-hover); }
+
+  /* header */
+  .top { display: flex; align-items: center; gap: 32px; padding-top: 28px; padding-bottom: 28px; }
+  .word { font-family: var(--display); font-weight: 800; font-size: 27px; letter-spacing: -.01em; text-decoration: none; }
+  .top nav { margin-left: auto; display: flex; gap: 30px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+  .top nav a { text-decoration: none; }
+  .top nav a:hover { text-decoration: underline; }
+  .top .btn { padding: 11px 20px; }
+
+  /* type */
+  h1 { font-family: var(--display); font-weight: 600; font-size: clamp(44px, 4.75vw, 70px); line-height: 1.02; letter-spacing: -.035em; text-wrap: balance; }
+  h1 span { color: var(--gold-deep); }
+  h2 { font-family: var(--display); font-weight: 600; font-size: clamp(32px, 3.1vw, 44px); line-height: 1.06; letter-spacing: -.03em; text-wrap: balance; }
+  .lede { margin-top: 26px; font-size: clamp(18px, 1.4vw, 20px); line-height: 1.55; color: var(--ink-3); max-width: 34em; }
+  .say { margin-top: 20px; font-size: 18px; line-height: 1.6; color: var(--ink-3); max-width: 32em; }
+
+  /* install */
+  .get { margin-top: 36px; display: grid; gap: 12px; max-width: 520px; }
+  .cmd { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 8px 8px 8px 16px; }
+  .cmd code { flex: 1; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; }
+  .copy { flex: none; font: 600 14px/1 var(--body); border: 0; border-radius: 99px; padding: 11px 18px; min-width: 84px; background: var(--ink); color: #fff; cursor: pointer; transition: background .2s var(--ease); }
+  .copy:hover { background: #262A33; }
+  .copy.done { background: var(--ok); }
+  .get .btn { justify-self: start; }
+  .note { font-size: 14px; line-height: 1.5; color: var(--ink-3); }
+  .note code { color: var(--ink-2); }
+
+  /* windows */
+  .win { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+  .bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; line-height: 1; background: var(--canvas); border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+  .bar i { width: 10px; height: 10px; border-radius: 50%; background: #FF5F57; flex: none; }
+  .bar i + i { background: #FEBC2E; } .bar i + i + i { background: #28C840; }
+  .bar span { margin-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .term { background: var(--night); color: var(--night-ink); font-family: var(--mono); font-size: 13px; line-height: 1.75; padding: 16px 18px; }
+  .term .l { white-space: pre-wrap; }
+  .term .s { color: var(--night-gold); }
+  .term .p { color: var(--night-green); }
+  .term .d { color: var(--night-dim); }
+  .term .gap { height: 1.75em; }
+  .tile { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+  .tile svg { width: 16px; height: 16px; }
+  .tb { background: var(--blue-bg); color: var(--blue); } .tg { background: var(--gold-bg); color: var(--gold-deep); } .to { background: var(--ok-bg); color: var(--ok); }
+  .pill { display: inline-flex; align-items: center; font: 600 13px/1 var(--body); border-radius: 99px; padding: 8px 14px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
+  .pill.gold { background: var(--gold); border-color: var(--gold); }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); gap: 56px; align-items: start; padding-top: clamp(40px, 6vw, 88px); }
+  .stack { position: relative; height: 620px; margin-top: 8px; }
+  .stack .win { position: absolute; }
+  .w-term { left: 0; top: 0; width: 60%; z-index: 1; }
+  .w-job { left: 44%; top: 92px; width: 56%; z-index: 2; }
+  .w-away { left: 10%; top: 330px; width: 80%; z-index: 3; }
+  .jw { padding: 18px 22px 14px; }
+  .jw .t { display: flex; align-items: baseline; justify-content: space-between; }
+  .jw .t b { font-size: 16px; }
+  .jw .t small { font-size: 13px; color: var(--ink-3); }
+  .jw .n { font-family: var(--display); font-weight: 600; font-size: 46px; letter-spacing: -.03em; line-height: 1; margin-top: 8px; }
+  .jw .n small { font-family: var(--body); font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); margin-left: 8px; }
+  .away .row { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: start; padding: 13px 18px; border-bottom: 1px solid var(--line-soft); font-size: 14.5px; line-height: 1.45; }
+  .away .row:last-child { border-bottom: 0; }
+  .away small { display: block; font-size: 12.5px; color: var(--ink-3); }
+  .away time { font-size: 12.5px; color: var(--ink-3); padding-top: 2px; }
+  .away .ask { background: var(--gold-bg); }
+  .away .acts { display: flex; gap: 8px; margin-top: 10px; }
+
+  /* sections */
+  .sec { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: clamp(40px, 6vw, 88px); align-items: center; padding-top: clamp(96px, 11vw, 160px); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; background: var(--night); }
+  .split .term { min-height: 312px; }
+  .split .term + .term { border-left: 1px solid var(--night-line); }
+  .pane { display: block; font-size: 11.5px; letter-spacing: .02em; color: var(--night-dim); margin-bottom: 10px; }
+  .job { padding: 26px 28px 28px; }
+  .job .jh { display: flex; gap: 16px; align-items: flex-start; }
+  .job .jh b { font-size: 19px; }
+  .job .jh small { display: block; font-size: 14px; color: var(--ink-3); margin-top: 3px; }
+  .job .big { margin-left: auto; text-align: right; font-family: var(--display); font-weight: 600; font-size: 48px; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+  .job .big small { display: block; font-family: var(--body); font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); margin-top: 6px; }
+  .chart { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
+  .chart text { font-family: var(--mono); font-size: 12px; fill: var(--ink-3); }
+  .chart .hi { fill: var(--ink); font-weight: 500; }
+  .chart .x { fill: var(--bad); }
+  .mini .r { display: none; }
+  .learn { margin-top: 16px; background: var(--gold-bg); border-radius: 12px; padding: 12px 16px; font-size: 15px; line-height: 1.5; }
+  .learn b { color: var(--gold-deep); }
+  .sa { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+  .sa-h { font-size: 14px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+  .sa-r { display: grid; grid-template-columns: 56px 1fr 48px; gap: 12px; align-items: center; margin-top: 8px; font-size: 14px; color: var(--ink-3); }
+  .sa-r i { height: 10px; border-radius: 5px; background: var(--surface-3); position: relative; overflow: hidden; }
+  .sa-r i b { position: absolute; inset: 0 auto 0 0; border-radius: 5px; transform-origin: left; }
+  .sa-r em { font-style: normal; font-family: var(--mono); font-size: 13px; color: var(--ink); text-align: right; }
+
+  /* also + close + footer */
+  .also { margin-top: clamp(96px, 11vw, 160px); }
+  .also ul { list-style: none; padding-top: 40px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; }
+  .also h3 { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .also p { margin-top: 6px; font-size: 15px; line-height: 1.5; color: var(--ink-3); }
+  .close { margin-top: clamp(80px, 9vw, 120px); padding-top: 72px; padding-bottom: 88px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr minmax(0, 520px); gap: 48px; align-items: center; }
+  .close .get { margin-top: 0; }
+  footer { border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; gap: 24px; align-items: center; padding-top: 28px; padding-bottom: 36px; font-size: 14px; color: var(--ink-3); }
+  footer .word { font-size: 19px; color: var(--ink); }
+  footer a { text-decoration: none; } footer a:hover { text-decoration: underline; }
+  footer .links { margin-left: auto; display: flex; gap: 24px; }
+
+  /* motion: the morning replays. Content is visible by default; only .motion (JS, no reduced-motion) hides it until it plays. */
+  @keyframes settle { from { opacity: 0; transform: translateY(26px) scale(.985); filter: blur(5px); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes type { from { clip-path: inset(0 100% 0 0); } }
+  @keyframes draw { from { stroke-dashoffset: 1; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.3); } }
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes glow { from { background: transparent; } }
+  .motion [data-play]:not(.play) :is(.win, .rv, .ty, .pt, .sa-r b) { opacity: 0; }
+  .motion [data-play]:not(.play) .ln { stroke-dashoffset: 1; }
+  .motion .play .win { animation: settle .95s var(--ease) var(--d, 0s) both; }
+  .motion .play .rv { animation: rise .6s var(--ease) var(--d, 0s) both; }
+  .motion .play .ty { display: inline-block; animation: type .9s steps(26, end) var(--d, 0s) both; }
+  .motion .play .ln { animation: draw 1.3s var(--ease) var(--d, 0s) both; }
+  .motion .play .pt { transform-box: fill-box; transform-origin: center; animation: pop .45s var(--ease) var(--d, 0s) both; }
+  .motion .play .sa-r b { animation: grow 1.1s var(--ease) var(--d, 0s) both; }
+  .motion .play .away .ask { animation: rise .6s var(--ease) var(--d, 0s) both, glow .9s var(--ease) calc(var(--d, 0s) + .5s) both; }
+  .ln { stroke-dasharray: 1; }
+
+  /* responsive */
+  @media (max-width: 1099px) {
+    .hero { grid-template-columns: 1fr; gap: 48px; }
+    .stack { max-width: 720px; height: 590px; }
+    .sec { grid-template-columns: 1fr; }
+    .also ul { grid-template-columns: repeat(2, 1fr); }
+    .close { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 699px) {
+    .top { gap: 16px; padding-top: 20px; padding-bottom: 20px; }
+    .top nav { display: none; }
+    .top .btn { margin-left: auto; }
+    .stack { height: auto; display: flex; flex-direction: column; }
+    .stack .win { position: relative; left: auto; top: auto; width: 100%; }
+    .w-job { display: none; }
+    .w-away { margin: -18px 0 0 6%; width: 94% !important; }
+    .w-term { width: 94% !important; }
+    .w-term .term { padding-bottom: 32px; }
+    .chart text { font-size: 19px; }
+    .split { grid-template-columns: 1fr; }
+    .split .term { min-height: 0; }
+    .split .term + .term { border-left: 0; border-top: 1px solid var(--night-line); }
+    .job { padding: 20px; }
+    .job .big { font-size: 38px; }
+    .cmd { flex-direction: column; align-items: stretch; padding: 12px; }
+    .copy { align-self: flex-start; }
+    footer .wrap { flex-wrap: wrap; }
+    footer .links { margin-left: 0; }
+  }
+  @media (max-width: 519px) { .also ul { grid-template-columns: 1fr; gap: 28px; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-msg" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7l-3 2.5v-2.5a2 2 0 0 1-1.5-2z"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6.5" r="1.5"/><path d="M4.5 5v6M11.5 8c0 2.5-2 3-7 3"/></g></symbol>
+    <symbol id="i-ask" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M2 9.5 3.8 3h8.4L14 9.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></symbol>
+  </defs>
+</svg>
+
+<header class="wrap top">
+  <a class="word" href="#main" aria-label="Rinne, top of page">rinne</a>
+  <nav aria-label="Sections">
+    <a href="#sessions">Sessions</a>
+    <a href="#harness">Harness</a>
+    <a class="pub-only" href="https://github.com/kaiwalyakoparkar/rinne">GitHub</a>
+  </nav>
+  <a class="btn pub-only" href="#get">Install</a>
+  <a class="btn req-only" href="https://x.com/kaiwalya_">Request access</a>
+</header>
+
+<main id="main">
+  <section class="wrap hero" id="get">
+    <div>
+      <h1>Claude Code that doesn't need you <span>watching.</span></h1>
+      <p class="lede">Start several sessions and step away. They coordinate with each other, and the jobs you repeat practise until they score better. Come back to finished work, or one clear question.</p>
+      <div class="get">
+        <div class="cmd pub-only"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>kaiwalyakoparkar/rinne/main/install.sh | sh</code><button class="copy" type="button" data-copy aria-live="polite">Copy</button></div>
+        <p class="note pub-only">macOS 12+ on Apple silicon · uses your own Claude Code</p>
+        <a class="btn gold req-only" href="https://x.com/kaiwalya_">Request access</a>
+        <p class="note req-only">Rinne is in private preview. Ask for access by DM on <a href="https://x.com/kaiwalya_">X</a> or <a href="https://linkedin.com/in/kaiwalyakoparkar">LinkedIn</a>.</p>
+      </div>
+    </div>
+
+    <figure class="stack" data-play aria-label="Three Rinne windows from one morning">
+      <div class="win w-term" style="--d:.1s">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>docs-fix</span></div>
+        <div class="term">
+          <div class="l s rv" style="--d:.7s">Message from session upload-bug:</div>
+          <div class="l s rv" style="--d:.8s">Yes, 30 s → 120 s. Document 120 s.</div>
+          <div class="l"><span class="p">❯</span> <span class="ty" style="--d:1.25s">edit docs/config.md</span></div>
+          <div class="l d rv" style="--d:2.1s">  cache timeout: 120 s, saved</div>
+        </div>
+      </div>
+      <div class="win w-job" style="--d:.35s">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Harness · Tag issues</span></div>
+        <div class="jw">
+          <div class="t"><b>Tag issues</b><small>5 rounds</small></div>
+          <div class="n"><span data-count="75" data-count-d="1100">88</span> %<small>was 75 %</small></div>
+          <svg class="chart mini" viewBox="0 0 520 150" role="img" aria-label="Score by round: 75, 80, 78 dropped, 85, 88">
+            <path d="M20 140H500" stroke="#E5E3DD"/>
+            <path class="ln" pathLength="1" style="--d:1.1s" d="M30 110 L145 80 L260 92 L375 50 L490 32" fill="none" stroke="#D9A93F" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle class="pt" style="--d:1.1s" cx="30" cy="110" r="7" fill="#fff" stroke="#8A8F99" stroke-width="2.5"/>
+            <circle class="pt" style="--d:1.35s" cx="145" cy="80" r="7" fill="#D9A93F"/>
+            <circle class="pt" style="--d:1.6s" cx="260" cy="92" r="7" fill="#fff" stroke="#D0705F" stroke-width="2.5"/>
+            <circle class="pt" style="--d:1.85s" cx="375" cy="50" r="7" fill="#D9A93F"/>
+            <circle class="pt" style="--d:2.1s" cx="490" cy="32" r="8.5" fill="#D9A93F"/>
+          </svg>
+        </div>
+      </div>
+      <div class="win w-away away" style="--d:.6s">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>While you were away · 3 things</span></div>
+        <div class="row rv" style="--d:1s"><span class="tile tb"><svg aria-hidden="true"><use href="#i-msg"/></svg></span><div><b>docs-fix</b> and <b>upload-bug</b> agreed on <code>defaults.ts</code><small>2 messages · no conflict</small></div><time>09:12</time></div>
+        <div class="row rv" style="--d:1.15s"><span class="tile to"><svg aria-hidden="true"><use href="#i-merge"/></svg></span><div><b>search-index</b> is ready to merge<small>3 commits · tests pass</small></div><time>11:02</time></div>
+        <div class="row ask rv" style="--d:1.3s"><span class="tile tg"><svg aria-hidden="true"><use href="#i-ask"/></svg></span><div><b>docs-fix</b> wants to run <code>git push</code><div class="acts" aria-hidden="true"><span class="pill">Deny</span><span class="pill gold">Approve</span></div></div><time>11:10</time></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wrap sec" id="sessions">
+    <div>
+      <h2>They talk to each other, so you don't relay messages.</h2>
+      <p class="say">Each session knows what the others are doing and which files they changed. Before it edits one, it asks, and gets the answer on its next turn.</p>
+    </div>
+    <figure class="win" data-play aria-label="Two sessions agreeing on a shared file">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>lantern · two sessions, one file</span></div>
+      <div class="split">
+        <div class="term">
+          <span class="pane">docs-fix</span>
+          <div class="l s">Rinne: other sessions in this repo:</div>
+          <div class="l s">- upload-bug: Fix crash on missing cache folder (changed: src/config/defaults.ts)</div>
+          <div class="gap"></div>
+          <div class="l"><span class="p">❯</span> <span class="ty" style="--d:.5s">message_session upload-bug</span></div>
+          <div class="l rv" style="--d:1.2s">  "Are you changing the cache timeout?"</div>
+          <div class="gap"></div>
+          <div class="l s rv" style="--d:3.2s">Message from session upload-bug:</div>
+          <div class="l s rv" style="--d:3.35s">Yes, 30 s → 120 s. Document 120 s and leave the file to me.</div>
+        </div>
+        <div class="term">
+          <span class="pane">upload-bug</span>
+          <div class="l s rv" style="--d:1.6s">Message from session docs-fix:</div>
+          <div class="l s rv" style="--d:1.75s">Are you changing the cache timeout?</div>
+          <div class="gap"></div>
+          <div class="l"><span class="p rv" style="--d:2.2s">❯</span> <span class="ty" style="--d:2.2s">message_session docs-fix</span></div>
+          <div class="l rv" style="--d:2.9s">  "Yes, 30 s → 120 s. Document 120 s and leave the file to me."</div>
+        </div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wrap sec" id="harness">
+    <div>
+      <h2>Repeated jobs improve on their own, with proof.</h2>
+      <p class="say">Give a job examples of it done right. Rinne practises it in rounds, keeps only the changes that raise the score, and checks the result on examples it never practised on.</p>
+    </div>
+    <figure class="win" data-play aria-label="A Harness job improving over five rounds">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Harness · Tag issues</span></div>
+      <div class="job">
+        <div class="jh"><div><b>Tag issues</b><small>Picks labels for each new GitHub issue · 60 examples</small></div><div class="big"><span data-count="75" data-count-d="1400">88</span> %<small>was 75 %</small></div></div>
+        <svg class="chart" viewBox="0 0 520 176" role="img" aria-label="Score by round: round 1 75, round 2 80 kept, round 3 78 dropped, round 4 85 kept, round 5 88 kept">
+          <path d="M20 150H500" stroke="#E5E3DD"/>
+          <path d="M20 30H500" stroke="#EEEDE8" stroke-dasharray="3 5"/>
+          <path class="ln" pathLength="1" style="--d:.2s" d="M30 120 L145 90 L260 102 L375 60 L490 42" fill="none" stroke="#D9A93F" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle class="pt" style="--d:.2s" cx="30" cy="120" r="6" fill="#fff" stroke="#8A8F99" stroke-width="2"/>
+          <circle class="pt" style="--d:.45s" cx="145" cy="90" r="6" fill="#D9A93F"/>
+          <circle class="pt" style="--d:.7s" cx="260" cy="102" r="6" fill="#fff" stroke="#D0705F" stroke-width="2"/>
+          <circle class="pt" style="--d:.95s" cx="375" cy="60" r="6" fill="#D9A93F"/>
+          <circle class="pt" style="--d:1.2s" cx="490" cy="42" r="7" fill="#D9A93F"/>
+          <g aria-hidden="true">
+            <text class="rv" style="--d:.2s" x="22" y="143">75</text>
+            <text class="rv" style="--d:.45s" x="135" y="75">80</text>
+            <text class="rv x" style="--d:.7s" x="226" y="127">78 dropped</text>
+            <text class="rv" style="--d:.95s" x="365" y="45">85</text>
+            <text class="rv hi" style="--d:1.2s" x="480" y="26">88</text>
+            <text x="14" y="172">round 1</text><text x="500" y="172" text-anchor="end">round 5</text>
+          </g>
+        </svg>
+        <p class="learn rv" style="--d:1.3s"><b>Learned in round 2:</b> Add needs-repro only when there are no steps or logs.</p>
+        <div class="sa">
+          <p class="sa-h">Set-aside examples, never practised on</p>
+          <div class="sa-r"><span>before</span><i><b style="width:50%;background:#D2D0C8;--d:1.4s"></b></i><em>50 %</em></div>
+          <div class="sa-r"><span>after</span><i><b style="width:75%;background:var(--ok-bar);--d:1.6s"></b></i><em>75 %</em></div>
+        </div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wrap also" aria-label="Also in Rinne">
+    <ul>
+      <li><h3>Bots in channels</h3><p>Chat with one bot by @name, or all at once.</p></li>
+      <li><h3>Schedules</h3><p>Start a session or message a bot at set times.</p></li>
+      <li><h3>Project folder</h3><p>A brief, plan and todos every session reads.</p></li>
+      <li><h3>Inbox</h3><p>Anything that leaves an agent's own copy waits for you.</p></li>
+    </ul>
+  </section>
+
+  <section class="wrap close" aria-labelledby="close-h">
+    <h2 id="close-h">Step away. Come back to finished work.</h2>
+    <div class="get">
+      <div class="cmd pub-only"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>kaiwalyakoparkar/rinne/main/install.sh | sh</code><button class="copy" type="button" data-copy aria-live="polite">Copy</button></div>
+      <p class="note pub-only">macOS 12+ on Apple silicon · uses your own Claude Code</p>
+      <a class="btn gold req-only" href="https://x.com/kaiwalya_">Request access</a>
+      <p class="note req-only">Rinne is in private preview. Ask for access by DM on <a href="https://x.com/kaiwalya_">X</a> or <a href="https://linkedin.com/in/kaiwalyakoparkar">LinkedIn</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="word">rinne</span>
+    <span>A Mac app for Claude Code</span>
+    <span class="links pub-only"><a href="https://github.com/kaiwalyakoparkar/rinne">GitHub</a><a href="https://github.com/kaiwalyakoparkar/rinne/releases/latest">Latest release</a></span>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var code = b.parentElement.querySelector('code');
+      var done = function (label, ok) {
+        b.textContent = label; b.classList.toggle('done', ok);
+        clearTimeout(b.t); b.t = setTimeout(function () { b.textContent = 'Copy'; b.classList.remove('done'); }, 2200);
+      };
+      var fallback = function () { getSelection().selectAllChildren(code); done('Press ⌘C', false); };
+      if (navigator.clipboard) navigator.clipboard.writeText(code.textContent).then(function () { done('Copied', true); }, fallback);
+      else fallback();
+    });
+  });
+
+  if (document.documentElement.classList.contains('motion')) {
+    var count = function (el) {
+      var to = +el.textContent, from = +el.dataset.count, ms = +el.dataset.countD || 1200, t0 = performance.now() + 900;
+      el.textContent = from;
+      (function tick(now) {
+        var k = Math.min(1, Math.max(0, (now - t0) / ms));
+        el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 4)));
+        if (k < 1) requestAnimationFrame(tick);
+      })(t0);
+    };
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        e.target.classList.add('play');
+        e.target.querySelectorAll('[data-count]').forEach(count);
+        io.unobserve(e.target);
+      });
+    }, { threshold: .2, rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('[data-play]').forEach(function (el) { io.observe(el); });
+  }
+</script>
+</body>
+</html>

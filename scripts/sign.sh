@@ -5,7 +5,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 app=${1:-"$root/target/release/bundle/macos/Rinne.app"}
-id=io.gravitee.rinne
+id=com.kaiwalyakoparkar.rinne
 [ -f "$app/Contents/Info.plist" ] || { echo "No app at $app. Build it first." >&2; exit 1; }
 
 sig() { codesign -dvvv "$1" 2>&1 | grep -E '^(CDHash|Authority|TeamIdentifier)=' || true; }

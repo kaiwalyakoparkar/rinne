@@ -100,7 +100,7 @@ The app lands in `target/release/bundle/macos/`. `sign.sh` gives it a signature 
 so macOS does not ask for folder access again after each one. Without it, every build counts as a different app.
 
 > [!WARNING]
-> That signature goes by the name `io.gravitee.rinne` only: any program signed with this identifier would match the same
+> That signature goes by the name `com.kaiwalyakoparkar.rinne` only: any program signed with this identifier would match the same
 > permission; a Developer ID certificate is the real fix.
 
 To pass it on as a DMG: `hdiutil create -volname Rinne -srcfolder ../target/release/bundle/macos/Rinne.app -format UDZO Rinne.dmg`.
