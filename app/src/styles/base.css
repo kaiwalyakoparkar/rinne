@@ -767,7 +767,7 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
 .hx-tile { grid-row: span 3; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); }
 .hx-inline { display: inline-flex; vertical-align: -4px; }
 .hx-inline > svg { width: 16px; height: 16px; }
-/* Technical (Arch.tsx): the parts of a job on a dotted board, wired by the measured curves in .hx-wires. A step lights
+/* Under the hood (Arch.tsx): the parts of a job on a dotted board, wired by the measured curves in .hx-wires. A step lights
    its wires in order: dashes run along them toward where things go, dots carry what moves, and each part lights up as
    something reaches it. Paths, flags and maths are mono: they are code. Narrower than the board, it scrolls sideways. */
 .hx-howhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }

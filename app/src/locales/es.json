@@ -2763,7 +2763,6 @@
  "Set it up yourself": "Configúrala tú",
  "Teach Claude a job you repeat. It practises on your examples and keeps only the changes that make its answers better.": "Enséñale a Claude una tarea que repites. Practica con tus ejemplos y solo conserva los cambios que mejoran sus respuestas.",
  "Simple": "Sencillo",
- "Technical": "Técnico",
  "Measure the start": "Medir el punto de partida",
  "Safety rules": "Reglas de seguridad",
  "Old against new": "Lo viejo contra lo nuevo",
@@ -2796,5 +2795,6 @@
  "Kept only if the gain is at least twice the noise and the range stays above zero: a git commit, which sessions, bots, schedules and flows then use. Anything else is reverted.": "Se conserva solo si la mejora es al menos el doble del ruido y el rango queda por encima de cero: un commit de git, que luego usan las sesiones, los bots, las programaciones y los flujos. Lo demás se revierte.",
  "if it passes": "si pasa",
  "Each practice, 1, 3 or 5 times": "Cada práctica, 1, 3 o 5 veces",
- "commit": "commit"
+ "commit": "commit",
+ "Under the hood": "Bajo el capó"
 }

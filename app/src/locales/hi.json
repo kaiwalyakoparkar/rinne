@@ -2763,7 +2763,6 @@
  "Set it up yourself": "ख़ुद सेट करें",
  "Teach Claude a job you repeat. It practises on your examples and keeps only the changes that make its answers better.": "Claude को वह काम सिखाएँ जो आप बार-बार करते हैं। यह आपके उदाहरणों पर अभ्यास करता है और सिर्फ़ वही बदलाव रखता है जो इसके जवाब बेहतर बनाते हैं।",
  "Simple": "सरल",
- "Technical": "तकनीकी",
  "Measure the start": "शुरुआत मापें",
  "Safety rules": "सुरक्षा नियम",
  "Old against new": "पुराना बनाम नया",
@@ -2796,5 +2795,6 @@
  "Kept only if the gain is at least twice the noise and the range stays above zero: a git commit, which sessions, bots, schedules and flows then use. Anything else is reverted.": "तभी रखा जाता है जब फ़ायदा शोर का कम से कम दोगुना हो और दायरा शून्य से ऊपर रहे: एक git commit, जिसे फिर सेशन, बॉट, शेड्यूल और फ़्लो इस्तेमाल करते हैं। बाकी सब revert होता है।",
  "if it passes": "अगर पास हो",
  "Each practice, 1, 3 or 5 times": "हर अभ्यास, 1, 3 या 5 बार",
- "commit": "commit"
+ "commit": "commit",
+ "Under the hood": "अंदर से"
 }

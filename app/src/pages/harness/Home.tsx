@@ -23,7 +23,7 @@ function Tries({ marks, at, kept }: { marks: string; at: number; kept?: boolean 
   );
 }
 
-/** How it works, in plain pictures (Simple) or as it is built (Technical: the parts of a job and what flows between them). */
+/** How it works, in plain pictures (Simple) or as it is built (Under the hood: the parts of a job and what flows between them). */
 function HowItWorks() {
   const [tech, setTech] = useState(false);
   return (
@@ -32,7 +32,7 @@ function HowItWorks() {
         <h2 id="hx-how">{t("How it works")}</h2>
         <div className="seg" role="tablist" aria-label={t("How it works")}>
           <button role="tab" aria-selected={!tech} aria-controls="hx-howbody" onClick={() => setTech(false)}>{t("Simple")}</button>
-          <button role="tab" aria-selected={tech} aria-controls="hx-howbody" onClick={() => setTech(true)}>{t("Technical")}</button>
+          <button role="tab" aria-selected={tech} aria-controls="hx-howbody" onClick={() => setTech(true)}>{t("Under the hood")}</button>
         </div>
       </div>
       <div id="hx-howbody" role="tabpanel">{tech ? <Arch /> : <Pictures />}</div>

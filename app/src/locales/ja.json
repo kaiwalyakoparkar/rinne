@@ -2763,7 +2763,6 @@
  "Set it up yourself": "自分で設定する",
  "Teach Claude a job you repeat. It practises on your examples and keeps only the changes that make its answers better.": "繰り返す作業を Claude に教えます。あなたの例で練習し、答えを良くする変更だけを残します。",
  "Simple": "かんたん",
- "Technical": "技術的",
  "Measure the start": "出発点を測る",
  "Safety rules": "安全ルール",
  "Old against new": "旧と新の比較",
@@ -2796,5 +2795,6 @@
  "Kept only if the gain is at least twice the noise and the range stays above zero: a git commit, which sessions, bots, schedules and flows then use. Anything else is reverted.": "改善がノイズの 2 倍以上で、範囲が 0 より上のときだけ採用し、git にコミットします。セッション、ボット、スケジュール、フローはそれを使います。それ以外は元に戻します。",
  "if it passes": "通れば",
  "Each practice, 1, 3 or 5 times": "練習ごと、1・3・5 回",
- "commit": "コミット"
+ "commit": "コミット",
+ "Under the hood": "内部"
 }
