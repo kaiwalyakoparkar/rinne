@@ -1,5 +1,5 @@
-// The Harness page: what it is, in three pictures, and your jobs.
-import { useEffect, useState } from "react";
+// The Harness page: your jobs. With none yet, how a job gets better (one worked example, drawn) and the ways to start.
+import { CSSProperties, useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
@@ -8,26 +8,84 @@ import { since } from "../../status";
 import { discarded, Draft, DraftInfo, hx, Overview, tallyText } from "./hx";
 import { Spark } from "./Job";
 import { PracticeDialog } from "./Setup";
+import { finalText } from "./words";
 
-
-/** Examples → Try & check → Keep what helps, drawn simply. */
-function Explainer() {
-  const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
-  const steps = [
-    { title: t("Examples"), text: t("You show it the job done right."), pic: <svg viewBox="0 0 64 48" aria-hidden><rect x="14" y="6" width="36" height="30" rx="4" {...P} opacity=".35" /><rect x="10" y="10" width="36" height="30" rx="4" {...P} opacity=".6" /><rect x="6" y="14" width="36" height="30" rx="4" {...P} fill="var(--surface)" /><path d="M12 24h18M12 30h12" {...P} /><path d="M30 34l3 3 6-6" {...P} stroke="var(--ok)" /></svg> },
-    { title: t("Try & check"), text: t("Claude tries each one. Rinne checks every answer."), pic: <svg viewBox="0 0 64 48" aria-hidden><rect x="4" y="10" width="26" height="28" rx="4" {...P} /><path d="M10 20h14M10 26h10" {...P} /><path d="M34 24h8M39 20l4 4-4 4" {...P} /><circle cx="52" cy="17" r="5" {...P} stroke="var(--ok)" /><path d="M49.5 17l2 2 3-3.5" {...P} stroke="var(--ok)" /><circle cx="52" cy="33" r="5" {...P} stroke="var(--danger-dot)" /><path d="M50 31l4 4M54 31l-4 4" {...P} stroke="var(--danger-dot)" /></svg> },
-    { title: t("Keep what helps"), text: t("Small changes stay only when more answers come out right."), pic: <svg viewBox="0 0 64 48" aria-hidden><path d="M6 42h52" {...P} opacity=".4" /><path d="M8 36l12-6 10 3 12-12 14-7" {...P} /><circle cx="42" cy="21" r="3.5" fill="var(--accent)" stroke="none" /><circle cx="56" cy="14" r="3.5" fill="var(--accent)" stroke="none" /><path d="M24 22l6 6M30 22l-6 6" {...P} opacity=".45" /></svg> },
-  ];
+/** One go at every example: a filled dot is a right answer, a ring a miss. `at` (ms) is when its dots start to appear. */
+function Tries({ marks, at, kept }: { marks: string; at: number; kept?: boolean }) {
+  const right = [...marks].filter((m) => m === "1").length;
   return (
-    <ol className="hx-explain" aria-label={t("How it works")}>
-      {steps.map((s, i) => (
-        <li key={i}>
-          <span className="hx-pic">{s.pic}</span>
-          <span className="stack" style={{ gap: 2 }}><b>{s.title}</b><span className="small">{s.text}</span></span>
-          {i < 2 && <span className="hx-arrow" aria-hidden>{icons.arrow}</span>}
+    <div className={`hx-tries${kept ? " hx-later" : ""}`} style={{ "--d": `${at}ms` } as CSSProperties}>
+      <span aria-hidden>{[...marks].map((m, k) => <i key={k} data-miss={m === "0" || undefined} style={{ "--k": k } as CSSProperties} />)}</span>
+      <b>{t("{right} of {of} right", { right, of: marks.length })}</b>
+      {kept && <span className="chip chip--ok hx-later" style={{ "--d": `${at + 800}ms` } as CSSProperties}>{t("Kept")}</span>}
+    </div>
+  );
+}
+
+/** Examples → it practises (try, coach, try again, kept) → the check on the examples kept aside. Sample issues. */
+function HowItWorks() {
+  const examples: [string, string][] = [[t("Search finds nothing for café"), "bug"], [t("The README still says Node 16"), "docs"], [t("Add dark mode to settings"), "feature"]];
+  return (
+    <section className="card hx-how" aria-labelledby="hx-how">
+      <h2 id="hx-how">{t("How it works")}</h2>
+      <div className="hx-flow">
+        <div className="hx-stage">
+          <b>{t("You give examples")}</b>
+          <span className="small">{t("Each one is a task and the answer you want.")}</span>
+          <ul className="hx-exs">
+            {examples.map(([task, tag]) => <li key={tag}><span>{task}</span><span className="chip chip--neutral">{tag}</span></li>)}
+            <li className="hx-aside">{icons.lock}<span>{t("Export to CSV loses the header")}</span><span className="chip chip--neutral">bug</span></li>
+          </ul>
+          <span className="small">{t("A few are kept aside, unseen, for the end.")}</span>
+        </div>
+        <span className="hx-to" aria-hidden>{icons.arrow}</span>
+        <div className="hx-stage">
+          <b>{t("It practises")}</b>
+          <span className="small">{t("Claude tries every example. Rinne checks each answer against yours.")}</span>
+          <Tries marks="11010110" at={250} />
+          <p className="hx-idea hx-later" style={{ "--d": "1000ms" } as CSSProperties}>{t("The coach suggests: {reason}", { reason: t("Use bug only when something is broken.") })}</p>
+          <Tries marks="11110111" at={1500} kept />
+          <span className="small">{t("A change that does not make more answers right is undone. It goes again as many times as you choose.")}</span>
+        </div>
+        <span className="hx-to" aria-hidden>{icons.arrow}</span>
+        <div className="hx-stage">
+          <b>{t("It proves it")}</b>
+          <span className="small">{t("Last, it tries the examples kept aside. If those come out better too, it learned the job and not your answers.")}</span>
+          <p className="hx-final hx-later" style={{ "--d": "2600ms" } as CSSProperties}>{icons.check}<span>{finalText({ right: 3, of: 4, before_right: 2 }, true)}</span></p>
+          <span className="small">{t("Then run it on a schedule, in a flow, or let sessions and bots use it.")}</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The sample run first (all four questions come filled in), then a chat you already had, then from nothing. */
+function WaysToStart() {
+  const go = useNav();
+  const four = <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M9 6h11M9 10h7M9 14h11M9 18h7" /><circle cx="5" cy="6" r=".6" fill="currentColor" /><circle cx="5" cy="10" r=".6" fill="currentColor" /><circle cx="5" cy="14" r=".6" fill="currentColor" /><circle cx="5" cy="18" r=".6" fill="currentColor" /></svg>;
+  return (
+    <section className="card hx-begin" aria-label={t("Start your first job")}>
+      <div className="hx-sample">
+        <h2>{t("See it work first")}</h2>
+        <p>{t("20 sample GitHub issues, each with the tags a person chose. Every question comes filled in: you look it over and start.")}</p>
+        <span className="hx-meta">{icons.clock}{t("About 15 minutes, on your Claude plan")}</span>
+        <button className="btn btn--primary" onClick={() => go({ page: "newworkflow", template: "issues" })}>{t("Try it with 20 sample issues")}</button>
+      </div>
+      <ul className="hx-others">
+        <li>
+          <span className="hx-tile">{icons.rinne}</span>
+          <b>{t("From a chat you already had")}</b>
+          <span className="small">{t("In a session or a bot chat, press {mark} Convert into Harness job and tick the replies that show the job. Rinne writes it; you fill in only what it could not tell.", { mark: <span className="hx-inline">{icons.rinne}</span> })}</span>
+          <button className="btn btn--secondary btn--sm" onClick={() => go({ page: "sessions" })}>{t("Open Sessions")}</button>
         </li>
-      ))}
-    </ol>
+        <li>
+          <span className="hx-tile">{four}</span>
+          <b>{t("Set it up yourself")}</b>
+          <span className="small">{t("Setting up is four questions: the job, some examples, how to judge an answer, and how much to practise.")}</span>
+          <button className="btn btn--secondary btn--sm" onClick={() => go({ page: "newworkflow" })}>{t("Set up your own job")}</button>
+        </li>
+      </ul>
+    </section>
   );
 }
 
@@ -67,11 +125,10 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
       <header className="header">
         <div className="titles">
           <h1>{t("Harness")}</h1>
-          <p className="sub hx-lede">{t("Teach Claude a job you repeat, and let it get better on its own. You give examples of the job done right. Rinne writes instructions, tries them on your examples, and keeps only the small changes that make the answers better. A few examples are kept aside to check, at the end, that it really improved and did not just learn your examples by heart.")}</p>
+          {list?.length === 0 && <p className="sub hx-lede">{t("Teach Claude a job you repeat. It practises on your examples and keeps only the changes that make its answers better.")}</p>}
         </div>
         {!!list?.length && <div className="actions"><button className="btn btn--primary" onClick={() => go({ page: "newworkflow" })}>{t("{plus}New job", { plus: icons.plus })}</button></div>}
       </header>
-      <Explainer />
       {undo && (
         <section className="card hx-draft" role="status" style={{ borderColor: "var(--line)" }}>
           <span className="small" style={{ flex: 1 }}>{t("Discarded {name}.", { name: undo.name })}</span>
@@ -85,19 +142,7 @@ export function HarnessHome({ onError }: { onError: (m: string) => void }) {
           <button className="btn btn--secondary btn--sm" aria-label={t("Continue setting up {name}", { name: draft.name })} onClick={() => go({ page: "newworkflow", draft: draft.name, step: draft.step })}>{t("Continue setting up")}</button>
         </section>
       ))}
-      {list && list.length === 0 && (
-        <section className="card hx-start">
-          <div className="stack" style={{ gap: 8 }}>
-            <h2>{t("No jobs yet")}</h2>
-            <p className="sub">{t("See it work first: 20 sample GitHub issues, each with the tags a person chose. It takes about 15 minutes and runs on your Claude plan.")}</p>
-          </div>
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <button className="btn btn--primary" onClick={() => go({ page: "newworkflow", template: "issues" })}>{t("Try it with 20 sample issues")}</button>
-            <button className="btn btn--secondary" onClick={() => go({ page: "newworkflow" })}>{t("Set up your own job")}</button>
-          </div>
-          <p className="small">{t("Setting up is four questions: the job, some examples, how to judge an answer, and how much to practise.")}</p>
-        </section>
-      )}
+      {list?.length === 0 && <div className="hx-empty"><HowItWorks /><WaysToStart /></div>}
       {!!list?.length && (
         <ul className="hx-cards" aria-label={t("Your jobs")}>
           {list.map((w) => {

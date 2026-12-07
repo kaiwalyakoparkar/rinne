@@ -720,12 +720,61 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
 .hx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hx-plain { font-weight: 400; }
 .hx-lede { max-width: 68ch; line-height: 1.6; }
-.hx-explain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.hx-explain > li { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px 28px 16px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
-.hx-pic { flex: none; width: 76px; height: 60px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); }
-.hx-pic svg { width: 60px; height: 46px; }
-.hx-arrow { position: absolute; right: -15px; top: 50%; transform: translateY(-50%); z-index: 1; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--canvas); color: var(--ink-4); }
-.hx-start { padding: 28px; display: flex; flex-direction: column; gap: 20px; border-color: var(--warn-line); }
+/* No jobs yet (Home.tsx): how a job gets better, drawn as one worked example that plays once, then the ways to start.
+   .hx-empty is the container (not the page: it would trap the practice dialog): three stages side by side when there
+   is room, else one under the other. */
+.hx-empty { container-type: inline-size; display: flex; flex-direction: column; gap: 24px; }
+.hx-how { padding: 24px 28px 28px; display: flex; flex-direction: column; gap: 20px; }
+.hx-flow { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1.25fr) 20px minmax(0, 1fr); gap: 20px; }
+.hx-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hx-stage > b { font-size: 15px; }
+.hx-stage > .small { line-height: 1.55; }
+.hx-to { align-self: center; display: grid; place-items: center; color: var(--ink-5); }
+.hx-exs { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hx-exs > li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 0 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+.hx-exs > li > span:not(.chip) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-exs > li.hx-aside { padding-left: 10px; background: transparent; border: 1px dashed var(--line-strong); color: var(--ink-4); }
+.hx-exs > li.hx-aside > svg { width: 14px; height: 14px; }
+.hx-tries { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 8px 0 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-soft); }
+.hx-tries > span:first-child { display: flex; gap: 5px; }
+.hx-tries i { width: 11px; height: 11px; border-radius: 50%; background: var(--ok); }
+.hx-tries i[data-miss] { background: transparent; box-shadow: inset 0 0 0 2px var(--danger-dot); }
+.hx-tries > b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.hx-tries > .chip { margin-left: auto; }
+.hx-idea { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 600; line-height: 1.5; }
+.hx-stage > .hx-final { margin: 0; align-items: flex-start; padding: 10px 12px; font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+.hx-stage > .hx-final > svg { margin-top: 1px; }
+/* The one moment: the first go's answers land, the coach's idea, the second go, Kept, then the check at the end. */
+@keyframes hx-land { from { opacity: .15; transform: scale(.3); } }
+@keyframes hx-show { from { opacity: 0; transform: translateY(4px); } }
+.hx-tries i { animation: hx-land .4s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--d) + var(--k) * 70ms); }
+.hx-later { animation: hx-show .5s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d); }
+.hx-tries.hx-later { animation-delay: calc(var(--d) - 150ms); }
+@media (prefers-reduced-motion: reduce) { .hx-tries i, .hx-later { animation: none; } }
+.hx-begin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); overflow: hidden; }
+.hx-sample { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 12px; padding: 28px; background: var(--warn-bg); border-right: 1px solid var(--warn-line); }
+.hx-how > h2, .hx-sample > h2 { font-family: Syne, Manrope, sans-serif; font-size: 20px; letter-spacing: -0.01em; }
+.hx-sample > p { margin: 0; max-width: 48ch; color: var(--ink-2); line-height: 1.55; }
+.hx-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font-size: 13px; font-weight: 600; }
+.hx-meta > svg { width: 16px; height: 16px; }
+.hx-sample > .btn { margin-top: 8px; }
+.hx-others { list-style: none; margin: 0; padding: 4px 28px; display: flex; flex-direction: column; }
+.hx-others > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 4px 14px; padding: 20px 0; }
+.hx-others > li + li { border-top: 1px solid var(--line); }
+.hx-others > li > :not(.hx-tile) { grid-column: 2; }
+.hx-others > li > .small { line-height: 1.55; max-width: 62ch; }
+.hx-others > li > .btn { justify-self: start; margin-top: 8px; }
+.hx-tile { grid-row: span 3; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); }
+.hx-inline { display: inline-flex; vertical-align: -4px; }
+.hx-inline > svg { width: 16px; height: 16px; }
+@container (max-width: 900px) {
+  .hx-flow { grid-template-columns: minmax(0, 1fr); }
+  .hx-to { justify-self: start; margin-left: 12px; transform: rotate(90deg); }
+}
+@container (max-width: 720px) {
+  .hx-begin { grid-template-columns: minmax(0, 1fr); }
+  .hx-sample { border-right: 0; border-bottom: 1px solid var(--warn-line); }
+}
 .hx-draft { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-color: var(--warn-line); }
 .hx-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .hx-card { padding: 20px; display: flex; flex-direction: column; gap: 10px; min-height: 190px; }
@@ -853,8 +902,7 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
   .hx-ghgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .hx-explain, .hx-presets, .hx-grid2, .hx-vs, .hx-ways { grid-template-columns: minmax(0, 1fr); }
-  .hx-arrow { display: none; }
+  .hx-presets, .hx-grid2, .hx-vs, .hx-ways { grid-template-columns: minmax(0, 1fr); }
   .hx-hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "titles" "result" "actions"; }
   .hx-result { align-items: flex-start; }
 }
