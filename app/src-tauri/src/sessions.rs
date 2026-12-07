@@ -403,6 +403,7 @@ pub fn workspace_add(repo: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn workspace_detach(slug: String, st: State<'_, AppState>) -> Result<(), String> {
     let ws = Workspace::open(&home(), &slug).map_err(|e| format!("{e:#}"))?;
+    crate::bots::let_project_go(&st, &ws).await?;
     let names: Vec<String> = ws.registry().map_err(|e| format!("{e:#}"))?.sessions.into_iter().map(|s| s.name).collect();
     let r = tauri::async_runtime::spawn_blocking(move || ws.detach(|p| crate::project::to_trash(p).map_err(anyhow::Error::msg))).await.map_err(|e| e.to_string())?;
     r.map_err(|e| format!("{e:#}"))?;

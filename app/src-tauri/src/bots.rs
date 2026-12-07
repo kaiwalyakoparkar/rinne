@@ -72,6 +72,20 @@ fn next_session(ws: &Workspace, slug: &str) -> Result<String, String> {
     Ok(std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|n| !taken.contains(n)).expect("a free name"))
 }
 
+/// Before a project is removed. Bots' sessions are not in the project's session list, so the user cannot merge or
+/// discard them there: a bot that still works in this repo is named instead, and the copy of one that has moved to
+/// another repo (or was deleted) is ended here, as Delete bot would have.
+pub(crate) async fn let_project_go(st: &AppState, ws: &Workspace) -> Result<(), String> {
+    for s in ws.active().map_err(e)? {
+        let Some(b) = bots::list(&home()).into_iter().find(|b| bots::owns(&ws.slug, &b.slug, &slugs(), &s.name)) else { continue };
+        if workspace_of(&b, std::slice::from_ref(ws)).is_some() {
+            return Err(format!("{} (a bot) works in this project. Delete {} on the Bots page, or give it another repo there, first.", b.name, b.name));
+        }
+        crate::sessions::discard(st, &ws.slug, &s.name, "You", "Its bot works in another repo now; the project was removed.").await?;
+    }
+    Ok(())
+}
+
 fn workspace_of(b: &Bot, all: &[Workspace]) -> Option<Workspace> {
     let real = Path::new(&b.repo).canonicalize().ok();
     all.iter().find(|w| w.repo.to_string_lossy() == b.repo || real.as_deref() == Some(w.repo.as_path())).cloned()
