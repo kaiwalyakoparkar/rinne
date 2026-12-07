@@ -58,7 +58,8 @@ fn is_extra_write(tool: &str, input: &Value, cwd: &str, extra: &str) -> bool {
         return false;
     }
     let p = input["file_path"].as_str().map(|p| rinne_engine::gate::resolve(&PathBuf::from(cwd), p));
-    p.is_some_and(|p| p.starts_with(extra) && p.file_name().is_some_and(|f| f == "memory.md"))
+    // Not through a link: memory.md -> ~/.zshrc would be a write anywhere.
+    p.is_some_and(|p| p.starts_with(extra) && p.file_name().is_some_and(|f| f == "memory.md") && !p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()))
 }
 
 /// <Rinne>/workspaces/<slug>/project, as opposed to a bot's own folder.

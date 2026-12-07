@@ -20,7 +20,9 @@ pub fn sh_quote(s: &str) -> String {
 /// `pre` = words that go before `claude`, like `aws-vault exec work --` (see `pre_words`).
 pub fn claude_argv(pre: &[String], settings: &Path, mcp: &Path, extra: &[String], prompt: Option<&str>, login: Option<&Path>) -> Vec<String> {
     // A Rinne started from inside another Claude Code would pass its markers on; they turn off transcript saving.
-    let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec {}claude --settings {} --mcp-config {}", pre.iter().map(|w| sh_quote(w) + " ").collect::<String>(), sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
+    // `--setting-sources user`: the repo's own .claude/settings*.json and its .mcp.json opt-ins are not loaded. A cloned
+    // repo could otherwise run hooks or start tool servers before the gate sees a single call. Its CLAUDE.md still loads.
+    let mut line = format!("unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec {}claude --setting-sources user --settings {} --mcp-config {}", pre.iter().map(|w| sh_quote(w) + " ").collect::<String>(), sh_quote(&settings.to_string_lossy()), sh_quote(&mcp.to_string_lossy()));
     for a in extra {
         line += &format!(" {}", sh_quote(a));
     }
@@ -88,7 +90,10 @@ pub fn save_login_env() {
 /// (term_display), and switches when they change, so it is light in a light terminal and dark in a dark one.
 pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
     let s = sh_quote(&sessions.to_string_lossy());
-    let mut deny = vec!["Read(~/.ssh/**)".to_string(), "Read(~/.aws/**)".into(), "Read(~/Rinne/vault/**)".into(), "Read(./.env*)".into(), "Edit(./.env*)".into()];
+    // A second wall behind the gate's own secret list (engine gate::secret_places).
+    let mut deny: Vec<String> = ["~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/.config/gh/**", "~/.netrc", "~/Rinne/vault/**", "~/Rinne/.vault-key", "~/Rinne/cache/**", "~/Rinne/schedules/**", "./.env*"]
+        .iter().map(|p| format!("Read({p})")).collect();
+    deny.push("Edit(./.env*)".into());
     deny.extend(off.iter().map(|k| format!("mcp__{k}")));
     json!({
         "hooks": {
@@ -98,6 +103,8 @@ pub fn session_settings(hook: &Path, sessions: &Path, off: &[String]) -> Value {
         },
         "fileSuggestion": at_menu(sessions),
         "theme": "auto",
+        // The user's own settings could turn hooks off, and the gate with them; these settings outrank theirs.
+        "disableAllHooks": false,
         "permissions": {"deny": deny}
     })
 }
@@ -1155,9 +1162,9 @@ mod tests {
     fn claude_starts_through_login_shell_with_settings_mcp_and_task() {
         let a = claude_argv(&[], Path::new("/r/s 1/settings.json"), Path::new("/r/mcp.json"), &["--model".into(), "sonnet".into()], Some("Fix #451: it's broken"), None);
         assert_eq!(a[..2], ["/bin/zsh", "-ilc"]);
-        assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
+        assert_eq!(a[2], "unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID; exec claude --setting-sources user --settings '/r/s 1/settings.json' --mcp-config '/r/mcp.json' '--model' 'sonnet' -- 'Fix #451: it'\\''s broken'");
         let pre = ["aws-vault".to_string(), "exec".into(), "p".into(), "--".into()];
-        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"), None)[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --settings '/s' --mcp-config '/m' -- '-x'"));
+        assert!(claude_argv(&pre, Path::new("/s"), Path::new("/m"), &[], Some("-x"), None)[2].ends_with("exec 'aws-vault' 'exec' 'p' '--' claude --setting-sources user --settings '/s' --mcp-config '/m' -- '-x'"));
         assert!(!claude_argv(&[], Path::new("/s"), Path::new("/m"), &[], Some("  "), None).last().unwrap().ends_with("'  '"));
     }
 
@@ -1188,6 +1195,7 @@ mod tests {
         assert_eq!(v["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "'/A/bin/rinne-sessions' news");
         assert_eq!(v["fileSuggestion"]["command"], "'/A/bin/rinne-sessions' files");
         assert_eq!(v["theme"], "auto");
+        assert_eq!(v["disableAllHooks"], false);
         let deny = v["permissions"]["deny"].to_string();
         for p in ["~/.ssh/**", "~/.aws/**", "~/Rinne/vault/**", ".env"] {
             assert!(deny.contains(p), "{p} missing from {deny}");
