@@ -4,8 +4,17 @@
 .hfc-col > .scroll { background: var(--canvas); }
 /* A bot chat in pick mode: the bot list and the bot's settings fold away; the pick pane takes the right. */
 .bt:has(.hfc) > .bt-roster, .bt-main:has(> .hfc) > .bt-panel { display: none; }
-/* "Convert into Harness job" in a session's or bot chat's header (Rinne's mark): gold while picking. */
-.hfc-make[aria-pressed=true] { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+/* "Convert into Harness job" in a session's or bot chat's header: Rinne's own icon (dark tile, white wheel, gold
+   spoke), so it reads as the app's headline move and not one more grey tool. Hover turns the wheel once (a round);
+   while picking, a gold ring; until you first try it, a gold dot. */
+.btn--icon.hfc-make { position: relative; background: #0E0F13; border-color: #3A3F4B; color: #F1F2F5; transition: transform .2s cubic-bezier(.16, 1, .3, 1), box-shadow .2s cubic-bezier(.16, 1, .3, 1); }
+.btn--icon.hfc-make:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgb(14 15 19 / .25); }
+.btn--icon.hfc-make:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hfc-make .rinne-wheel { transform-box: view-box; transform-origin: 12px 12px; transition: transform .9s cubic-bezier(.16, 1, .3, 1); }
+.hfc-make:hover .rinne-wheel, .hfc-make:focus-visible .rinne-wheel { transform: rotate(360deg); }
+.btn--icon.hfc-make[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hfc-make--new::after { content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--canvas); }
+@media (prefers-reduced-motion: reduce) { .btn--icon.hfc-make, .hfc-make .rinne-wheel { transition: none; } .btn--icon.hfc-make:hover { transform: none; } .hfc-make:hover .rinne-wheel, .hfc-make:focus-visible .rinne-wheel { transform: none; } }
 
 .hfc-pickbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
 .hfc-pickbar > svg { flex: none; }

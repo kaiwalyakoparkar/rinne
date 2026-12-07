@@ -17,7 +17,7 @@ import { hush, speak, useSpeaking, voicePref } from "./voice";
 import { AttachChip, pasteFiles, SentFiles, useDrop } from "./attach";
 import { bubble, oneAtATime, outgoing } from "./send";
 import { Teach } from "./Teach";
-import { Pick } from "../harness/Pick";
+import { Pick, convertIsNew } from "../harness/Pick";
 import { t } from "../../i18n";
 import type { ScheduleInfo, ScheduleRun } from "../Schedule";
 
@@ -347,7 +347,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
           <span className="small bt-model" title={t("Model")}>{modelName(v?.model_now || b.model)}</span>
           {speaking && <button className="btn btn--secondary btn--sm" onClick={hush}>{t("Stop reading")}</button>}
           {pins.length > 0 && <button className="btn btn--ghost btn--sm" aria-expanded={pop === "pins"} onClick={() => setPop(pop === "pins" ? null : "pins")}>{t("Pinned {length}", { length: pins.length })}</button>}
-          {items.some((i) => i.kind === "user") && <button className="btn--icon hfc-make" aria-pressed={picking} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => { if (picking) return setPicking(false); setPop(null); kept.current = box.current?.scrollTop ?? null; setPicking(true); }}>{icons.rinne}</button>}
+          {items.some((i) => i.kind === "user") && <button className={`btn--icon hfc-make${convertIsNew() ? " hfc-make--new" : ""}`} aria-pressed={picking} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => { if (picking) return setPicking(false); setPop(null); kept.current = box.current?.scrollTop ?? null; setPicking(true); }}>{icons.rinne}</button>}
           <button className="btn--icon" aria-label={t("Search in this chat")} title={t("Search in this chat · ⌘F")} aria-pressed={find != null} onClick={() => setFind(find == null ? "" : null)}>{icons.search}</button>
           <button className="btn--icon" aria-label={t("New chat")} title={t("New chat")} disabled={!!busy} onClick={newChat}>{icons.plus}</button>
           <Menu label={t("More")} icon={icons.more}>{(close) => <>

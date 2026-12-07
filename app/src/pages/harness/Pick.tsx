@@ -120,6 +120,10 @@ function Exchange({ ex, on, avatar, onTick }: { ex: PickExchange; on: boolean; a
   );
 }
 
+/** "Convert into Harness job" wears a gold dot until you first open pick mode, from anywhere. */
+const SEEN = "harness-convert-seen";
+export const convertIsNew = () => !localStorage.getItem(SEEN);
+
 /** Pick mode for a bot chat (`head`: the chat's header, `avatar` and `name`: the bot's) or a session. Cancel leaves it. */
 export function Pick({ source, head, avatar, name: known, onCancel }: { source: ChatSource; head?: ReactNode; avatar?: ReactNode; name?: string; onCancel: () => void }) {
   const go = useNav();
@@ -129,6 +133,7 @@ export function Pick({ source, head, avatar, name: known, onCancel }: { source: 
   const thread = useRef<HTMLDivElement>(null);
   const why = useId();
   const key = JSON.stringify(source);
+  useEffect(() => localStorage.setItem(SEEN, "1"), []);
   useEffect(() => {
     let live = true;
     setData(null); setErr("");

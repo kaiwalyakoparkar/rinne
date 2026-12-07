@@ -31,10 +31,12 @@ export const icons = {
   /** Rinne's mark (icons/rinne.svg): the wheel, with its top spoke and hub in gold. */
   rinne: (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
-      <circle cx="12" cy="12" r="5.6" strokeWidth="1.6" />
-      {[45, 90, 135, 180, 225, 270, 315].map((a) => <g key={a} transform={`rotate(${a} 12 12)`}><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>)}
-      <g stroke="var(--accent)" fill="var(--accent)"><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>
-      <circle cx="12" cy="12" r="1.9" fill="var(--accent)" stroke="none" />
+      <g className="rinne-wheel">
+        <circle cx="12" cy="12" r="5.6" strokeWidth="1.6" />
+        {[45, 90, 135, 180, 225, 270, 315].map((a) => <g key={a} transform={`rotate(${a} 12 12)`}><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>)}
+        <g stroke="var(--accent)" fill="var(--accent)"><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>
+        <circle cx="12" cy="12" r="1.9" fill="var(--accent)" stroke="none" />
+      </g>
     </svg>
   ),
   back: I(["M15 6l-6 6 6 6"]),

@@ -13,7 +13,7 @@ import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
 import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
-import { Pick } from "./harness/Pick";
+import { Pick, convertIsNew } from "./harness/Pick";
 import { t, t as tr } from "../i18n";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string; cc_title?: string };
@@ -429,7 +429,7 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
           <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? t("Plain terminal") : t("Claude Code")} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? t("Plain terminal") : t("Claude Code")}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
-            {s && s.kind !== "shell" && <button className="btn--icon hfc-make" aria-pressed={picked} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => setPicking(picked ? null : term)}>{icons.rinne}</button>}
+            {s && s.kind !== "shell" && <button className={`btn--icon hfc-make${convertIsNew() ? " hfc-make--new" : ""}`} aria-pressed={picked} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => setPicking(picked ? null : term)}>{icons.rinne}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label={t("Open in Terminal")} title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
             {!picked && shown.length < 4 && <RowMenu label={t("Open beside")} tip={t("Open beside")} icon={icons.beside} items={() => {
               const rest = active.filter((x) => !shown.includes(x.terminal)).map((x) => ({ label: x.name, run: () => beside(x.terminal) }));
