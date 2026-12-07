@@ -379,17 +379,18 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
   const addForm = addOpen && (
     <div className="card sx-add">
       <button className="btn btn--primary btn--sm" onClick={chooseRepo}>{t("Choose folder…")}</button>
-      <label className="field" style={{ gap: 4 }}>{t("Or type its path")}<div className="row" style={{ gap: 4 }}>
-          <input className="input mono" style={{ flex: 1, minWidth: 0, minHeight: 32 }} placeholder="/path/to/repo" value={adding} autoFocus onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) addRepo(); if (e.key === "Escape") setAddOpen(false); }} />
-          <button className="btn btn--secondary btn--sm" disabled={!adding.trim()} onClick={() => addRepo()}>{t("Add")}</button>
-        </div>
+      <label className="field">{t("Or type its path")}
+        <span className="sx-path">
+          <input className="input mono" placeholder="/path/to/repo" aria-describedby="sx-path-hint" value={adding} autoFocus onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) addRepo(); if (e.key === "Escape") setAddOpen(false); }} />
+          <button className="btn--icon" aria-label={t("Add")} title={t("Add")} disabled={!adding.trim()} onClick={(e) => { e.preventDefault(); addRepo(); }}>{icons.arrow}</button>
+        </span>
+        <span id="sx-path-hint" className="sx-hint">{t("A git repository on this Mac. ~ works.")}</span>
       </label>
-      <span className="small" style={{ fontSize: 12 }}>{t("A git repository on this Mac. ~ works.")}</span>
-      <label className="field" style={{ gap: 4 }}>{t("Starter notes")}<select className="input" style={{ minHeight: 32, minWidth: 0 }} value={tpl} onChange={(e) => setTpl(e.target.value)}>
+      <label className="field sx-add-opts">{t("Starter notes")}<select className="input" value={tpl} onChange={(e) => setTpl(e.target.value)}>
           <option value="">{t("None")}</option>{tpls.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
         </select>
+        {tpl && <span className="sx-hint">{t("Adds {join} to the project’s notes, if it has none of its own yet.", { join: tpls.find((t) => t.name === tpl)?.files.join(", ") })}</span>}
       </label>
-      {tpl && <span className="small" style={{ fontSize: 12 }}>{t("Adds {join} to the project’s notes, if it has none of its own yet.", { join: tpls.find((t) => t.name === tpl)?.files.join(", ") })}</span>}
       {notGit && (
         <div className="card card--attn" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <b style={{ fontSize: 13 }}>{t("That folder isn’t a git repository")}</b>
