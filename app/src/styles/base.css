@@ -150,13 +150,7 @@ table.t .num { text-align: right; }
 .sx-add { padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; box-shadow: none; }
 .sx-add label.field { gap: 6px; }
 .sx-add .input { width: 100%; min-width: 0; min-height: 34px; font-size: 13px; }
-/* Path field: the Add arrow sits inside the input's right edge, so the path gets the full width. */
-.sx-path { position: relative; display: block; }
-.sx-path > .input { padding-right: 38px; text-overflow: ellipsis; }
-.sx-path > .btn--icon { position: absolute; right: 4px; top: 4px; width: 26px; height: 26px; border-radius: 7px; border: 0; background: var(--surface-3); color: var(--ink); }
-.sx-path > .btn--icon:disabled { background: transparent; color: var(--ink-3); }
 .sx-hint { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--ink-3); }
-.sx-add-opts { margin: 0 -12px; padding: 14px 12px 0; border-top: 1px solid var(--line); }
 .sx-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .sx-top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); min-width: 0; }
 .sx-menu { position: absolute; right: 0; top: 38px; z-index: 6; padding: 4px; min-width: 180px; display: flex; flex-direction: column; }

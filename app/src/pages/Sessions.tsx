@@ -128,7 +128,6 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
   const [panes, setPanes] = useState<string[]>(openBeside ? lastPanes : open?.includes("--") ? [open] : []);
   /** The session in pick mode (its terminal): the window shows it as a conversation to pick a Harness job from. */
   const [picking, setPicking] = useState<string | null>(null);
-  const [adding, setAdding] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   /** The New session popover: "list" = dropped from the list's +, "float" = under the top bar's New session. */
   const [dialog, setDialog] = useState<false | "list" | "float">(create ? "float" : false);
@@ -240,10 +239,10 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
   const [tpls, setTpls] = useState<Template[]>([]);
   useEffect(() => { if (addOpen) proj.templates().then(setTpls).catch(() => setTpls([])); }, [addOpen]);
   const added = (slug: string) => {
-    setAdding(""); setAddOpen(false); setSel(slug); setView("sessions"); refresh();
+    setAddOpen(false); setSel(slug); setView("sessions"); refresh();
     if (tpl) proj.templateApply(slug, tpl).then((w) => w.length && setNote(t("Started the project’s notes from “{tpl}”: {join}. See them on the Settings tab.", { tpl: tpl, join: w.join(", ") })), (e) => onError(failed(t("use the template"), e)));
   };
-  async function addRepo(path = adding) {
+  async function addRepo(path: string) {
     setNotGit(null);
     try { added(await invoke<string>("workspace_add", { repo: path })); }
     catch (e) { const m = String(e); if (m.includes("not a git repository")) setNotGit(path); else onError(failed(t("add the repo"), e)); }
@@ -378,19 +377,13 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
 
   const addForm = addOpen && (
     <div className="card sx-add">
-      <button className="btn btn--primary btn--sm" onClick={chooseRepo}>{t("Choose folder…")}</button>
-      <label className="field">{t("Or type its path")}
-        <span className="sx-path">
-          <input className="input mono" placeholder="/path/to/repo" aria-describedby="sx-path-hint" value={adding} autoFocus onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) addRepo(); if (e.key === "Escape") setAddOpen(false); }} />
-          <button className="btn--icon" aria-label={t("Add")} title={t("Add")} disabled={!adding.trim()} onClick={(e) => { e.preventDefault(); addRepo(); }}>{icons.arrow}</button>
-        </span>
-        <span id="sx-path-hint" className="sx-hint">{t("A git repository on this Mac. ~ works.")}</span>
-      </label>
-      <label className="field sx-add-opts">{t("Starter notes")}<select className="input" value={tpl} onChange={(e) => setTpl(e.target.value)}>
+      {/* Notes first: choosing the folder adds the project at once. */}
+      <label className="field">{t("Starter notes")}<select className="input" value={tpl} onChange={(e) => setTpl(e.target.value)}>
           <option value="">{t("None")}</option>{tpls.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
         </select>
         {tpl && <span className="sx-hint">{t("Adds {join} to the project’s notes, if it has none of its own yet.", { join: tpls.find((t) => t.name === tpl)?.files.join(", ") })}</span>}
       </label>
+      <button className="btn btn--primary btn--sm" onClick={chooseRepo}>{t("Choose folder…")}</button>
       {notGit && (
         <div className="card card--attn" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <b style={{ fontSize: 13 }}>{t("That folder isn’t a git repository")}</b>
