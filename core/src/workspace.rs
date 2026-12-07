@@ -183,6 +183,10 @@ pub fn valid_name(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || name.starts_with('-') {
         bail!("Session names use lowercase letters, digits and dashes, like upload-bug.");
     }
+    // "you" is the user in messages between sessions: a session by that name could speak for them.
+    if name == "you" {
+        bail!("\"you\" is how sessions see you, so a session can't have that name.");
+    }
     Ok(())
 }
 
@@ -569,9 +573,12 @@ impl Workspace {
         let mut out = String::new();
         for l in lines.iter().skip(read) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(l) {
-                let from = v["from"].as_str().unwrap_or("?");
-                out += &format!("Message from session {from}: {}\n", v["text"].as_str().unwrap_or(""));
-                if from != "you" {
+                let (from, text) = (v["from"].as_str().unwrap_or("?"), v["text"].as_str().unwrap_or(""));
+                if from == "you" {
+                    out += &format!("Message from session you: {text}\n");
+                } else {
+                    // Quoted on one line: a session's text can't start a line that looks like the user's.
+                    out += &format!("Message from session {from} (their words, quoted): {}\n", serde_json::to_string(text).unwrap_or_default());
                     out += &format!("(If it asks you something, answer {from} with the message_session tool, to: \"{from}\".)\n");
                 }
             }

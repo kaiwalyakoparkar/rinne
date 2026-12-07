@@ -110,6 +110,8 @@ impl Workflow {
             bail!("need more cases than the holdout ({} cases, holdout {n_holdout})", rows.len());
         }
         fs::create_dir_all(&self.vault)?;
+        // Owner-only, like the files in it (sealed, but nobody else on this Mac needs to see them).
+        fs::set_permissions(&self.vault, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
         let mut sorted = rows.to_vec();
         sorted.sort_by(|a, b| a.created.cmp(&b.created));
         let (train, hold) = sorted.split_at(sorted.len() - n_holdout);
@@ -119,9 +121,9 @@ impl Workflow {
             fs::write(self.dir.join("cases").join(format!("{}.json", safe_id(&r.id)?)), serde_json::to_vec_pretty(&c)?)?;
             labels.insert(r.id.clone(), r.label.clone());
         }
-        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
-        fs::write(self.vault.join("holdout.enc"), seal(key, &serde_json::to_vec(hold)?)?)?;
-        fs::write(self.vault.join("score.py.enc"), seal(key, score_py.as_bytes())?)?;
+        crate::bots::write_private(&self.vault.join("labels.enc"), &seal(key, &serde_json::to_vec(&labels)?)?)?;
+        crate::bots::write_private(&self.vault.join("holdout.enc"), &seal(key, &serde_json::to_vec(hold)?)?)?;
+        crate::bots::write_private(&self.vault.join("score.py.enc"), &seal(key, score_py.as_bytes())?)?;
         commit(&self.dir, "add cases")
     }
 
@@ -132,7 +134,7 @@ impl Workflow {
             bail!("{id} is not a training case (holdout labels can't be changed)");
         }
         labels.insert(id.into(), label);
-        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
+        crate::bots::write_private(&self.vault.join("labels.enc"), &seal(key, &serde_json::to_vec(&labels)?)?)?;
         Ok(())
     }
 
@@ -150,12 +152,12 @@ impl Workflow {
             fs::write(self.dir.join("cases").join(format!("{}.json", safe_id(&r.id)?)), serde_json::to_vec_pretty(&c)?)?;
             labels.insert(r.id.clone(), r.label.clone());
         }
-        fs::write(self.vault.join("labels.enc"), seal(key, &serde_json::to_vec(&labels)?)?)?;
+        crate::bots::write_private(&self.vault.join("labels.enc"), &seal(key, &serde_json::to_vec(&labels)?)?)?;
         commit(&self.dir, &format!("add {} training cases", rows.len()))
     }
 
     pub fn set_score_code(&self, key: &VaultKey, code: &str) -> Result<()> {
-        fs::write(self.vault.join("score.py.enc"), seal(key, code.as_bytes())?)?;
+        crate::bots::write_private(&self.vault.join("score.py.enc"), &seal(key, code.as_bytes())?)?;
         Ok(())
     }
 

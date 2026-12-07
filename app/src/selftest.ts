@@ -3,6 +3,7 @@
 // quits. Claude Code's folder-trust question is answered Yes only for the bot's copy of the throwaway self-test repo
 // (by clicking Rinne's own "Trust and continue" card); the session steps only check the card shows, then cancel.
 // Never signs in, pushes or posts anything.
+import { pickAnswer } from "./pick";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { toPng } from "html-to-image";
@@ -96,6 +97,9 @@ async function step(name: string, f: () => Promise<string | void>, ms = 420000) 
 }
 
 export async function selftest() {
+  // The content security policy (tauri.conf.json) must not block anything Rinne itself does.
+  const blocked: string[] = [];
+  document.addEventListener("securitypolicyviolation", (e) => blocked.push(`${e.violatedDirective}: ${e.blockedURI || "inline"} (${e.sourceFile}:${e.lineNumber})`));
   only = await invoke<string | null>("selftest_only").then((p) => (p ? new RegExp(p) : null), () => null);
   await sleep(1500);
   await step("onboarding shows", async () => { await waitFor("welcome", () => text().includes("Work with Claude Code, and teach it the jobs you repeat")); await shot("01-welcome"); });
@@ -224,9 +228,8 @@ export async function selftest() {
   const term = "selftest-repo--probe-one";
   await step("sessions: add a repo", async () => {
     await click("Sessions");
+    pickAnswer.next = repo; // New project opens the folder picker straight away
     await click("New project");
-    await fill("/path/to/repo", repo);
-    await click("Add");
     await waitFor("project", () => text().includes("selftest-repo"));
     await showSessionsList();
   });
@@ -551,6 +554,9 @@ export async function selftest() {
     return `${need}; ${rows.length} of Claude Code's own tools shown; opened “${row.querySelector("b")?.textContent}” (${state}): ${acts.join(", ") || "switch only"}; Escape closed it · ${sum}`;
   });
   await step("home", async () => { await click("Home"); await waitFor("home", () => text().includes("What do you need?")); await shot("13-home"); });
+  await step("nothing blocked by the content security policy", async () => {
+    if (blocked.length) throw new Error(blocked.slice(0, 10).join("\n"));
+  });
 
   const ok = steps.every((s) => s.ok);
   await invoke("selftest_report", { report: { ok, steps, shots } });
