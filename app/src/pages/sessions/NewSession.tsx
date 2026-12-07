@@ -143,10 +143,10 @@ export function NewSession({ ws, track, prompt = "", resume, place, anchor, onCl
     if (!f) return;
     const c = (pen.current ??= document.createElement("canvas").getContext("2d"));
     if (!c) return;
-    c.font = "600 24px Manrope, system-ui, sans-serif";
-    const v = name || f.placeholder, w = Math.max(1, c.measureText(v).width - 0.36 * v.length), px = Math.max(name ? 17 : 14, Math.min(24, Math.floor((24 * f.clientWidth) / w)));
+    c.font = "600 16px Manrope, system-ui, sans-serif";
+    const v = name || f.placeholder, w = Math.max(1, c.measureText(v).width - 0.16 * v.length), px = Math.max(13, Math.min(16, Math.floor((16 * f.clientWidth) / w)));
     f.style.fontSize = `${px}px`;
-    f.style.setProperty("--sug-w", `${Math.ceil((w * px) / 24) + 4}px`);
+    f.style.setProperty("--sug-w", `${Math.ceil((w * px) / 16) + 4}px`);
   }, [name, busy]);
   const go = (
     <button type="button" className="ns-go" disabled={!busy && (!valid || !pre)} aria-busy={busy || undefined} aria-label={resume ? t("Resume") : t("Start session")} title={resume ? t("Resume") : t("Start session · Enter")} onClick={start}>
