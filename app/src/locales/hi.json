@@ -1577,6 +1577,8 @@
  "Written by Claude": "Claude ने लिखा",
  "Yesterday": "कल",
  "You": "आप",
+ "Your name": "आपका नाम",
+ "Shown at the bottom of the sidebar. Empty shows You.": "साइडबार के नीचे दिखता है। खाली हो तो “आप” दिखता है।",
  "You are reading an earlier chat: {title}": "आप एक पुरानी चैट पढ़ रहे हैं: {title}",
  "You have changes that are not saved.": "आपके कुछ बदलाव सेव नहीं हुए हैं।",
  "You listed it under Folders in this bot’s settings. Adding it lets Claude Code read and search there, and load that folder’s own skills and commands; writing there still waits for you.": "आपने इसे इस बॉट की सेटिंग्स में फ़ोल्डर के अंदर रखा है। इसे जोड़ने से Claude Code वहाँ पढ़ और खोज सकता है, और उस फ़ोल्डर की अपनी स्किल्स और कमांड लोड कर सकता है; वहाँ लिखने के लिए फिर भी आपकी मंज़ूरी चाहिए।",

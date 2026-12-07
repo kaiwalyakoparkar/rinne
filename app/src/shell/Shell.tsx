@@ -76,7 +76,7 @@ export function Rail(p: {
   status?: string;
 }) {
   const go = useNav();
-  const keys = shortcuts(usePrefs());
+  const prefs = usePrefs(), keys = shortcuts(prefs), me = prefs.name?.trim() || t("You");
   const nav: [Route["page"], string, ReactNode, Route][] = [
     ["home", t("Home"), icons.home, { page: "home" }],
     ["inbox", t("Inbox"), icons.inbox, { page: "inbox" }],
@@ -133,9 +133,9 @@ export function Rail(p: {
       {group(t("Bots"), p.bots, "bots", t("New bot"), { page: "newbot" })}
       {group(t("Harness jobs"), p.workflows, "workflow", t("New Harness job"), { page: "newworkflow" })}
       <div className="rail-foot" style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
-        <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
+        <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }} aria-hidden="true">{[...me][0].toUpperCase()}</span>
         <span className="rail-you" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{t("You")}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={me}>{me}</span>
           {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
         </span>
         <button className="btn--icon" onClick={() => go({ page: "settings" })} aria-label={t("Settings")} title={t("Settings · ⌘,")} aria-current={p.active === "settings" ? "page" : undefined}>{icons.settings}</button>

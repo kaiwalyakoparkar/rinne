@@ -21,6 +21,13 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
   return <section className="stack" aria-label={title}><div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>{title}</h2>{sub && <span className="small">{sub}</span>}</div><div className="card card--list">{children}</div></section>;
 }
 
+/** Saved when the field loses focus or on Return; Esc puts the saved name back. */
+function NameInput({ name, onSave }: { name: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(name);
+  const save = () => { const n = v.trim(); if (n !== name) onSave(n); else setV(name); };
+  return <input className="input" aria-label={t("Your name")} placeholder={t("You")} maxLength={40} autoComplete="name" spellCheck={false} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setV(name); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()); } }} style={{ width: 220 }} />;
+}
+
 /** Settings: how Rinne looks, tells you things and starts sessions. Connections holds sign-ins and tool servers. */
 export function Settings({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
@@ -35,6 +42,9 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="main--centered"><div>
       <header className="titles stack" style={{ gap: 8 }}><h1>{t("Settings")}</h1><p className="sub">{t("Saved on this Mac. Sign-ins and tool servers are in")}{" "}<a onClick={() => go({ page: "connections" })}>{t("Connections")}</a>.</p></header>
+      <Section title={t("You")}>
+        <Line title={t("Your name")} sub={t("Shown at the bottom of the sidebar. Empty shows You.")}><NameInput key={p.name ?? ""} name={p.name ?? ""} onSave={(v) => set("name", v || null)} /></Line>
+      </Section>
       <Section title={t("Look")}>
         <Line title={t("Theme")} sub={t("System follows macOS.")}>
           <span className="seg" role="radiogroup" aria-label={t("Theme")}>{(["system", "light", "dark"] as const).map((t) => <button key={t} role="radio" aria-checked={(p.theme ?? themeNow(p)) === t} aria-selected={(p.theme ?? themeNow(p)) === t} onClick={() => set("theme", t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</span>

@@ -13,7 +13,7 @@ export type Prefs = {
   theme?: "system" | "light" | "dark"; accent?: string; text_size?: number; term_theme?: "dark" | "light" | "match" | "contrast"; term_font?: number;
   notify?: boolean | "all" | "needs" | "none"; sound?: boolean; keys?: Record<string, string>; keep_awake?: boolean;
   session_defaults?: SessionDefaults; list_limits?: { count: number; days: number }; shell?: string;
-  menu_bar?: boolean; dock_panel?: boolean; dock_place?: string; dock_hide_idle?: boolean; links_in?: "browser" | "rinne"; language?: string;
+  menu_bar?: boolean; dock_panel?: boolean; dock_place?: string; dock_hide_idle?: boolean; links_in?: "browser" | "rinne"; language?: string; name?: string;
 };
 
 /** Changeable shortcuts; the same list as SHORTCUTS in core/src/settings.rs. Pages are in rail order. */

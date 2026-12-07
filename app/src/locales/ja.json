@@ -1577,6 +1577,8 @@
  "Written by Claude": "Claude が書いたもの",
  "Yesterday": "昨日",
  "You": "あなた",
+ "Your name": "あなたの名前",
+ "Shown at the bottom of the sidebar. Empty shows You.": "サイドバーの下に表示されます。空のときは「あなた」と表示されます。",
  "You are reading an earlier chat: {title}": "以前のチャットを表示しています: {title}",
  "You have changes that are not saved.": "保存されていない変更があります。",
  "You listed it under Folders in this bot’s settings. Adding it lets Claude Code read and search there, and load that folder’s own skills and commands; writing there still waits for you.": "このボットの設定の「フォルダ」に記載されています。追加すると、Claude Code はそこを読み取り・検索し、そのフォルダ独自のスキルとコマンドを読み込めます。書き込みは引き続きあなたの承認を待ちます。",

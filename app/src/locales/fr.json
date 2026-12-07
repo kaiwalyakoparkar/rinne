@@ -1577,6 +1577,8 @@
  "Written by Claude": "Écrit par Claude",
  "Yesterday": "Hier",
  "You": "Vous",
+ "Your name": "Votre nom",
+ "Shown at the bottom of the sidebar. Empty shows You.": "Affiché en bas de la barre latérale. Vide affiche « Vous ».",
  "You are reading an earlier chat: {title}": "Vous lisez une discussion antérieure : {title}",
  "You have changes that are not saved.": "Vous avez des modifications non enregistrées.",
  "You listed it under Folders in this bot’s settings. Adding it lets Claude Code read and search there, and load that folder’s own skills and commands; writing there still waits for you.": "Vous l’avez listé sous Dossiers dans les réglages de ce bot. L’ajouter permet à Claude Code d’y lire et chercher, et de charger les skills et commandes propres à ce dossier ; y écrire vous attend toujours.",

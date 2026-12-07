@@ -1577,6 +1577,8 @@
  "Written by Claude": "Escrito por Claude",
  "Yesterday": "Ayer",
  "You": "Tú",
+ "Your name": "Tu nombre",
+ "Shown at the bottom of the sidebar. Empty shows You.": "Se muestra al pie de la barra lateral. Si está vacío, muestra «Tú».",
  "You are reading an earlier chat: {title}": "Estás leyendo un chat anterior: {title}",
  "You have changes that are not saved.": "Tienes cambios sin guardar.",
  "You listed it under Folders in this bot’s settings. Adding it lets Claude Code read and search there, and load that folder’s own skills and commands; writing there still waits for you.": "La añadiste en Carpetas en los ajustes de este bot. Añadirla permite a Claude Code leer y buscar ahí, y cargar las skills y comandos propios de esa carpeta; escribir ahí sigue esperándote.",

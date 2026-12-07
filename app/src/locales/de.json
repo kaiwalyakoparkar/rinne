@@ -1577,6 +1577,8 @@
  "Written by Claude": "Von Claude geschrieben",
  "Yesterday": "Gestern",
  "You": "Sie",
+ "Your name": "Ihr Name",
+ "Shown at the bottom of the sidebar. Empty shows You.": "Unten in der Seitenleiste angezeigt. Leer zeigt „Sie“.",
  "You are reading an earlier chat: {title}": "Sie lesen einen früheren Chat: {title}",
  "You have changes that are not saved.": "Sie haben ungespeicherte Änderungen.",
  "You listed it under Folders in this bot’s settings. Adding it lets Claude Code read and search there, and load that folder’s own skills and commands; writing there still waits for you.": "Sie haben ihn in den Einstellungen dieses Bots unter Ordner aufgeführt. Wenn Sie ihn hinzufügen, kann Claude Code dort lesen und suchen und die eigenen Skills und Befehle dieses Ordners laden; Schreiben dort wartet weiterhin auf Sie.",
