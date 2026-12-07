@@ -147,10 +147,6 @@ table.t .num { text-align: right; }
 .sx-side { flex: none; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .sx-side > .sx-meta { margin-top: auto; }
 .sx-count { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
-.sx-add { padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; box-shadow: none; }
-.sx-add label.field { gap: 6px; }
-.sx-add .input { width: 100%; min-width: 0; min-height: 34px; font-size: 13px; }
-.sx-hint { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--ink-3); }
 .sx-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .sx-top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); min-width: 0; }
 .sx-menu { position: absolute; right: 0; top: 38px; z-index: 6; padding: 4px; min-width: 180px; display: flex; flex-direction: column; }

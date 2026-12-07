@@ -11,7 +11,6 @@ import { api, count, failed, Hit, insight, WorkflowInfo } from "../api";
 import { Conversation, Marked, Over } from "./Search";
 import { NewSession, nameRoom } from "./sessions/NewSession";
 import { AskLine, RowMenu } from "./sessions/RowMenu";
-import type { Template } from "./project/client";
 import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
 import { Pick } from "./harness/Pick";
@@ -128,7 +127,6 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
   const [panes, setPanes] = useState<string[]>(openBeside ? lastPanes : open?.includes("--") ? [open] : []);
   /** The session in pick mode (its terminal): the window shows it as a conversation to pick a Harness job from. */
   const [picking, setPicking] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
   /** The New session popover: "list" = dropped from the list's +, "float" = under the top bar's New session. */
   const [dialog, setDialog] = useState<false | "list" | "float">(create ? "float" : false);
   const [note, setNote] = useState("");
@@ -234,14 +232,7 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
   async function detach() {
     try { await proj.remove(ws!.slug); setRemoving(false); setSel(null); refresh(); } catch (e) { setRemoving(false); onError(failed(t("remove the project"), e)); }
   }
-  /** Starter notes for the project being added: a template's name, "" = none. */
-  const [tpl, setTpl] = useState("");
-  const [tpls, setTpls] = useState<Template[]>([]);
-  useEffect(() => { if (addOpen) proj.templates().then(setTpls).catch(() => setTpls([])); }, [addOpen]);
-  const added = (slug: string) => {
-    setAddOpen(false); setSel(slug); setView("sessions"); refresh();
-    if (tpl) proj.templateApply(slug, tpl).then((w) => w.length && setNote(t("Started the project’s notes from “{tpl}”: {join}. See them on the Settings tab.", { tpl: tpl, join: w.join(", ") })), (e) => onError(failed(t("use the template"), e)));
-  };
+  const added = (slug: string) => { setSel(slug); setView("sessions"); refresh(); };
   async function addRepo(path: string) {
     setNotGit(null);
     try { added(await invoke<string>("workspace_add", { repo: path })); }
@@ -375,23 +366,12 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
     {on && l.map(projectRow)}
   </>;
 
-  const addForm = addOpen && (
-    <div className="card sx-add">
-      {/* Notes first: choosing the folder adds the project at once. */}
-      <label className="field">{t("Starter notes")}<select className="input" value={tpl} onChange={(e) => setTpl(e.target.value)}>
-          <option value="">{t("None")}</option>{tpls.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-        </select>
-        {tpl && <span className="sx-hint">{t("Adds {join} to the project’s notes, if it has none of its own yet.", { join: tpls.find((t) => t.name === tpl)?.files.join(", ") })}</span>}
-      </label>
-      <button className="btn btn--primary btn--sm" onClick={chooseRepo}>{t("Choose folder…")}</button>
-      {notGit && (
-        <div className="card card--attn" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-          <b style={{ fontSize: 13 }}>{t("That folder isn’t a git repository")}</b>
-          <span className="small" style={{ wordBreak: "break-all" }}>{notGit}</span>
-          <span className="small">{t("Sessions need git to give each agent its own copy. Set it up here? This runs git init and saves what’s in the folder as a first commit. Nothing is uploaded.")}</span>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><button className="btn btn--primary btn--sm" onClick={setUpGit}>{t("Set up git here")}</button><button className="btn btn--ghost btn--sm" onClick={() => setNotGit(null)}>{t("Cancel")}</button></div>
-        </div>
-      )}
+  const notGitCard = notGit && (
+    <div className="card card--attn" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <b style={{ fontSize: 13 }}>{t("That folder isn’t a git repository")}</b>
+      <span className="small" style={{ wordBreak: "break-all" }}>{notGit}</span>
+      <span className="small">{t("Sessions need git to give each agent its own copy. Set it up here? This runs git init and saves what’s in the folder as a first commit. Nothing is uploaded.")}</span>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><button className="btn btn--primary btn--sm" onClick={setUpGit}>{t("Set up git here")}</button><button className="btn btn--ghost btn--sm" onClick={() => setNotGit(null)}>{t("Cancel")}</button></div>
     </div>
   );
 
@@ -501,10 +481,10 @@ export default function Sessions({ open, create, beside: openBeside, pick: openP
         <div className="row" style={{ gap: 8, flexDirection: folded ? "column" : "row" }}>
           {!folded && <input className="input sx-search" aria-label={t("Search projects")} placeholder={t("Search projects…")} value={qProj} onChange={(e) => setQProj(e.target.value)} />}
           <button className="btn--icon" aria-label={folded ? t("Show projects") : t("Hide projects")} title={folded ? t("Show projects") : t("Hide projects")} aria-expanded={!folded} onClick={() => setFoldPref(!folded)}>{icons.panel}</button>
-          {folded && <button className="btn--icon" aria-label={t("New project")} title={t("New project")} onClick={() => { setFoldPref(false); setAddOpen(true); }}>{icons.plus}</button>}
+          {folded && <button className="btn--icon" aria-label={t("New project")} title={t("New project")} onClick={() => { setFoldPref(false); chooseRepo(); }}>{icons.plus}</button>}
         </div>
-        {!folded && <button className="btn btn--secondary btn--sm" style={{ width: "100%" }} aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>{t("{plus}New project", { plus: icons.plus })}</button>}
-        {!folded && addForm}
+        {!folded && <button className="btn btn--secondary btn--sm" style={{ width: "100%" }} title={t("Choose a git repository")} onClick={chooseRepo}>{t("{plus}New project", { plus: icons.plus })}</button>}
+        {!folded && notGitCard}
         <div className="sx-projlist">
           {!folded && activeProjects.length > 0 && <span className="eyebrow sx-gh">{t("Active")}</span>}
           {activeProjects.map(projectRow)}
