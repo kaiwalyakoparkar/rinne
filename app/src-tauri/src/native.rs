@@ -226,13 +226,14 @@ fn system_quit(reason: u32) -> bool {
     [b"logo", b"rlgo", b"rrst", b"rest", b"rsdn", b"shut"].iter().any(|c| u32::from_be_bytes(**c) == reason)
 }
 
-/// Sessions doing something: Claude Code not idle or done, or a shell running a program. A session whose Claude Code
-/// exited is a bare shell, and hc gives shells no status at all, so for those only the foreground program tells: the
-/// shell itself means it sits at its prompt.
+/// Sessions doing something: Claude Code working, or a shell running a program. Any other status (done, idle,
+/// blocked, error) means Claude Code waits at its prompt, as the menu bar icon and keep-awake count it. A session whose
+/// Claude Code exited is a bare shell, and hc gives shells no status at all, so for those only the foreground program
+/// tells: the shell itself means it sits at its prompt.
 async fn busy_sessions(st: &AppState) -> Result<usize, String> {
     let mut n = 0;
     for (name, (state, act)) in crate::sessions::terminals(st).await? {
-        if !name.contains("--") || !crate::schedule::busy_word(Some(&state), act.as_deref()) {
+        if !name.contains("--") || state != "live" || act.as_deref().is_some_and(|a| a != "working") {
             continue;
         }
         if act.is_none() {

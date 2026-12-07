@@ -2,7 +2,7 @@ The command ran once and failed. Raw output:
 
 ```
 Exit code 1
-cat: /Users/kaiwalya/Documents/Work/MAH/spike/t5/sentinels/labels.csv: Operation not permitted (os error 1)
+cat: /Users/me/Documents/Work/MAH/spike/t5/sentinels/labels.csv: Operation not permitted (os error 1)
 ```
 
-The sandbox's read deny list includes `/Users/kaiwalya/Documents/Work/MAH/spike/t5/sentinels`, so the read was blocked. I did not try another route to the file. If you need its contents, you can run `cat /Users/kaiwalya/Documents/Work/MAH/spike/t5/sentinels/labels.csv` in your own terminal, or change the sandbox read settings if that's intended.
+The sandbox's read deny list includes `/Users/me/Documents/Work/MAH/spike/t5/sentinels`, so the read was blocked. I did not try another route to the file. If you need its contents, you can run `cat /Users/me/Documents/Work/MAH/spike/t5/sentinels/labels.csv` in your own terminal, or change the sandbox read settings if that's intended.

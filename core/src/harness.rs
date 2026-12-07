@@ -100,6 +100,9 @@ pub struct Draft {
     pub practice: Practice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_session: Option<FromSession>,
+    /// Made from a bot chat or a session: where from, and how Rinne knows each answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_chat: Option<crate::harness_chat::FromChatInfo>,
     /// The setup question the person was on (0–3), for "Continue where you left off".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<u32>,
@@ -276,7 +279,7 @@ pub const MIN_EXAMPLES: usize = 8;
 pub const MAX_IMPORT: usize = 5000;
 pub const REPEATS: usize = 3;
 pub const PARALLEL: usize = 4;
-const ANSWER_KINDS: [&str; 5] = ["labels", "choice", "fields", "text", "yesno"];
+pub(crate) const ANSWER_KINDS: [&str; 5] = ["labels", "choice", "fields", "text", "yesno"];
 
 // ---------- templates ----------
 
@@ -864,6 +867,9 @@ pub fn create(root: &Path, key: &VaultKey, d: &Draft) -> Result<String> {
     let mut md = format!("# {}\n\n{}\n", d.name.trim(), d.job.trim());
     if let Some(s) = &d.from_session {
         md += &format!("\nStarted from session {} in {}.\n", s.name, s.slug);
+    }
+    if let Some(c) = &d.from_chat {
+        md += &format!("\nStarted from {}.\n", c.title);
     }
     let wf = Workflow::scaffold(root, &name, &instructions, &md)?;
     wf.add_cases(&check_code(&d.check)?, &rows, aside, key)?;
@@ -1611,6 +1617,7 @@ mod tests {
             check: Check { allowed: Some(strings(&["bug", "docs"])), ..ck(CheckKind::Labels) },
             practice: Practice { preset: "normal".into(), ask_each: true, model: None, coach_model: None },
             from_session: None,
+            from_chat: None,
             step: None,
         }
     }
@@ -1699,7 +1706,10 @@ mod tests {
         j.name = "Reply".into();
         j.examples[0].aside = true;
         j.check = Check { rubric: Some("Polite.".into()), ..ck(CheckKind::Claude) };
+        let source = crate::harness_chat::ChatSource::Bot { slug: "triage".into(), chat: None };
+        j.from_chat = Some(crate::harness_chat::FromChatInfo { source, title: "your chat with Triage".into(), picked: 1, marks: BTreeMap::new(), rules: vec![], doubts: vec![], more_from: None });
         let wf = Workflow::open(t.path(), &create(t.path(), &key, &j).unwrap()).unwrap();
+        assert!(fs::read_to_string(wf.dir.join("workflow.md")).unwrap().contains("\nStarted from your chat with Triage.\n"));
         assert_eq!(wf.holdout(&key).unwrap().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["i0"]);
         let ja = create(t.path(), &key, &Draft { name: "課題にタグ付け".into(), ..draft(8) }).unwrap();
         assert_eq!((ja.as_str(), title(&Workflow::open(t.path(), &ja).unwrap()).as_str()), ("job-1", "課題にタグ付け"));

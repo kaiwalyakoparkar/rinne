@@ -43,14 +43,33 @@ const INTERNAL:&[&str] = &["TodoWrite", "Task", "Agent", "ExitPlanMode", "EnterP
 /// `copy` = the session's own copy; writes inside it pass. `cwd` resolves relative paths. `home` = the user's home;
 /// `rinne_home` = Rinne's data folder (~/Rinne or RINNE_HOME).
 pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path, rinne_home: &Path) -> Verdict {
-    let mut paths: Vec<PathBuf> = ["file_path", "path", "notebook_path"].iter().filter_map(|k| input[*k].as_str()).map(|p| resolve(cwd, p)).collect();
-    if tool == "Glob" {
-        if let Some(p) = input["pattern"].as_str() {
-            paths.push(resolve(cwd, p));
-        }
+    let raw = |p: &str| cwd.join(tilde(home, p));
+    let mut raws: Vec<PathBuf> = ["file_path", "path", "notebook_path"].iter().filter_map(|k| input[*k].as_str()).map(raw).collect();
+    // Glob's pattern and Grep's glob name a place too, up to their first wildcard.
+    let search = match tool { "Glob" => input["pattern"].as_str(), "Grep" => input["glob"].as_str(), _ => None };
+    if let Some(g) = search {
+        let base = input["path"].as_str().map(raw).unwrap_or_else(|| cwd.to_path_buf());
+        raws.push(base.join(literal(&tilde(home, g))));
     }
-    if let Some(p) = paths.iter().find(|p| is_secret(p, home, rinne_home)) {
-        return Verdict::Deny(format!("{} is a secret path; Rinne never lets an agent touch it.", p.display()));
+    // Checked as written and with links followed: a repo can carry a link like docs/k -> ~/.ssh/id_ed25519.
+    let (real_home, real_rinne) = (canon(home), canon(rinne_home));
+    if let Some(p) = raws.iter().find(|r| is_secret(&fold(r), home, rinne_home) || real(r).is_some_and(|r| is_secret(&r, &real_home, &real_rinne))) {
+        return Verdict::Deny(format!("{} is a secret path; Rinne never lets an agent touch it.", fold(p).display()));
+    }
+    // A broken link: where it leads can't be checked, and a write through it would land there.
+    if raws.iter().any(|r| real(r).is_none()) {
+        return Verdict::Wait;
+    }
+    // Grep reads every file under where it starts: asked when that holds a secret (a search of the whole home).
+    if tool == "Grep" {
+        let root = raws.last().cloned().unwrap_or_else(|| cwd.to_path_buf());
+        let holds = |root: &Path, home: &Path, rinne: &Path| {
+            let r = lower(root) + "/";
+            secret_places(home, rinne).iter().any(|s| lower(s).starts_with(&r))
+        };
+        if holds(&fold(&root), home, rinne_home) || real(&root).is_some_and(|r| holds(&r, &real_home, &real_rinne)) {
+            return Verdict::Wait;
+        }
     }
     // Rinne's own tools pass, except a change to a table: a write like any other (rinne-hook lets a table's opt-in through).
     if READS.contains(&tool) || INTERNAL.contains(&tool) || (tool.starts_with("mcp__sessions__") && tool != TABLE_WRITE) {
@@ -58,7 +77,11 @@ pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path,
     }
     if WRITES.contains(&tool) {
         // Fail closed: no own copy known (empty or relative) means nothing counts as inside it.
-        let ok = copy.is_absolute() && !paths.is_empty() && paths.iter().all(|p| inside(p, copy) && !is_agent_config(p, copy));
+        let real_copy = canon(copy);
+        let ok = copy.is_absolute() && !raws.is_empty() && raws.iter().all(|r| {
+            let (lex, Some(re)) = (fold(r), real(r)) else { return false };
+            (re.starts_with(&real_copy) || (!copy.exists() && lex.starts_with(copy))) && !is_agent_config(&lex, copy) && !is_agent_config(&re, &real_copy)
+        });
         return if ok { Verdict::Pass } else { Verdict::Wait };
     }
     if tool == "Bash" && input["command"].as_str().is_some_and(|c| SHELL_ALLOW.contains(&c.trim())) {
@@ -69,8 +92,12 @@ pub fn classify(tool: &str, input: &Value, copy: &Path, cwd: &Path, home: &Path,
 
 /// Absolute, with `.` and `..` folded (no filesystem access, so a missing file still resolves).
 pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
+    fold(&cwd.join(p))
+}
+
+fn fold(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
-    for c in cwd.join(p).components() {
+    for c in p.components() {
         match c {
             Component::ParentDir => { out.pop(); }
             Component::CurDir => {}
@@ -80,22 +107,43 @@ pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
     out
 }
 
-/// Inside `copy` after following symlinks: canonicalize the deepest part that exists, keep the rest.
-fn inside(p: &Path, copy: &Path) -> bool {
-    let real_copy = copy.canonicalize().unwrap_or_else(|_| copy.to_path_buf());
+/// `~` and `~/x` as the shell means them; Claude Code expands them too.
+fn tilde(home: &Path, p: &str) -> PathBuf {
+    match p.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with('/') => home.join(&rest[1..]),
+        _ => PathBuf::from(p),
+    }
+}
+
+/// A glob's folders before its first wildcard: `/Users/me/.ss*/x` → `/Users/me`, `**/*.rs` → ``.
+fn literal(g: &Path) -> PathBuf {
+    g.components().take_while(|c| !c.as_os_str().to_string_lossy().contains(['*', '?', '[', '{'])).collect()
+}
+
+fn canon(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// `p` with links followed: the deepest part that exists, canonicalized, then the rest. None when a broken link is on
+/// the way, since where it leads can't be known.
+fn real(p: &Path) -> Option<PathBuf> {
     let mut base = p.to_path_buf();
     let mut rest = Vec::new();
     while !base.exists() {
+        if base.symlink_metadata().is_ok() {
+            return None;
+        }
         match (base.file_name().map(|f| f.to_owned()), base.parent().map(Path::to_path_buf)) {
             (Some(f), Some(parent)) => { rest.push(f); base = parent; }
             _ => break,
         }
     }
-    let mut real = base.canonicalize().unwrap_or(base);
+    let mut out = canon(&base);
     for f in rest.iter().rev() {
-        real.push(f);
+        out.push(f);
     }
-    real.starts_with(&real_copy) || (!copy.exists() && p.starts_with(copy))
+    Some(fold(&out))
 }
 
 fn lower(p: &Path) -> String {
@@ -110,11 +158,19 @@ fn is_agent_config(p: &Path, copy: &Path) -> bool {
     })
 }
 
+/// Keys, tokens and sign-ins an agent never needs: the user's, and Rinne's own (vault, its key, the saved login
+/// environment in cache/, webhook tokens in schedules/).
+fn secret_places(home: &Path, rinne_home: &Path) -> Vec<PathBuf> {
+    let mine = [".ssh", ".aws", ".gnupg", ".config/gh", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker/config.json", ".kube",
+        ".cargo/credentials", ".cargo/credentials.toml", ".claude.json", ".claude/.credentials.json", ".claude/ide", ".zsh_history", ".bash_history", "Library/Keychains"];
+    mine.iter().map(|d| home.join(d)).chain(["vault", ".vault-key", "cache", "schedules"].iter().map(|d| rinne_home.join(d))).collect()
+}
+
 /// Case-insensitive (default APFS ignores case).
 fn is_secret(p: &Path, home: &Path, rinne_home: &Path) -> bool {
     let lp = lower(p);
     let under = |d: &Path| { let d = lower(d); lp == d || lp.starts_with(&(d + "/")) };
-    if [home.join(".ssh"), home.join(".aws"), rinne_home.join("vault"), rinne_home.join(".vault-key")].iter().any(|d| under(d)) {
+    if secret_places(home, rinne_home).iter().any(|d| under(d)) {
         return true;
     }
     // Session folders hold the CLI settings and MCP config Rinne wrote for each session.
@@ -174,6 +230,41 @@ mod tests {
         assert_eq!(v, Verdict::Wait);
         let v = classify("Write", &json!({"file_path": copy.join("new/dir/a.txt").to_str().unwrap()}), &copy, &copy, Path::new("/Users/me"), Path::new("/Users/me/Rinne"));
         assert_eq!(v, Verdict::Pass, "a not-yet-existing path inside the copy still passes");
+    }
+
+    #[test]
+    fn links_are_followed_before_any_check() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, copy) = (t.path().join("home"), t.path().join("home/Rinne/workspaces/w/sessions/s/copy"));
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(copy.join(".claude")).unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519"), "k").unwrap();
+        std::fs::write(home.join("Rinne/.vault-key"), "k").unwrap();
+        let link = |name: &str, to: &Path| std::os::unix::fs::symlink(to, copy.join(name)).unwrap();
+        link("k", &home.join(".ssh/id_ed25519"));
+        link("vk", Path::new("../../../../../.vault-key"));
+        link("dangling", &home.join("Library/LaunchAgents/evil.plist"));
+        link("s", Path::new(".claude/settings.local.json"));
+        let v = |tool: &str, input: Value| classify(tool, &input, &copy, &copy, &home, &home.join("Rinne"));
+        assert!(matches!(v("Read", json!({"file_path": "k"})), Verdict::Deny(_)), "a committed link to a key");
+        assert!(matches!(v("Read", json!({"file_path": "vk"})), Verdict::Deny(_)), "a relative link to the vault key");
+        assert_eq!(v("Write", json!({"file_path": "dangling"})), Verdict::Wait, "a broken link may lead anywhere");
+        assert_eq!(v("Write", json!({"file_path": "s"})), Verdict::Wait, "a link to the agent's own config");
+        assert_eq!(v("Write", json!({"file_path": "src/new.rs"})), Verdict::Pass);
+    }
+
+    #[test]
+    fn tilde_globs_and_searches_cannot_reach_secrets() {
+        assert!(matches!(c("Read", json!({"file_path": "~/.ssh/id_ed25519"})), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "~/.config/gh/hosts.yml"})), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/cache/login-env.sh"})), Verdict::Deny(_)));
+        assert!(matches!(c("Read", json!({"file_path": "/Users/me/Rinne/schedules/schedules.json"})), Verdict::Deny(_)));
+        assert!(matches!(c("Grep", json!({"pattern": "x", "path": "~/Rinne", "glob": ".vault-key"})), Verdict::Deny(_)));
+        assert!(matches!(c("Glob", json!({"pattern": "/Users/me/.ssh/*"})), Verdict::Deny(_)));
+        assert!(matches!(c("Glob", json!({"path": "/Users/me", "pattern": ".aws/*"})), Verdict::Deny(_)));
+        assert_eq!(c("Grep", json!({"pattern": "BEGIN", "path": "/Users/me"})), Verdict::Wait, "a search of the whole home");
+        assert_eq!(c("Grep", json!({"pattern": "x", "glob": "**/*.rs"})), Verdict::Pass);
+        assert_eq!(c("Write", json!({"file_path": "~/x"})), Verdict::Wait);
     }
 
     #[test]

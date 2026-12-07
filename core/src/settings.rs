@@ -144,6 +144,13 @@ fn check(key: &str, v: Value) -> Result<Value> {
             number(&v["days"], 1, 365, "Days shown")?;
         }
         "keys" => return keys(&v),
+        "name" => {
+            let n = v.as_str().map(str::trim).unwrap_or("");
+            if n.is_empty() || n.chars().count() > 40 {
+                bail!("Your name: 1 to 40 characters.");
+            }
+            return Ok(n.into());
+        }
         "session_defaults" if !v.is_object() => bail!("Session defaults are a group of settings."),
         _ => {}
     }
@@ -217,7 +224,7 @@ mod tests {
         set("accent", Value::Null).unwrap();
         assert_eq!(read(t.path()).unwrap(), json!({"onboarded": true, "from_the_future": {"a": [1]}, "theme": "dark"}));
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
-        assert!(set("theme", json!("pink")).is_err() && set("text_size", json!(500)).is_err() && set("../x", json!(1)).is_err());
+        assert!(set("theme", json!("pink")).is_err() && set("text_size", json!(500)).is_err() && set("name", json!("  ")).is_err() && set("../x", json!(1)).is_err());
         std::fs::write(&p, "{oops").unwrap();
         assert!(set("theme", json!("light")).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "{oops");

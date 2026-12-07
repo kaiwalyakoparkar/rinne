@@ -7,10 +7,12 @@ export type Route =
   /** run (its time) and schedule (its id): open the chat at that schedule's run. */
   | { page: "bots"; bot?: string; channel?: string; run?: number; schedule?: string }
   | { page: "newbot" }
-  | { page: "sessions"; session?: string; create?: boolean; beside?: boolean }
+  /** pick: open that session in pick mode (make a Harness job from it). */
+  | { page: "sessions"; session?: string; create?: boolean; beside?: boolean; pick?: boolean }
   | { page: "harness" }
   | { page: "workflow"; name: string; tab?: string }
-  | { page: "newworkflow"; draft?: string; template?: string; step?: number; from?: { slug: string; name: string } }
+  /** fromChat: build a job from the exchanges picked in a chat or session, shown as the job sheet. */
+  | { page: "newworkflow"; draft?: string; template?: string; step?: number; from?: { slug: string; name: string }; fromChat?: { source: import("../pages/harness/hx").ChatSource; picked: string[] } }
   | { page: "connections" }
   | { page: "schedules" }
   | { page: "onboarding" }

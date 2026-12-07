@@ -98,7 +98,7 @@ pub fn example_add(name: String, job: String) -> Result<String, String> {
     let tp = hx::templates().into_iter().find(|t| t.id == "issues").ok_or("The sample issues are missing from this build.")?;
     let d = Draft {
         name, job, template: tp.id, instructions: tp.instructions, answer_kind: tp.answer_kind, choices: tp.choices, examples: tp.sample.unwrap_or_default(), check: tp.check,
-        practice: Practice { preset: "normal".into(), ask_each: true, model: None, coach_model: None }, from_session: None, step: None,
+        practice: Practice { preset: "normal".into(), ask_each: true, model: None, coach_model: None }, from_session: None, from_chat: None, step: None,
     };
     hx::create(&home(), &crate::loops::vault_key()?, &d).map_err(e)
 }

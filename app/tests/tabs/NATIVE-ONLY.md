@@ -8,7 +8,7 @@ before and after a redesign of the tabs.
 | ID | What only the app does | Manual check |
 | --- | --- | --- |
 | OV-34 | Files dropped on the Overview tab (Tauri drag and drop; not in a browser) | Drag a file from Finder onto Overview: the card shows "Drop to add", the file lands in Added files. |
-| OV-33, OV-36, SH-21 | The macOS file and folder pickers (the suites answer `plugin:dialog|open` themselves) | Click Choose…, Attach… and New project › Choose folder…: the macOS picker opens with its title; Cancel adds nothing. |
+| OV-33, OV-36, SH-21 | The macOS file and folder pickers (the suites answer `plugin:dialog|open` themselves) | Click Choose…, Attach… and New project: the macOS picker opens with its title; Cancel adds nothing. |
 | VW-18, ST-19, ST-26 | Finder opening at the file or folder | Click Finder on a file, Open in Finder on Settings, Open folder in Finder in More: Finder shows that item. |
 | VW-22, VW-24 | Real pictures and macOS Quick Look thumbnails (the preview sends a 1-pixel picture) | Open a .png and a .pptx: the picture and the first page show. |
 | VW-23 | A real PDF in the frame (the preview's PDF is blank) | Open a PDF: its pages show and scroll. |

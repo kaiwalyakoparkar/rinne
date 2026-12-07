@@ -7,3 +7,6 @@ app/src-tauri/bin/
 .DS_Store
 spike/t6a/main/
 __pycache__/
+.claude/
+.impeccable/
+brag-output/

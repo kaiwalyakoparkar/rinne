@@ -1,4 +1,5 @@
 pub mod harness;
+pub mod harness_chat;
 pub mod looprun;
 pub mod runner;
 pub mod stats;

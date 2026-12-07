@@ -5,25 +5,36 @@ import { t } from "../../i18n";
 import { api, failed } from "../../api";
 import { useNav } from "../../shell/nav";
 import { listWorkspaces, WsInfo } from "../Sessions";
-import { answerText, AnswerKind, discarded, Draft, Estimate, hx, MIN_EXAMPLES, Overview, practiceOf, Preset, Template, uniqueName, withAside } from "./hx";
+import { answerText, AnswerKind, ChatSource, discarded, Draft, Estimate, hx, MIN_EXAMPLES, Overview, practiceOf, Preset, Template, uniqueName, withAside } from "./hx";
 import { ANSWER_WORDS, PRESET_WORDS, TEMPLATE_WORDS } from "./words";
 import { ExamplesStep } from "./Examples";
 import { CheckPicker, checkBlocker, RECOMMENDED } from "./Check";
+import { FromChat } from "./FromChat";
 
 /** localStorage: whether a job was ever started (Ask me before each change is on by default the first time). */
-const MADE_KEY = "rinne-harness-made";
-const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private window */ } } };
+export const MADE_KEY = "rinne-harness-made";
+export const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private window */ } } };
 
 const empty = (): Draft => ({ name: "", job: "", template: "blank", instructions: "", answer_kind: "text", examples: [], check: { kind: "exact", ignore_case: true }, practice: { preset: "normal", ask_each: !store.get(MADE_KEY) } });
 const QUESTIONS = [t("What job should it get better at?"), t("Show it some examples."), t("How should an answer be judged?"), t("How much should it practise?")];
 /** Why the Next button is off on this question, in plain words; null when it may go on. */
-function blocker(d: Draft, step: number): string | null {
+export function blocker(d: Draft, step: number): string | null {
   if (step === 0) return !d.name.trim() ? t("Give the job a name.") : !d.instructions.trim() ? t("Write the instructions Claude starts with.") : null;
   if (step === 1) { const n = d.examples.filter((e) => e.input.trim() && answerText(e.answer).trim()).length; return n < MIN_EXAMPLES ? t("Add at least {min} examples with a right answer ({n} so far).", { min: MIN_EXAMPLES, n }) : null; }
   return step === 2 ? checkBlocker(d.check) : null;
 }
 
-export function NewJob({ draft: draftName, template, from, step: at, onError }: { draft?: string; template?: string; from?: { slug: string; name: string }; step?: number; onError: (m: string) => void }) {
+type NewJobProps = { draft?: string; template?: string; from?: { slug: string; name: string }; step?: number; fromChat?: { source: ChatSource; picked: string[] }; onError: (m: string) => void };
+/** A job built from a chat opens as the job sheet (FromChat), and so does its saved draft; anything else is the wizard. */
+export function NewJob(p: NewJobProps) {
+  const [sheet, setSheet] = useState<Draft | null | undefined>(p.draft && !p.fromChat ? undefined : null);
+  useEffect(() => { if (sheet === undefined) hx.draftGet(p.draft!).then((x) => setSheet(x?.from_chat ? x : null), () => setSheet(null)); }, []);
+  if (p.fromChat) return <FromChat build={p.fromChat} onError={p.onError} />;
+  if (sheet === undefined) return null;
+  return sheet ? <FromChat draft={sheet} savedAs={p.draft} onError={p.onError} /> : <Wizard {...p} />;
+}
+
+function Wizard({ draft: draftName, template, from, step: at, onError }: NewJobProps) {
   const go = useNav();
   const [d, setD] = useState<Draft>(empty);
   const [step, setStep] = useState(Math.min(3, Math.max(0, at ?? 0)));
@@ -129,9 +140,10 @@ function apply(d: Draft, tp: Template, was?: Template): Draft {
 }
 
 function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p: Partial<Draft>) => void; pick: (tp: Template) => void; templates: Template[]; from?: { slug: string; name: string }; onError: (m: string) => void }) {
+  const go = useNav();
   const [wss, setWss] = useState<WsInfo[] | null>(null);
   useEffect(() => { if (d.template === "session" && !wss) listWorkspaces().then(setWss).catch((e) => onError(failed(t("list your sessions"), e))); }, [d.template]);
-  // "Make a Harness job from this" on a session: that session is already chosen.
+  // "Convert into Harness job" on a session: that session is already chosen.
   useEffect(() => { if (from && d.template === "session" && !d.from_session) fromSession(`${from.slug}\n${from.name}`); }, [d.template]);
   async function fromSession(v: string) {
     const [slug, name] = v.split("\n");
@@ -164,7 +176,7 @@ function JobStep({ d, set, pick, templates, from, onError }: { d: Draft; set: (p
       </fieldset>
       {d.template === "session" && (
         <label className="field">{t("Which session")}
-          <select className="input" value={d.from_session ? `${d.from_session.slug}\n${d.from_session.name}` : ""} onChange={(e) => fromSession(e.target.value)}>
+          <select className="input" value={d.from_session ? `${d.from_session.slug}\n${d.from_session.name}` : ""} onChange={(e) => { const [slug, name] = e.target.value.split("\n"); if (slug) go({ page: "sessions", session: `${slug}--${name}`, pick: true }); }}>
             <option value="">{wss ? t("Choose a session…") : t("Loading…")}</option>
             {wss?.map((w) => <optgroup key={w.slug} label={w.slug}>{w.sessions.map((s) => <option key={s.name} value={`${w.slug}\n${s.name}`}>{s.title || s.name}</option>)}</optgroup>)}
           </select>
@@ -220,7 +232,7 @@ export function PracticeDialog({ name, o, onClose, onStarted, onError }: { name:
   );
 }
 
-function PracticeStep({ d, set, onError }: { d: Draft; set: (p: Partial<Draft>) => void; onError: (m: string) => void }) {
+export function PracticeStep({ d, set, onError }: { d: Draft; set: (p: Partial<Draft>) => void; onError: (m: string) => void }) {
   const [est, setEst] = useState<Estimate | null>(null);
   const p = d.practice;
   const setP = (x: Partial<typeof p>) => set({ practice: { ...p, ...x } });

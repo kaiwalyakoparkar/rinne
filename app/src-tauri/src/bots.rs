@@ -72,6 +72,20 @@ fn next_session(ws: &Workspace, slug: &str) -> Result<String, String> {
     Ok(std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|n| !taken.contains(n)).expect("a free name"))
 }
 
+/// Before a project is removed. Bots' sessions are not in the project's session list, so the user cannot merge or
+/// discard them there: a bot that still works in this repo is named instead, and the copy of one that has moved to
+/// another repo (or was deleted) is ended here, as Delete bot would have.
+pub(crate) async fn let_project_go(st: &AppState, ws: &Workspace) -> Result<(), String> {
+    for s in ws.active().map_err(e)? {
+        let Some(b) = bots::list(&home()).into_iter().find(|b| bots::owns(&ws.slug, &b.slug, &slugs(), &s.name)) else { continue };
+        if workspace_of(&b, std::slice::from_ref(ws)).is_some() {
+            return Err(format!("{} (a bot) works in this project. Delete {} on the Bots page, or give it another repo there, first.", b.name, b.name));
+        }
+        crate::sessions::discard(st, &ws.slug, &s.name, "You", "Its bot works in another repo now; the project was removed.").await?;
+    }
+    Ok(())
+}
+
 fn workspace_of(b: &Bot, all: &[Workspace]) -> Option<Workspace> {
     let real = Path::new(&b.repo).canonicalize().ok();
     all.iter().find(|w| w.repo.to_string_lossy() == b.repo || real.as_deref() == Some(w.repo.as_path())).cloned()
@@ -723,6 +737,16 @@ fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     Ok(out)
 }
 
+/// A chat to make a Harness job from (`chat` = its id, None = the running one): the bot, the transcript, the copy.
+pub(crate) fn chat_file(slug: &str, chat: Option<&str>) -> Result<(Bot, PathBuf, PathBuf), String> {
+    let b = bots::read(&home(), slug).map_err(e)?;
+    let (path, copy) = match chat {
+        Some(id) => chat_files(slug)?.into_iter().find(|f| f.id == id).map(|f| (f.path, f.copy)).ok_or("That chat is gone.")?,
+        None => term_of(slug).ok().and_then(|(_, copy)| current_chat(&copy, &ChatStore::load(&home(), slug)).map(|t| (t.3, copy))).ok_or("This bot has no chat yet.")?,
+    };
+    Ok((b, path, copy))
+}
+
 /// The first words you wrote; not the bot's job, which older chats open with (the chat page hides that turn too).
 fn title_of(c: &Chat, job: &str) -> String {
     c.items.iter().find(|i| i.kind == "user" && (job.trim().is_empty() || i.text.trim() != job.trim())).map(|i| i.text.split_whitespace().take(9).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "New chat".into())
@@ -1242,12 +1266,16 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
 
 /// One `claude -p` answer with no tools, nothing saved, the prompt on stdin, run in the bot's own folder.
 async fn one_shot(b: &Bot, prompt: &str) -> Result<String, String> {
+    ask_claude(&bots::dir(&home(), &b.slug), &b.model, prompt).await
+}
+
+/// The same without a bot: run in `folder` with `model` ("" = Claude Code's default). The Harness reads chats with it.
+pub(crate) async fn ask_claude(folder: &Path, model: &str, prompt: &str) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
     let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
-    let slug = &b.slug;
     let mut cmd = tokio::process::Command::new(claude);
-    cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(&b.model, "")?);
-    cmd.current_dir(bots::dir(&home(), slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
+    cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(model, "")?);
+    cmd.current_dir(folder).envs(crate::loops::login_path().map(|p| ("PATH", p)));
     for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         cmd.env_remove(k);
     }

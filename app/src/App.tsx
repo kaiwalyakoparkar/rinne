@@ -56,7 +56,8 @@ class ErrorBoundary extends Component<{ children: ReactNode; onHome: () => void 
 }
 
 export default function App() {
-  const [route, setRoute] = useState<Route>({ page: "home" });
+  // ponytail: the browser preview may open on a page (window.__route, set by a preview flag); the app starts at Home.
+  const [route, setRoute] = useState<Route>(() => (window as { __route?: Route }).__route ?? { page: "home" });
   useEffect(() => { invoke<{ onboarded?: boolean }>("settings_get").then((s) => { if (!s.onboarded) setRoute({ page: "onboarding" }); }).catch(() => {}); }, []);
   const [error, setErrorText] = useState("");
   // Every page's errors come through here: drop the OS's "(os error 2)" tail, the words before it say it.
@@ -199,7 +200,7 @@ export default function App() {
     case "connections": page = <Connections onError={setError} />; break;
     case "onboarding": page = <Onboarding onDone={() => setTick(tick + 1)} onError={setError} />; break;
     case "harness": page = <HarnessHome onError={setError} />; break;
-    case "newworkflow": page = <NewJob draft={route.draft} template={route.template} from={route.from} step={route.step} onError={setError} />; break;
+    case "newworkflow": page = <NewJob draft={route.draft} template={route.template} from={route.from} step={route.step} fromChat={route.fromChat} onError={setError} />; break;
     case "workflow": page = <JobPage key={route.name} name={route.name} tab={route.tab} onError={setError} />; break;
     case "inbox": page = route.approve ? <Approval key={route.approve} session={route.approve} onError={setError} /> : <Inbox asks={asks} onError={setError} finished={finished.map((n) => ({ title: t("{name} finished practising", { name: titleOf(n) }), sub: t("See what it learned and how often it is right now"), route: { page: "workflow", name: n } }))} />; break;
     case "bots": page = <Bots bot={route.bot} channel={route.channel} focus={route.schedule ? { run: route.run, schedule: route.schedule } : undefined} onError={setError} onChanged={() => setTick(tick + 1)} />; break;
@@ -211,7 +212,7 @@ export default function App() {
     case "settings": page = <Settings onError={setError} />; break;
     case "usage": page = <Usage onError={setError} />; break;
     case "search": page = <Search q={route.q} talk={route.talk} entry={route.entry} onError={setError} />; break;
-    case "sessions": page = <Sessions open={route.session} create={route.create} beside={route.beside} onError={setError} />; break;
+    case "sessions": page = <Sessions open={route.session} create={route.create} beside={route.beside} pick={route.pick} onError={setError} />; break;
   }
   if (route.page === "onboarding") {
     return (

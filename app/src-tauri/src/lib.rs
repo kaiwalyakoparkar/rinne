@@ -59,6 +59,8 @@ pub(crate) struct AppState {
     attached: std::sync::Mutex<HashMap<String, u32>>,
     /// Set on quit once hc is being stopped: nothing may start it again (the wake loop would reconnect).
     quitting: std::sync::atomic::AtomicBool,
+    /// The terminal's colours as the app shows them now (term_display), handed to every hc connection.
+    display: std::sync::Mutex<Option<serde_json::Value>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -94,6 +96,7 @@ impl AppState {
             .await
             .map_err(|_| "Could not reach the terminal engine: it did not answer within 10 seconds. Try again.".to_string())?
             .map_err(|e| format!("Could not reach the terminal engine. Try again; if it keeps failing, quit and reopen Rinne. ({e:#})"))?;
+        c.set_display(self.display.lock().unwrap().clone());
         *hc = Some(c.clone());
         Ok(c)
     }
@@ -216,6 +219,18 @@ async fn session_resize(id: String, cols: u16, rows: u16, window: tauri::Window,
     }
 }
 
+/// The terminal's colours changed (or the app started): hc answers the programs' colour questions with them from now
+/// on, so Claude Code's "auto" theme follows. Views attach again to pass them to programs already running.
+#[tauri::command]
+async fn term_display(fg: String, bg: String, cursor: String, st: State<'_, AppState>) -> Result<(), String> {
+    let d = serde_json::json!({"fg": fg, "bg": bg, "cursor": cursor});
+    *st.display.lock().unwrap() = Some(d.clone());
+    if let Some(c) = st.hc.lock().await.as_ref() {
+        c.set_display(Some(d));
+    }
+    Ok(())
+}
+
 /// The view closed: stop streaming (hc otherwise keeps sending and we keep crediting).
 #[tauri::command]
 async fn session_detach(id: String, window: tauri::Window, st: State<'_, AppState>) -> Result<(), String> {
@@ -322,6 +337,7 @@ pub fn run() {
                 hc: tokio::sync::Mutex::new(None),
                 attached: std::sync::Mutex::new(HashMap::new()),
                 quitting: Default::default(),
+                display: Default::default(),
             });
             // The self-test must stay on screen: macOS pauses drawing and slows timers in a covered window or one on
             // another Space, which made its pictures time out and its timing checks fail while you used the Mac.
@@ -365,6 +381,7 @@ pub fn run() {
             session_attach,
             session_write,
             session_detach,
+            term_display,
             session_terminal,
             sessions::session_resume,
             sessions::session_message,
@@ -418,6 +435,9 @@ pub fn run() {
             harness::harness_examples,
             harness::harness_check_set,
             harness::harness_drafts,
+            harness::harness_chat_read,
+            harness::harness_from_chat,
+            harness::harness_suggest,
             workflows::session_draft,
             workflows::workflow_inputs,
             workflows::workflow_run,

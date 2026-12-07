@@ -17,6 +17,7 @@ import { hush, speak, useSpeaking, voicePref } from "./voice";
 import { AttachChip, pasteFiles, SentFiles, useDrop } from "./attach";
 import { bubble, oneAtATime, outgoing } from "./send";
 import { Teach } from "./Teach";
+import { Pick, convertIsNew } from "../harness/Pick";
 import { t } from "../../i18n";
 import type { ScheduleInfo, ScheduleRun } from "../Schedule";
 
@@ -184,6 +185,9 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
   const [hist, setHist] = useState<ScheduleRun[]>([]);
   const [from, setFrom] = useState<RunFocus | null>(focus ?? null);
   const [pick, setPick] = useState<number | null>(null);
+  /** Pick mode (make a Harness job from this chat); `kept` is where the chat was scrolled, for Cancel. */
+  const [picking, setPicking] = useState(false);
+  const kept = useRef<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef(true);
@@ -283,6 +287,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
     } else if (bottom.current) { el.scrollTop = el.scrollHeight; seenCount.current = nMsg; }
     else if (nMsg > seenCount.current) setFresh(nMsg - seenCount.current);
   }, [items.length, nMsg, waiting.length, local.length, v?.asking?.id, trust, folder, jump, showWork]);
+  useLayoutEffect(() => { if (!picking && kept.current != null && box.current) { box.current.scrollTop = kept.current; kept.current = null; } }, [picking]);
   const toBottom = () => { bottom.current = true; setFresh(0); seenCount.current = nMsg; box.current?.scrollTo({ top: box.current.scrollHeight }); };
 
   const words = (find ?? "").trim().toLowerCase();
@@ -332,8 +337,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
   const over = useDrop(b.slug, current && live && !blocked, addFiles, onError);
   let lastDay = "";
 
-  return (
-    <div className="bt-chat" onKeyDown={(e) => { if (e.key === "Escape") { if (pop) setPop(null); else if (find != null) setFind(null); } if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFind(find ?? ""); } }}>
+  const head = (
       <header className="bt-head">
         <Avatar b={b} size={40} />
         <div className="sx-text" style={{ flex: "0 1 auto" }}><span className="row" style={{ gap: 8 }}><b className="sx-trunc" style={{ fontSize: 16 }}>{b.name}</b><StatusChip s={status} live /></span>
@@ -343,6 +347,7 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
           <span className="small bt-model" title={t("Model")}>{modelName(v?.model_now || b.model)}</span>
           {speaking && <button className="btn btn--secondary btn--sm" onClick={hush}>{t("Stop reading")}</button>}
           {pins.length > 0 && <button className="btn btn--ghost btn--sm" aria-expanded={pop === "pins"} onClick={() => setPop(pop === "pins" ? null : "pins")}>{t("Pinned {length}", { length: pins.length })}</button>}
+          {items.some((i) => i.kind === "user") && <button className={`btn--icon hfc-make${convertIsNew() ? " hfc-make--new" : ""}`} aria-pressed={picking} aria-label={t("Convert into Harness job")} title={t("Convert into Harness job")} onClick={() => { if (picking) return setPicking(false); setPop(null); kept.current = box.current?.scrollTop ?? null; setPicking(true); }}>{icons.rinne}</button>}
           <button className="btn--icon" aria-label={t("Search in this chat")} title={t("Search in this chat · ⌘F")} aria-pressed={find != null} onClick={() => setFind(find == null ? "" : null)}>{icons.search}</button>
           <button className="btn--icon" aria-label={t("New chat")} title={t("New chat")} disabled={!!busy} onClick={newChat}>{icons.plus}</button>
           <Menu label={t("More")} icon={icons.more}>{(close) => <>
@@ -353,9 +358,16 @@ export function Chat({ b, status, waiting, panel, focus, onPanel, onRefresh, onE
           </>}</Menu>
           {live ? <button className="btn btn--secondary btn--sm" disabled={!!busy} title={t("Stops it until you start it again. Its chat and copy stay.")} onClick={() => run("bot_stop", {}, t("stop the bot"))}>{t("Stop")}</button>
             : <button className="btn btn--primary btn--sm" disabled={!!busy} onClick={start}>{t("Start")}</button>}
-          <button className="btn--icon" aria-label={t("Bot settings")} title={t("Bot settings")} aria-pressed={panel} onClick={onPanel}>{icons.panel}</button>
+          {!picking && <button className="btn--icon" aria-label={t("Bot settings")} title={t("Bot settings")} aria-pressed={panel} onClick={onPanel}>{icons.panel}</button>}
         </div>
       </header>
+  );
+  // Pick mode: the thread as exchanges to tick, the pick pane on the right. Cancel brings the chat back as it was.
+  if (picking) return <Pick source={{ kind: "bot", slug: b.slug, chat: current ? undefined : v?.id }} head={head} avatar={<Avatar b={b} size={28} />} name={b.name} onCancel={() => setPicking(false)} />;
+
+  return (
+    <div className="bt-chat" onKeyDown={(e) => { if (e.key === "Escape") { if (pop) setPop(null); else if (find != null) setFind(null); } if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFind(find ?? ""); } }}>
+      {head}
       {find != null && <div className="bt-find" role="search"><input className="input sx-search" type="search" autoFocus aria-label={t("Search in this chat")} placeholder={t("Search in this chat")} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") toHit(hitAt + (e.shiftKey ? 1 : -1)); }} /><span className="small" aria-live="polite">{words ? (hits.length ? `${hitAt + 1} of ${hits.length}` : t("None")) : ""}</span><button className="btn btn--ghost btn--sm" disabled={!hits.length} onClick={() => toHit(hitAt - 1)}>{t("Older")}</button><button className="btn btn--ghost btn--sm" disabled={!hits.length} onClick={() => toHit(hitAt + 1)}>{t("Newer")}</button><button className="btn--icon" aria-label={t("Close search")} onClick={() => setFind(null)}>{icons.close}</button></div>}
       {from && <div className="bt-from" role="region" aria-label={t("From Schedules")}>
         <span className="bt-fromic" aria-hidden="true">{icons.clock}</span>

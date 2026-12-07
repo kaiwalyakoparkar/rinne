@@ -1,0 +1,93 @@
+/* The job sheet built from a chat (harness/FromChat.tsx). Gold blanks are what Rinne could not tell; the rest is plain. */
+.main--centered.hfc-page > * { max-width: 880px; gap: 0; }
+.hfc-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
+.hfc-back { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-underline-offset: 3px; }
+.hfc-back:hover { text-decoration: underline; }
+.hfc-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; margin-bottom: 8px; }
+.hfc-title + .hfc-status, .hfc-title + .hfc-fail { margin-top: 14px; }
+.hfc-title h1 { font-size: 34px; line-height: 1.1; overflow-wrap: anywhere; text-wrap: balance; }
+.hfc-title h1:focus { outline: none; }
+.hfc-name { font-family: Syne, Manrope, sans-serif; font-size: 28px; font-weight: 600; min-height: 48px; width: min(560px, 100%); }
+.hfc-src { margin: 0 0 18px; font-size: 15px; line-height: 1.5; color: var(--ink-3); max-width: 68ch; }
+.hfc-src b { color: var(--ink-2); font-weight: 600; }
+
+/* "2 things need you" + a jump to each blank; ok once nothing is left. */
+.hfc-needs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--warn-line); border-radius: 12px; background: var(--warn-bg); font-size: 13px; color: var(--warn); }
+.hfc-needs > b { display: inline-flex; align-items: center; gap: 6px; margin-right: 2px; color: var(--amber-7); }
+.hfc-needs > button { padding: 3px 10px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--warn-line); color: var(--warn); font: inherit; font-weight: 700; cursor: pointer; }
+.hfc-needs .hfc-rest { margin-left: auto; }
+.hfc-needs[data-done] { border-color: transparent; background: var(--ok-bg); color: var(--ok); }
+.hfc-needs[data-done] > b { color: var(--ok); }
+
+/* The sheet. */
+.hfc-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--elev); }
+.hfc-sec { padding: 18px 22px; border-top: 1px solid var(--line-soft); }
+.hfc-sec:first-child { border-top: 0; }
+.hfc-sec h2 { margin: 0; font-size: 14px; }
+.hfc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 10px; }
+.hfc-h > .small { text-align: right; }
+.hfc-sec > .hfc-h:last-child { margin-bottom: 0; }
+.hfc-say { margin: 0; font-size: 17px; line-height: 1.75; color: var(--ink-2); max-width: 72ch; }
+.hfc-labs { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: baseline; }
+.hfc-lab { padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); font: 12px/1.6 'JetBrains Mono', ui-monospace, monospace; }
+.hfc-tok { display: inline-block; padding: 0 8px; border-radius: 6px; background: var(--surface-3); color: var(--ink); font-weight: 600; line-height: 26px; }
+.hfc-instr { color: var(--ink-2); font-size: 15px; line-height: 1.55; }
+.hfc-pre { margin: 0; white-space: pre-wrap; max-width: 75ch; }
+.hfc-rule { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.hfc-pre + .hfc-rule { margin-top: 10px; }
+.hfc-from { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--warn); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+button.hfc-from { cursor: pointer; }
+button.hfc-from:hover { text-decoration-color: currentColor; }
+.hfc-from--ok { color: var(--ok); }
+
+/* Examples: input | answer | how Rinne knows. */
+.hfc-rows { display: flex; flex-direction: column; }
+.hfc-row { display: grid; grid-template-columns: minmax(0, 44fr) minmax(120px, 18fr) minmax(max-content, 38fr); gap: 12px; align-items: center; padding: 9px 8px; border-top: 1px solid var(--line-soft); }
+.hfc-rows > .hfc-row:nth-child(2) { border-top-color: transparent; }
+.hfc-in { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--ink-2); overflow-wrap: anywhere; }
+.hfc-in b { margin-right: 6px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hfc-how { justify-self: end; text-align: right; }
+.hfc-ask { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.hfc-ask em, .hfc-blank em { font-style: normal; font-weight: 700; color: var(--warn); font-size: 13px; }
+.hfc-row[data-blank] { margin: 2px 0; padding: 8px 6.5px; border: 1.5px dashed var(--warn-dot); border-radius: 10px; background: var(--warn-bg); }
+.hfc-row[data-blank] + .hfc-row { border-top-color: transparent; }
+.hfc-row[data-editing] { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); }
+.hfc-row[data-editing] > .hfc-how { grid-column: 2; }
+.hfc-row[data-settle] { animation: hfc-settle .8s cubic-bezier(.16, 1, .3, 1); }
+@keyframes hfc-settle { from { background: var(--ok-bg); } to { background: transparent; } }
+
+/* A blank that is not a row: more examples, a question, a missing check. */
+.hfc-blank { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 12px 14px; border: 1.5px dashed var(--warn-dot); border-radius: 10px; background: var(--warn-bg); font-size: 13px; color: var(--ink-2); }
+.hfc-blank > span:first-child { line-height: 1.5; }
+.hfc-doubt > .field { flex: 1; min-width: 0; }
+.hfc-note { display: block; margin-top: 4px; color: var(--warn); }
+.hfc-pulled { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 0 8px; font-size: 13px; font-weight: 600; color: var(--ok); }
+.hfc-paste { margin-top: 10px; }
+.hfc-judge { margin-bottom: 0; align-items: center; font-size: 15px; color: var(--ink-2); }
+
+/* Practice and Start, always in reach. */
+.hfc-foot { position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--line); background: var(--surface); }
+.hfc-foot > div { max-width: 880px; margin: 0 auto; padding: 14px 32px; display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 13px; color: var(--ink-3); }
+.hfc-go { display: flex; align-items: center; gap: 12px; }
+.hfc-foot .btn--primary:disabled { opacity: 1; background: var(--amber-1); color: var(--amber-7); }
+
+/* Building: honest status, ghost rows; then the sections write themselves in, top to bottom. */
+.hfc-status { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; color: var(--ink-2); }
+.hfc-status-r { margin-left: auto; }
+.hfc-dots { display: inline-flex; gap: 4px; }
+.hfc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-dot); animation: hfc-rise 1.2s ease-out infinite; }
+.hfc-dots i:nth-child(2) { animation-delay: .15s; }
+.hfc-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes hfc-rise { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+.hfc-ghost { display: flex; flex-direction: column; gap: 8px; }
+.hfc-sec h2 + .hfc-ghost { margin-top: 12px; }
+.hfc-ghost i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-3), var(--surface-2), var(--surface-3)); background-size: 200% 100%; animation: hfc-shim 1.4s linear infinite; }
+@keyframes hfc-shim { to { background-position: -200% 0; } }
+.hfc-reveal { animation: hfc-in .55s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes hfc-in { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } }
+.hfc-fail { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--elev); }
+.hfc-fail > b { font-size: 16px; }
+.hfc-fail > p { margin: 0; color: var(--ink-2); line-height: 1.55; max-width: 68ch; }
+.hfc-fail[role="alert"] { border-color: var(--danger-bg); }
+@media (prefers-reduced-motion: reduce) { .hfc-reveal, .hfc-row[data-settle], .hfc-dots i, .hfc-ghost i { animation: none; } }
+@media (max-width: 760px) { .hfc-row { grid-template-columns: minmax(0, 1fr) auto; } .hfc-how { grid-column: 1 / -1; } .hfc-needs .hfc-rest { margin-left: 0; } }

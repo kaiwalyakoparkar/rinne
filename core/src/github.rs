@@ -40,6 +40,17 @@ pub fn valid_repo(repo: &str) -> Result<()> {
     }
 }
 
+/// "owner/name" of a github.com remote URL (https, ssh or git@), else None.
+pub fn repo_of_remote(url: &str) -> Option<String> {
+    let at = url.find("github.com")?;
+    if at > 0 && !url[..at].ends_with(['/', '@']) {
+        return None;
+    }
+    let r = url[at + "github.com".len()..].trim().trim_start_matches([':', '/']).trim_end_matches('/');
+    let r = r.strip_suffix(".git").unwrap_or(r);
+    valid_repo(r).ok().map(|_| r.to_owned())
+}
+
 impl Watch {
     pub fn validate(&self) -> Result<()> {
         valid_repo(&self.repo)?;
@@ -127,6 +138,9 @@ mod tests {
         }
         for bad in ["", "octo", "o/r/x", "../x", "o/..", "-o/r", "o/r;rm", "o r/x", "o/r\n", "https://github.com/o/r"] {
             assert!(valid_repo(bad).is_err(), "{bad}");
+        }
+        for (url, want) in [("https://github.com/you/lantern.git", Some("you/lantern")), ("git@github.com:you/lantern.git", Some("you/lantern")), ("ssh://git@github.com/you/lantern", Some("you/lantern")), ("https://notgithub.com/you/lantern", None), ("https://gitlab.com/you/lantern", None)] {
+            assert_eq!(repo_of_remote(url).as_deref(), want, "{url}");
         }
         assert!(Watch { every: 1, ..w() }.validate().is_err());
         assert!(Watch { issues: false, prs: false, comments: false, ..w() }.validate().is_err());

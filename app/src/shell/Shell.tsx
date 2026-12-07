@@ -28,6 +28,17 @@ export const icons = {
   lock: I(["M8 11V8a4 4 0 0 1 8 0v3"], <rect x="5" y="11" width="14" height="9" rx="2" />),
   alert: I(["M12 8v5M12 16h.01"], <circle cx="12" cy="12" r="9" />),
   bookmark: I(["M6 4h12v16l-6-4-6 4z"]),
+  /** Rinne's mark (icons/rinne.svg): the wheel, with its top spoke and hub in gold. */
+  rinne: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
+      <g className="rinne-wheel">
+        <circle cx="12" cy="12" r="5.6" strokeWidth="1.6" />
+        {[45, 90, 135, 180, 225, 270, 315].map((a) => <g key={a} transform={`rotate(${a} 12 12)`}><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>)}
+        <g stroke="var(--accent)" fill="var(--accent)"><path d="M12 12V3.9" /><circle cx="12" cy="2.6" r="1.3" /></g>
+        <circle cx="12" cy="12" r="1.9" fill="var(--accent)" stroke="none" />
+      </g>
+    </svg>
+  ),
   back: I(["M15 6l-6 6 6 6"]),
   panel: I(["M9 4v16"], <rect x="3" y="4" width="18" height="16" rx="2" />),
   more: I(["M6 12h.01M12 12h.01M18 12h.01"]),
@@ -76,7 +87,7 @@ export function Rail(p: {
   status?: string;
 }) {
   const go = useNav();
-  const keys = shortcuts(usePrefs());
+  const prefs = usePrefs(), keys = shortcuts(prefs), me = prefs.name?.trim() || t("You");
   const nav: [Route["page"], string, ReactNode, Route][] = [
     ["home", t("Home"), icons.home, { page: "home" }],
     ["inbox", t("Inbox"), icons.inbox, { page: "inbox" }],
@@ -133,9 +144,9 @@ export function Rail(p: {
       {group(t("Bots"), p.bots, "bots", t("New bot"), { page: "newbot" })}
       {group(t("Harness jobs"), p.workflows, "workflow", t("New Harness job"), { page: "newworkflow" })}
       <div className="rail-foot" style={{ marginTop: "auto", borderTop: "1px solid var(--line)", padding: "16px 4px 0 12px", display: "flex", alignItems: "center", gap: 12 }}>
-        <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }}>Y</span>
+        <span className="rail-you" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 600, color: "var(--ink-2)" }} aria-hidden="true">{[...me][0].toUpperCase()}</span>
         <span className="rail-you" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{t("You")}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={me}>{me}</span>
           {p.status && <span style={{ fontSize: 12, color: "var(--warn)" }}>{p.status}</span>}
         </span>
         <button className="btn--icon" onClick={() => go({ page: "settings" })} aria-label={t("Settings")} title={t("Settings · ⌘,")} aria-current={p.active === "settings" ? "page" : undefined}>{icons.settings}</button>

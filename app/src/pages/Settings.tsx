@@ -21,6 +21,13 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
   return <section className="stack" aria-label={title}><div className="row" style={{ flexWrap: "wrap", rowGap: 4 }}><h2>{title}</h2>{sub && <span className="small">{sub}</span>}</div><div className="card card--list">{children}</div></section>;
 }
 
+/** Saved when the field loses focus or on Return; Esc puts the saved name back. */
+function NameInput({ name, onSave }: { name: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(name);
+  const save = () => { const n = v.trim(); if (n !== name) onSave(n); else setV(name); };
+  return <input className="input" aria-label={t("Your name")} placeholder={t("You")} maxLength={40} autoComplete="name" spellCheck={false} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setV(name); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()); } }} style={{ width: 220 }} />;
+}
+
 /** Settings: how Rinne looks, tells you things and starts sessions. Connections holds sign-ins and tool servers. */
 export function Settings({ onError }: { onError: (m: string) => void }) {
   const go = useNav();
@@ -35,6 +42,9 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="main--centered"><div>
       <header className="titles stack" style={{ gap: 8 }}><h1>{t("Settings")}</h1><p className="sub">{t("Saved on this Mac. Sign-ins and tool servers are in")}{" "}<a onClick={() => go({ page: "connections" })}>{t("Connections")}</a>.</p></header>
+      <Section title={t("You")}>
+        <Line title={t("Your name")} sub={t("Shown at the bottom of the sidebar. Empty shows You.")}><NameInput key={p.name ?? ""} name={p.name ?? ""} onSave={(v) => set("name", v || null)} /></Line>
+      </Section>
       <Section title={t("Look")}>
         <Line title={t("Theme")} sub={t("System follows macOS.")}>
           <span className="seg" role="radiogroup" aria-label={t("Theme")}>{(["system", "light", "dark"] as const).map((t) => <button key={t} role="radio" aria-checked={(p.theme ?? themeNow(p)) === t} aria-selected={(p.theme ?? themeNow(p)) === t} onClick={() => set("theme", t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</span>
@@ -44,7 +54,7 @@ export function Settings({ onError }: { onError: (m: string) => void }) {
         </Line>
         <Line title={t("Language")} sub={t("System follows macOS. Words not translated yet stay in English.")}>{pick1(p.language ?? "system", LANGUAGES, t("Language"), (v) => setPref("language", v).then(() => location.reload(), (e) => onError(failed(t("save the setting"), e))))}</Line>
         <Line title={t("Text size")} sub={t("The whole window, terminals included.")}>{pick1(p.text_size ?? 100, [90, 100, 110, 120, 130].map((n) => [n, n === 100 ? t("Normal") : `${n} %`]), t("Text size"), (v) => set("text_size", Number(v)))}</Line>
-        <Line title={t("Terminal colours")}>{pick1(p.term_theme ?? "dark", [["dark", t("Dark")], ["light", t("Light")], ["match", t("Same as the app")], ["contrast", t("High contrast")]], t("Terminal colours"), (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
+        <Line title={t("Terminal colours")}>{pick1(p.term_theme ?? "match", [["dark", t("Dark")], ["light", t("Light")], ["match", t("Same as the app")], ["contrast", t("High contrast")]], t("Terminal colours"), (v) => set("term_theme", v as Prefs["term_theme"]))}</Line>
         <Line title={t("Terminal text size")}>{pick1(p.term_font ?? 13, [10, 11, 12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), t("Terminal text size"), (v) => set("term_font", Number(v)))}</Line>
       </Section>
       <Section title={t("Notifications")} sub={t("Only while Rinne is in the background. The Dock icon always counts what needs you.")}>

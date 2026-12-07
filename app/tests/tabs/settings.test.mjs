@@ -508,8 +508,8 @@ describe("the project page around the tabs", () => {
     await shows(page.getByRole("heading", { name: "Schedules", level: 1 }));
   });
 
-  test("SH-20: search the projects; fold the list; New project opens the form", async () => {
-    const page = await openShell("", WIDE);
+  test("SH-20: search the projects; fold the list; New project opens the folder picker", async () => {
+    const page = await openShell("pick=", WIDE);
     await page.getByRole("textbox", { name: "Search projects" }).fill("harb");
     await shows(projects(page).getByRole("button", { name: /^harbor/ }));
     await hidden(projects(page).getByRole("button", { name: /^Lantern/ }));
@@ -519,25 +519,21 @@ describe("the project page around the tabs", () => {
     await projects(page).getByRole("button", { name: "Show projects" }).click();
     await shows(page.getByRole("textbox", { name: "Search projects" }));
     await projects(page).getByRole("button", { name: "New project" }).click();
-    await shows(page.getByRole("button", { name: "Choose folder…" }));
+    await called(page, "plugin:dialog|open");
+    await notCalled(page, "workspace_add");
   });
 
-  test("SH-21: New project from a git folder (typed, with starter notes)", async () => {
-    const page = await openShell();
+  test("SH-21: New project from a git folder", async () => {
+    const page = await openShell("pick=/Users/you/code/shared-lib");
     await projects(page).getByRole("button", { name: "New project" }).click();
-    await page.getByRole("combobox", { name: "Starter notes" }).selectOption("Starter");
-    await page.getByPlaceholder("/path/to/repo").fill("/Users/you/code/shared-lib");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
     await called(page, "workspace_add", { repo: "/Users/you/code/shared-lib" });
-    await called(page, "template_apply", { slug: "shared-lib", name: "Starter" });
     await shows(projects(page).getByRole("button", { name: /^shared-lib/ }));
     assert.equal(await projects(page).getByRole("button", { name: /^shared-lib/ }).getAttribute("aria-current"), "true");
   });
 
-  test("SH-21: Choose folder… on a folder without git offers Set up git here", async () => {
+  test("SH-21: New project on a folder without git offers Set up git here", async () => {
     const page = await openShell("pick=/Users/you/code/plain-notes");
     await projects(page).getByRole("button", { name: "New project" }).click();
-    await page.getByRole("button", { name: "Choose folder…" }).click();
     await called(page, "plugin:dialog|open");
     await called(page, "workspace_add", { repo: "/Users/you/code/plain-notes" });
     await shows(page.getByText("That folder isn’t a git repository"));

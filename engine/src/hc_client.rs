@@ -55,6 +55,9 @@ struct Inner {
     state: Mutex<State>,
     next_id: AtomicU64,
     _child: Mutex<Child>,
+    /// The viewer's colours (hc's `display`: fg, bg, cursor as `#rrggbb`), sent with every run and attach. hc answers a
+    /// program's colour questions with them, so Claude Code's "auto" theme is light on a light terminal.
+    display: Mutex<Option<Value>>,
 }
 
 #[derive(Clone)]
@@ -90,6 +93,7 @@ impl HcClient {
             state: Mutex::new(State::default()),
             next_id: AtomicU64::new(1),
             _child: Mutex::new(child),
+            display: Mutex::new(None),
         });
         tokio::spawn(read_loop(Arc::clone(&inner), stdout));
         Ok(HcClient { inner })
@@ -122,10 +126,21 @@ impl HcClient {
         labels: &HashMap<String, String>,
         env: &HashMap<String, String>,
     ) -> Result<Terminal> {
-        let v = self
-            .call("terminal.run", json!({"name": name, "argv": argv, "cwd": cwd, "labels": labels, "env": env, "keep": true}))
-            .await?;
+        let mut p = json!({"name": name, "argv": argv, "cwd": cwd, "labels": labels, "env": env, "keep": true});
+        if let Some(d) = self.display() {
+            p["display"] = d;
+        }
+        let v = self.call("terminal.run", p).await?;
         Ok(serde_json::from_value(v)?)
+    }
+
+    /// Set the colours sent with later runs and attaches (see `Inner::display`).
+    pub fn set_display(&self, display: Option<Value>) {
+        *self.inner.display.lock().unwrap() = display;
+    }
+
+    fn display(&self) -> Option<Value> {
+        self.inner.display.lock().unwrap().clone()
     }
 
     pub async fn list(&self) -> Result<Vec<Terminal>> {
@@ -143,7 +158,11 @@ impl HcClient {
             }
             st.attaching.insert(id, tx);
         }
-        self.send_rpc(id, "terminal.attach", json!({"terminal": terminal, "cols": cols, "rows": rows})).await?;
+        let mut p = json!({"terminal": terminal, "cols": cols, "rows": rows});
+        if let Some(d) = self.display() {
+            p["display"] = d;
+        }
+        self.send_rpc(id, "terminal.attach", p).await?;
         rx.await.map_err(|_| anyhow!(LOST))?
     }
 
