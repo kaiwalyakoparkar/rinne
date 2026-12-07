@@ -1,5 +1,5 @@
 // The Harness page: your jobs. With none yet, how a job gets better (one worked example, drawn) and the ways to start.
-import { CSSProperties, useEffect, useState } from "react";
+import { CSSProperties, Fragment, useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { api, failed, WorkflowInfo } from "../../api";
 import { useNav } from "../../shell/nav";
@@ -22,12 +22,99 @@ function Tries({ marks, at, kept }: { marks: string; at: number; kept?: boolean 
   );
 }
 
-/** Examples → it practises (try, coach, try again, kept) → the check on the examples kept aside. Sample issues. */
+/** How it works, in plain pictures (Simple) or as it is built (Technical): files, the steps of a practice, the calls. */
 function HowItWorks() {
-  const examples: [string, string][] = [[t("Search finds nothing for café"), "bug"], [t("The README still says Node 16"), "docs"], [t("Add dark mode to settings"), "feature"]];
+  const [tech, setTech] = useState(false);
   return (
     <section className="card hx-how" aria-labelledby="hx-how">
-      <h2 id="hx-how">{t("How it works")}</h2>
+      <div className="hx-howhead">
+        <h2 id="hx-how">{t("How it works")}</h2>
+        <div className="seg" role="tablist" aria-label={t("How it works")}>
+          <button role="tab" aria-selected={!tech} aria-controls="hx-howbody" onClick={() => setTech(false)}>{t("Simple")}</button>
+          <button role="tab" aria-selected={tech} aria-controls="hx-howbody" onClick={() => setTech(true)}>{t("Technical")}</button>
+        </div>
+      </div>
+      <div id="hx-howbody" role="tabpanel">{tech ? <Inside /> : <Pictures />}</div>
+    </section>
+  );
+}
+
+const code = (s: string) => <code className="hx-code">{s}</code>;
+
+/** For developers: where a job lives on disk, what one practice does step by step, and how Claude is called.
+ * Facts from core/src: workflow.rs (files), vault.rs (sealing), looprun.rs (steps), stats.rs (keep rule), runner.rs. */
+function Inside() {
+  const files: [string, string][] = [
+    ["workflow.md", t("The job, for the sessions and bots you let run it")],
+    ["worker/CLAUDE.md", t("The instructions: the only thing the coach changes")],
+    ["worker/.claude/settings.json", t("What Claude may do on a try. The coach cannot touch it.")],
+    ["cases/<id>.json", t("Example inputs, without the answers")],
+    ["failures.md", t("Rules from your corrections, tagged F1, F2…")],
+    ["tuner/journal.md", t("Every idea the coach tried, and what came of it")],
+    ["runs/<n>/", t("Each try's trace (stream-json) and score")],
+  ];
+  const sealed: [string, string][] = [
+    ["labels.enc", t("The right answers")],
+    ["holdout.enc", t("The set-aside examples")],
+    ["score.py.enc", t("The check: Python, or a rubric Claude grades with")],
+  ];
+  const who = { claude: <span className="chip chip--warn">Claude</span>, code: <span className="chip chip--neutral">{t("Code")}</span>, you: <span className="chip chip--lock">{t("You")}</span> };
+  const steps: { who: keyof typeof who; title: string; text: string; out?: string }[] = [
+    { who: "claude", title: t("Measure the start"), text: t("Every example runs 3 times on the current instructions, each try in a fresh copy of the instructions folder. The sealed check scores each answer; a try with no answer is left out, never counted as 0. How much the 3 tries differ is the noise."), out: "runs/0-baseline/scores.json" },
+    { who: "claude", title: t("The coach changes one rule"), text: t("It reads a report of the worst misses, your corrections and its journal, edits one rule, and says why and what it expects. It never sees the right answers."), out: "runs/<n>/report.md → worker/CLAUDE.md" },
+    { who: "code", title: t("Safety rules"), text: t("The change is undone at once if it touched the permission file, anything outside the instructions, the sealed files, or deleted a rule from your corrections.") },
+    { who: "you", title: t("You look first"), text: t("With Ask me before each change on, you see the diff, then test it or skip it. It is on for your first job.") },
+    { who: "claude", title: t("Old against new"), text: t("Both versions answer every example 3 times. The gain is paired per example, with a bootstrap 95 % range from 4,000 resamples."), out: "runs/<n>/{old,new}/scores.json" },
+    { who: "code", title: t("Keep or undo"), text: t("Kept only if the gain is at least twice the noise, the low end of the range is above zero, at least 3 examples compare, and no more tries come back empty. Kept is a git commit; anything else is undone."), out: "gain ≥ 2σ  &&  low > 0  →  git commit" },
+    { who: "claude", title: t("Final check"), text: t("The first time a change is kept, the set-aside examples are decrypted, once. The starting and the tuned instructions both answer them, and you see both scores."), out: "holdout.enc → holdout.used" },
+  ];
+  const again = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.35-5.65" /><path d="M20 4v4.5h-4.5" /></svg>;
+  return (
+    <div className="hx-inside">
+      <div className="hx-files">
+        <h3>{t("Where it lives")}</h3>
+        <dl className="hx-tree">
+          <dt className="hx-root">~/Rinne/workflows/&lt;job&gt;/</dt><dd>{t("A git repo of its own: each kept change is a commit")}</dd>
+          {files.map(([p, n]) => <Fragment key={p}><dt>{p}</dt><dd>{n}</dd></Fragment>)}
+        </dl>
+        <div className="hx-sealed">
+          <span className="hx-sealhead">{icons.lock}<code>~/Rinne/vault/&lt;job&gt;/</code></span>
+          <span className="small">{t("Sealed with AES-256-GCM. The key is a file only you can read, and agents are refused it.")}</span>
+          <dl className="hx-tree">{sealed.map(([p, n]) => <Fragment key={p}><dt>{p}</dt><dd>{n}</dd></Fragment>)}</dl>
+        </div>
+      </div>
+      <div className="hx-steps">
+        <h3>{t("One practice, step by step")}</h3>
+        <span className="small">{t("Only the tries and the coach call Claude. Everything else is plain code on your Mac.")}</span>
+        <ol className="hx-seq">
+          {steps.map((s, i) => (
+            <Fragment key={i}>
+              <li data-again={(i >= 1 && i <= 5) || undefined}>
+                <span className="hx-n" aria-hidden>{i + 1}</span>
+                <div className="hx-stepbody">
+                  <span className="hx-steptitle"><b>{s.title}</b>{who[s.who]}</span>
+                  <span className="small">{s.text}</span>
+                  {s.out && code(s.out)}
+                </div>
+              </li>
+              {i === 5 && <li className="hx-againnote">{again}<span>{t("Steps 2 to 6 repeat once per practice: 1, 3 or 5 times.")}</span></li>}
+            </Fragment>
+          ))}
+        </ol>
+      </div>
+      <div className="hx-calls">
+        <b>{t("Every Claude call")}</b>
+        <span className="hx-flags">{["claude -p", "--permission-mode dontAsk", "--setting-sources \"\"", "--strict-mcp-config", "--no-session-persistence", "--output-format stream-json"].map((f) => <Fragment key={f}>{code(f)}</Fragment>)}</span>
+        <span className="small">{t("It runs on your own Claude Code sign-in, without your settings or MCP servers, and with only the tools it is given. A try may write only in {a}; the coach may edit only {b}.", { a: code("scratch/"), b: code("worker/") })}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Examples → it practises (try, coach, try again, kept) → the check on the examples kept aside. Sample issues. */
+function Pictures() {
+  const examples: [string, string][] = [[t("Search finds nothing for café"), "bug"], [t("The README still says Node 16"), "docs"], [t("Add dark mode to settings"), "feature"]];
+  return (
       <div className="hx-flow">
         <div className="hx-stage">
           <b>{t("You give examples")}</b>
@@ -55,7 +142,6 @@ function HowItWorks() {
           <span className="small">{t("Then run it on a schedule, in a flow, or let sessions and bots use it.")}</span>
         </div>
       </div>
-    </section>
   );
 }
 

@@ -753,7 +753,7 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
 @media (prefers-reduced-motion: reduce) { .hx-tries i, .hx-later { animation: none; } }
 .hx-begin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); overflow: hidden; }
 .hx-sample { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 12px; padding: 28px; background: var(--warn-bg); border-right: 1px solid var(--warn-line); }
-.hx-how > h2, .hx-sample > h2 { font-family: Syne, Manrope, sans-serif; font-size: 20px; letter-spacing: -0.01em; }
+.hx-howhead > h2, .hx-sample > h2 { font-family: Syne, Manrope, sans-serif; font-size: 20px; letter-spacing: -0.01em; }
 .hx-sample > p { margin: 0; max-width: 48ch; color: var(--ink-2); line-height: 1.55; }
 .hx-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font-size: 13px; font-weight: 600; }
 .hx-meta > svg { width: 16px; height: 16px; }
@@ -767,6 +767,53 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
 .hx-tile { grid-row: span 3; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); }
 .hx-inline { display: inline-flex; vertical-align: -4px; }
 .hx-inline > svg { width: 16px; height: 16px; }
+/* Technical (the switch in How it works): the files of a job, the steps of one practice on a numbered rail (gold
+   where the steps repeat), and the flags every Claude call gets. Paths, flags and maths are set in mono: they are code. */
+.hx-howhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.hx-inside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto 1fr; grid-template-areas: "files steps" "calls steps"; gap: 24px 44px; }
+.hx-files { grid-area: files; }
+.hx-steps { grid-area: steps; }
+.hx-inside h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.hx-files, .hx-steps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.hx-code, .hx-tree dt, .hx-sealhead > code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; }
+.hx-code { display: inline-block; padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); white-space: nowrap; }
+.hx-tree { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 18px; margin: 0; }
+.hx-tree > dt, .hx-tree > dd { margin: 0; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.hx-tree > :nth-child(-n + 2) { border-top: 0; }
+.hx-tree > dt { padding-left: 16px; color: var(--ink); }
+.hx-tree > dt.hx-root { padding-left: 0; font-weight: 600; }
+.hx-tree > dd { font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.hx-sealed { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 14px 16px 6px; border: 1px dashed var(--line-strong); border-radius: 12px; }
+.hx-sealed .hx-tree > dt { padding-left: 0; }
+.hx-sealhead { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.hx-sealhead > svg { width: 15px; height: 15px; color: var(--ink-3); }
+.hx-sealed > .small { line-height: 1.5; }
+.hx-seq { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.hx-seq > li { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; padding-bottom: 18px; }
+.hx-seq > li:not(:last-child)::before { content: ""; position: absolute; left: 12px; top: 26px; bottom: 0; width: 2px; background: var(--line); }
+.hx-seq > li[data-again]::before { background: var(--warn-line); }
+.hx-seq > li:last-child { padding-bottom: 0; }
+.hx-n { position: relative; z-index: 1; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line-strong); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.hx-seq > li[data-again] > .hx-n { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--warn); }
+.hx-stepbody { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding-top: 3px; }
+.hx-steptitle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hx-stepbody > .small { line-height: 1.55; max-width: 64ch; }
+.hx-stepbody > .hx-code { margin-top: 2px; white-space: normal; overflow-wrap: anywhere; }
+.hx-seq > li.hx-againnote { align-items: center; color: var(--warn); font-size: 13px; font-weight: 600; }
+.hx-againnote > svg { position: relative; z-index: 1; justify-self: center; padding: 2px; border-radius: 50%; background: var(--surface); box-sizing: content-box; }
+.hx-calls { grid-area: calls; align-self: start; display: flex; flex-direction: column; gap: 10px; }
+.hx-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.hx-calls > .small { line-height: 1.7; }
+.hx-calls > .small .hx-code { padding: 1px 5px; }
+@container (max-width: 980px) {
+  .hx-inside { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "files" "steps" "calls"; }
+  .hx-calls { padding-top: 20px; border-top: 1px solid var(--line); }
+}
+@container (max-width: 560px) {
+  .hx-tree { grid-template-columns: minmax(0, 1fr); }
+  .hx-tree > dd { padding: 0 0 8px 16px; border-top: 0; }
+  .hx-sealed .hx-tree > dd { padding-left: 0; }
+}
 @container (max-width: 900px) {
   .hx-flow { grid-template-columns: minmax(0, 1fr); }
   .hx-to { justify-self: start; margin-left: 12px; transform: rotate(90deg); }
