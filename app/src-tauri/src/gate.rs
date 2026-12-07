@@ -71,7 +71,7 @@ pub fn serve(app: AppHandle, gate: Arc<Gate>, sock: &Path) -> std::io::Result<()
                 }
                 let Ok(req) = serde_json::from_str::<Request>(&line) else { return };
                 let reply = if gate.take_edit(&req) {
-                    crate::activity::approval(&req.session, &req.tool_name, &req.tool_input, "allowed", "Matches the edit you made.");
+                    crate::activity::approval(&req.session, &req.tool_name, &req.tool_input, "allowed", "Matches the edit you made.", None);
                     Reply { decision: "allow".into(), reason: "Matches the edit you made in Rinne.".into() }
                 } else {
                     let id = gate.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -120,6 +120,7 @@ pub fn gate_decide(id: u64, action: String, input: Option<Value>, reason: Option
     if action == "edit" && input.is_none() {
         return Err("Edit needs the edited call.".into());
     }
+    let edited = if action == "edit" { input.clone() } else { None };
     let (p, tx) = {
         let mut map = gate.pending.lock().unwrap();
         let (p, tx) = map.get_mut(&id).ok_or("This request is no longer waiting.")?;
@@ -140,6 +141,6 @@ pub fn gate_decide(id: u64, action: String, input: Option<Value>, reason: Option
     };
     let note = if action == "deny" { reply.reason.clone() } else { String::new() };
     tx.send(reply).map_err(|_| "The session stopped waiting.".to_string())?;
-    crate::activity::approval(&p.session, &p.tool_name, &p.tool_input, match action.as_str() { "allow" => "allowed", "deny" => "denied", _ => "edited" }, &note);
+    crate::activity::approval(&p.session, &p.tool_name, &p.tool_input, match action.as_str() { "allow" => "allowed", "deny" => "denied", _ => "edited" }, &note, edited.as_ref());
     Ok(())
 }

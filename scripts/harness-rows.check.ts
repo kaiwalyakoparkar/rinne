@@ -1,7 +1,7 @@
 // node --experimental-strip-types scripts/harness-rows.check.ts   (the Harness screens' example/answer helpers)
 import assert from "node:assert/strict";
-import { answerText, asideCount, parseAnswer, parseRows, pendingIdea, readSaid, slug, squash, uniqueName, waiting, withAside } from "../app/src/pages/harness/rows.ts";
-import type { StoryLine } from "../app/src/pages/harness/hx.ts";
+import { answerText, asideCount, gaps, parseAnswer, parseRows, pendingIdea, readSaid, slug, squash, uniqueName, waiting, withAside } from "../app/src/pages/harness/rows.ts";
+import type { Draft, StoryLine } from "../app/src/pages/harness/hx.ts";
 
 assert.deepEqual(parseAnswer(" bug; docs ,", "labels"), ["bug", "docs"]);
 assert.deepEqual(parseAnswer("amount: 12 · date: 2026-11-03", "fields", ["amount", "date", "vendor"]), { amount: "12", date: "2026-11-03", vendor: "" });
@@ -33,4 +33,21 @@ assert.equal(slug("  Tag issues! "), "tag-issues");
 assert.equal(uniqueName("Tag issues", []), "Tag issues");
 assert.equal(uniqueName("Tag issues", ["tag-issues", "Tag issues 2"]), "Tag issues 3", "a job folder or a draft's name takes it");
 assert.equal(uniqueName("課題", ["job-1", "課題"]), "課題 2", "a name with no ASCII letters is compared as typed");
+// The job sheet's gaps, lantern scenario (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md): only #455 and
+// 3 more examples need you.
+const ln = (n: number, a: string[]) => ({ id: `x${n}`, input: `#${n}: issue ${n}`, answer: a, aside: false });
+const lantern: Draft = {
+  name: "Tag lantern issues", job: "", template: "chat", instructions: "Tag each issue.", answer_kind: "labels", choices: ["bug", "docs", "feature", "P1", "P2", "P3"],
+  examples: [ln(451, ["bug", "P1"]), ln(453, ["bug", "P1"]), ln(455, ["feature", "P3"]), ln(456, ["docs", "P3"]), ln(458, ["bug", "P3"])],
+  check: { kind: "labels" }, practice: { preset: "normal", ask_each: true },
+  from_chat: { source: { kind: "bot", slug: "triage-bot" }, title: "", picked: 5, rules: [], doubts: [],
+    marks: { x451: { status: "fixed", first_answer: ["bug", "P2"] }, x453: { status: "okayed" }, x455: { status: "unsure" }, x456: { status: "okayed" }, x458: { status: "fixed" } } },
+};
+assert.deepEqual(gaps(lantern, true), [{ kind: "row", id: "x455", status: "unsure" }, { kind: "more", n: 3 }]);
+const yes = { ...lantern, from_chat: { ...lantern.from_chat!, marks: { ...lantern.from_chat!.marks, x455: { status: "okayed" as const } } } };
+assert.deepEqual(gaps(yes, true), [{ kind: "more", n: 3 }], "saying yes to #455 leaves only the 3 examples");
+const pulled = { ...yes, examples: [...yes.examples, ln(460, ["bug", "P3"]), ln(461, [])], from_chat: { ...yes.from_chat, marks: { ...yes.from_chat.marks, x460: { status: "suggested" as const }, x461: { status: "needs_answer" as const } } } };
+assert.deepEqual(gaps(pulled, true).map((g) => g.kind), ["row", "row", "more"], "suggested and unanswered rows are blanks; they count toward the 8");
+assert.equal((gaps(pulled, true).at(-1) as { n: number }).n, 1);
+assert.deepEqual(gaps({ ...lantern, from_chat: { ...lantern.from_chat!, doubts: [{ about: "instructions", question: "P1 for docs?" }] } }, false, { check: "Describe it." }).map((g) => g.kind), ["fits", "doubt", "row", "more", "check"]);
 console.log("rows.check: ok");

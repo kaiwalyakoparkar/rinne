@@ -42,6 +42,8 @@ import "./styles/project/plan.css";
 import "./styles/project/files.css";
 import "./styles/project/git.css";
 import "./styles/project/settings.css";
+import "./styles/harness-pick.css";
+import "./styles/harness-sheet.css";
 
 const now = Date.now();
 const run = (n: number, score: number, failed: string[] = []) => ({ n, score, failed, output: failed.length ? "LABELS: bug, cache" : "LABELS: bug" });

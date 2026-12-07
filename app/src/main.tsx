@@ -12,6 +12,8 @@ import "./styles/project/plan.css";
 import "./styles/project/files.css";
 import "./styles/project/git.css";
 import "./styles/project/settings.css";
+import "./styles/harness-pick.css";
+import "./styles/harness-sheet.css";
 
 // One bundle, several windows: the app, the floating panel and the browser's own bar.
 const label = webviewLabel();

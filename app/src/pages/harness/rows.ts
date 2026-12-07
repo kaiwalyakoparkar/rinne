@@ -1,5 +1,5 @@
 // Pure helpers for examples and answers (no app imports, so scripts/harness-rows.check.ts runs under plain node).
-import type { Answer, AnswerKind, Example, StoryLine } from "./hx";
+import type { Answer, AnswerKind, Draft, Example, ExampleStatus, FromChatMark, StoryLine } from "./hx";
 
 export const MIN_EXAMPLES = 8;
 
@@ -61,6 +61,27 @@ export function parseRows(text: string, kind: AnswerKind, fields: string[] = [])
     else answer = parseAnswer(cols.slice(1).join(kind === "labels" ? "," : "\t"), kind, fields);
     out.push({ id: newId(), input, answer, aside: false });
   }
+  return out;
+}
+
+// ---- The job sheet built from a chat (FromChat.tsx) ----
+/** A mark whose answer is not yours yet: a gold blank on the sheet. Suggestions never count until you say yes. */
+export const pending = (m?: FromChatMark) => !!m && (m.status === "unsure" || m.status === "suggested" || m.status === "needs_answer");
+/** Examples toward MIN_EXAMPLES: an input with an answer, or with a blank that asks for yours (that blank is its own gap). */
+export const counted = (d: Draft) => d.examples.filter((e) => e.input.trim() && (answerText(e.answer).trim() || pending(d.from_chat?.marks[e.id]))).length;
+/** One thing the sheet still needs from you, in the order the sheet shows them. */
+export type Gap = { kind: "fits" } | { kind: "job"; text: string } | { kind: "doubt"; i: number } | { kind: "row"; id: string; status: ExampleStatus } | { kind: "more"; n: number } | { kind: "check"; text: string };
+/** Everything between the sheet and Start practising. `why`: the setup's own reasons (Setup's blocker(d, 0) and
+ * Check's checkBlocker), passed in so this file stays free of app imports. */
+export function gaps(d: Draft, fits: boolean, why: { job?: string | null; check?: string | null } = {}): Gap[] {
+  const fc = d.from_chat, out: Gap[] = [];
+  if (!fits) out.push({ kind: "fits" });
+  if (why.job) out.push({ kind: "job", text: why.job });
+  fc?.doubts.forEach((x, i) => { if (!x.answer?.trim()) out.push({ kind: "doubt", i }); });
+  for (const e of d.examples) { const m = fc?.marks[e.id]; if (m && pending(m)) out.push({ kind: "row", id: e.id, status: m.status }); }
+  const n = MIN_EXAMPLES - counted(d);
+  if (n > 0) out.push({ kind: "more", n });
+  if (why.check) out.push({ kind: "check", text: why.check });
   return out;
 }
 

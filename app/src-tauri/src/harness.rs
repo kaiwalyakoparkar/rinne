@@ -3,10 +3,12 @@
 
 use crate::loops::{base_config, home, not_running, start, vault_key, LoopSettings, Loops};
 use rinne_core::harness::{self as hx, Check, CheckKind, Draft, Estimate, Example, Overview, Practice, Story, StoryLine, Template, TryResult, UseResult};
+use rinne_core::harness_chat::{self as hc, ChatSource};
 use rinne_core::looprun::{LoopConfig, LoopEvent};
 use rinne_core::vault::VaultKey;
 use rinne_core::workflow::{CaseRow, Workflow};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
@@ -352,4 +354,85 @@ pub fn harness_check_set(name: String, check: Check, loops: State<'_, Loops>, ap
 #[tauri::command(async)]
 pub fn harness_drafts() -> Result<Vec<hx::DraftInfo>, String> {
     Ok(hx::drafts(&home(), &vault_key()?))
+}
+
+// ---------- a job made from a chat (docs/superpowers/plans/2026-12-07-harness-job-from-chat.md) ----------
+
+/// A chat to read a job from: its lines and the evidence, who and where, where the model call runs, and the repo.
+struct ChatIn {
+    items: Vec<rinne_core::botchat::Item>,
+    ev: hc::Evidence,
+    name: String,
+    place: String,
+    folder: PathBuf,
+    repo: PathBuf,
+    title: String,
+}
+
+fn chat_in(source: &ChatSource) -> Result<ChatIn, String> {
+    use rinne_core::botchat;
+    let read = |p: &Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|_| "That chat could not be read.".to_string());
+    match source {
+        ChatSource::Bot { slug, chat } => {
+            let (b, path, copy) = crate::bots::chat_file(slug, chat.as_deref())?;
+            let text = read(&path)?;
+            let store = rinne_core::bots::ChatStore::load(&home(), slug);
+            let ev = hc::Evidence { reactions: store.reactions, pins: store.pins, interrupts: hc::interrupts(&text), ..hc::Evidence::default() };
+            let place = Path::new(&b.repo).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok(ChatIn { items: botchat::parse(&text, &copy).items, ev, title: format!("your chat with {}", b.name), name: b.name, place, folder: rinne_core::bots::dir(&home(), slug), repo: PathBuf::from(b.repo) })
+        }
+        ChatSource::Session { slug, name } => {
+            let ws = rinne_core::workspace::Workspace::list(&home()).into_iter().find(|w| w.slug == *slug).ok_or("That project is gone.")?;
+            ws.record(name).map_err(|_| format!("There is no session named {name} in {slug}."))?;
+            let copy = ws.session(name).copy;
+            let user_home = dirs::home_dir().ok_or("no home folder")?;
+            let path = rinne_core::draft::latest_transcript(&user_home, &copy).ok_or_else(|| format!("No Claude Code transcript found for {name} yet."))?;
+            let text = read(&path)?;
+            let items = botchat::parse(&text, &copy).items;
+            let calls = hc::calls(&items, &crate::activity::decisions(&crate::sessions::terminal_name(slug, name)));
+            let ev = hc::Evidence { calls, interrupts: hc::interrupts(&text), session: true, ..hc::Evidence::default() };
+            Ok(ChatIn { items, ev, title: format!("session {name} in {slug}"), name: name.clone(), place: slug.clone(), folder: home(), repo: ws.repo })
+        }
+    }
+}
+
+/// Pick mode: the chat as exchanges, each marked from evidence only. No model call.
+#[tauri::command(async)]
+pub fn harness_chat_read(source: ChatSource) -> Result<hc::ChatPick, String> {
+    let c = chat_in(&source)?;
+    Ok(hc::ChatPick { exchanges: hc::read(&c.items, &c.ev), name: c.name, place: c.place })
+}
+
+/// Build the job from the picked exchanges (their ids): one `claude -p` with no tools proposes it, then it is
+/// checked against the chat. Bot chats run in the bot's folder, sessions in Rinne's home.
+#[tauri::command]
+pub async fn harness_from_chat(source: ChatSource, picked: Vec<String>) -> Result<hc::FromChat, String> {
+    let c = chat_in(&source)?;
+    let prompt = hc::prompt(&c.items, &c.ev, &picked, &c.name, &c.place).map_err(e)?;
+    let reply = crate::bots::ask_claude(&c.folder, "sonnet", &prompt).await?;
+    let mut out = hc::check(&reply, &c.items, &c.ev, &picked, source, &c.title).map_err(e)?;
+    if let (Some(f), Some(repo)) = (out.draft.from_chat.as_mut(), github_repo(&c.repo)) {
+        f.more_from = Some(hc::MoreFrom { repo });
+    }
+    Ok(out)
+}
+
+/// "owner/name" of the repo's first github.com remote.
+fn github_repo(repo: &Path) -> Option<String> {
+    let remotes = rinne_core::workflow::git(repo, &["remote", "-v"]).ok()?;
+    remotes.lines().find_map(|l| rinne_core::github::repo_of_remote(l.split_whitespace().nth(1)?))
+}
+
+/// Claude's answers for new inputs, from the draft's instructions, rules and choices: one per input, null where it gave
+/// none. They stay "suggested" until you say yes.
+#[tauri::command]
+pub async fn harness_suggest(draft: Draft, inputs: Vec<String>) -> Result<Vec<Value>, String> {
+    if inputs.is_empty() {
+        return Ok(vec![]);
+    }
+    if inputs.len() > 50 {
+        return Err("Ask for at most 50 answers at a time.".into());
+    }
+    let reply = crate::bots::ask_claude(&home(), "sonnet", &hc::suggest_prompt(&draft, &inputs)).await?;
+    hc::suggested(&reply, &draft.answer_kind, inputs.len()).map_err(e)
 }

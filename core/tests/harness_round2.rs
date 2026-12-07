@@ -20,6 +20,7 @@ fn draft(name: &str) -> Draft {
         check: Check::new(CheckKind::Labels),
         practice: Practice { preset: "quick".into(), ask_each: false, model: None, coach_model: None },
         from_session: None,
+        from_chat: None,
         step: Some(2),
     }
 }

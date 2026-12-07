@@ -14,6 +14,7 @@ import { AskLine, RowMenu } from "./sessions/RowMenu";
 import type { Template } from "./project/client";
 import { CallDiff, FILE_TOOLS } from "./project/Changes";
 import { FilePanel, isDone as projectDone, proj, ProjectFiles, ProjectGit, ProjectMenuItems, ProjectOverview, ProjectPlan, ProjectSettings, ProjectTasks, ProjState, TabProps } from "./Project";
+import { Pick } from "./harness/Pick";
 import { t, t as tr } from "../i18n";
 
 export type SessInfo = { name: string; task: string; status: string; created_ms: number; terminal: string; state: string | null; activity: string | null; changes: string[]; ahead: number; copy: string; track: string; last_ms?: number | null; scheduled?: boolean; title?: string; star?: boolean; archived?: boolean; mark?: string; kind?: string; bot?: string | null; branch?: string; cc_title?: string };
@@ -117,7 +118,7 @@ function Divider({ label, value, min, max, percent, onChange, onReset }: { label
 }
 
 /** S1–S4 · Sessions: projects › sessions › session window. Overview, Files and Git open in place of the last two. */
-export default function Sessions({ open, create, beside: openBeside, onError }: { open?: string; create?: boolean; beside?: boolean; onError: (m: string) => void }) {
+export default function Sessions({ open, create, beside: openBeside, pick: openPicking, onError }: { open?: string; create?: boolean; beside?: boolean; pick?: boolean; onError: (m: string) => void }) {
   const go = useNav();
   const pending = usePending();
   const [list, setList] = useState<WsInfo[] | null>(null);
@@ -125,6 +126,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   const [view, setView] = useState<View>("sessions");
   /** Terminals shown in the window, across projects; each project shows its own (by the `<slug>--` prefix). */
   const [panes, setPanes] = useState<string[]>(openBeside ? lastPanes : open?.includes("--") ? [open] : []);
+  /** The session in pick mode (its terminal): the window shows it as a conversation to pick a Harness job from. */
+  const [picking, setPicking] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   /** The New session popover: "list" = dropped from the list's +, "float" = under the top bar's New session. */
@@ -214,13 +217,14 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
     if (!hit) return;
     setSel(hit[0].slug);
     const t = hit[1].terminal;
-    if (!openBeside) return show(t);
+    if (!openBeside) { show(t); if (openPicking) setPicking(t); return; }
     setView("sessions");
     setPanes((p) => { const same = p.filter((x) => prefix(x) === prefix(t)); return same.includes(t) ? p : same.length >= 4 ? [t, ...p.filter((x) => prefix(x) !== prefix(t))] : [...p, t]; });
   }, [open, list === null]);
   const ws = list?.find((w) => w.slug === sel);
-  // A session that did a job well: the 4-question Harness setup, starting from it.
-  const makeJob = (session: string) => ws && go({ page: "newworkflow", template: "session", from: { slug: ws.slug, name: session } });
+  // A session that did a job well (Git tab): pick mode in the session window, to make a Harness job from its parts.
+  const makeJob = (session: string) => { const s = ws?.sessions.find((x) => x.name === session); if (s) { setView("sessions"); setPicking(s.terminal); } };
+  const pickS = ws?.sessions.find((x) => x.terminal === picking);
   const waitingOn = new Set(pending.map((p) => p.session));
   const isWaiting = (s: SessInfo) => waitingOn.has(s.terminal);
   const st = (s: SessInfo) => sessStatus(s, isWaiting(s));
@@ -253,7 +257,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
   }
   const prefix = (term: string) => term.slice(0, term.indexOf("--") + 2);
   /** Show one session in the window, in place of whatever its project showed. */
-  function show(term: string) { kept.current.delete(term); setPanes((p) => [term, ...p.filter((x) => prefix(x) !== prefix(term))]); setView("sessions"); }
+  function show(term: string) { kept.current.delete(term); setPicking(null); setPanes((p) => [term, ...p.filter((x) => prefix(x) !== prefix(term))]); setView("sessions"); }
   // ponytail: side by side caps at 4, like before; more would leave each terminal too narrow to use.
   const beside = (term: string) => setPanes((p) => (shown.includes(term) || shown.length >= 4 ? p : [...p.filter((x) => prefix(x) !== prefix(term)), ...shown, term]));
   const closePane = (term: string) => setPanes((p) => p.filter((x) => x !== term));
@@ -442,6 +446,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
 
   const pane = (term: string) => {
     const s = ws?.sessions.find((x) => x.terminal === term);
+    const picked = !!s && term === picking;
     return (
       <DropPane key={term} id={term} className="sx-pane" known={!!s} ready={!!s && s.state === "live" && s.activity !== "trust"} files={!s || s.state === "live"} onError={onError}>
         <div className="sx-panehead">
@@ -450,16 +455,17 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
           <span className="sx-trunc sx-id small" title={s ? `${s.kind === "shell" ? t("Plain terminal") : t("Claude Code")} · ${s.copy}` : term} style={{ minWidth: 40, flexShrink: 2 }}>{s?.kind === "shell" ? t("Plain terminal") : t("Claude Code")}</span>
           {s && <span style={{ flex: "none" }}>{stateChip(s, isWaiting(s))}</span>}
           <div className="row" style={{ marginLeft: "auto", gap: 4, flex: "none" }}>
-            {s && s.kind !== "shell" && <button className="btn--icon" aria-label={t("Make a Harness job from this")} title={t("Make a Harness job from this")} onClick={() => makeJob(s.name)}>{icons.bookmark}</button>}
+            {s && s.kind !== "shell" && <button className="btn--icon hfc-bookmark" aria-pressed={picked} aria-label={t("Make a Harness job from this")} title={t("Make a Harness job from this")} onClick={() => setPicking(picked ? null : term)}>{icons.bookmark}</button>}
             {s && s.state === "live" && <button className="btn--icon" aria-label={t("Open in Terminal")} title="Open in Terminal. It keeps showing here too; ctrl+\ in Terminal detaches." onClick={() => invoke("session_terminal", { id: term }).catch((e) => onError(String(e)))}>{icons.sessions}</button>}
-            {shown.length < 4 && <RowMenu label={t("Open beside")} tip={t("Open beside")} icon={icons.beside} items={() => {
+            {!picked && shown.length < 4 && <RowMenu label={t("Open beside")} tip={t("Open beside")} icon={icons.beside} items={() => {
               const rest = active.filter((x) => !shown.includes(x.terminal)).map((x) => ({ label: x.name, run: () => beside(x.terminal) }));
               // A new session first opens alone (startedNew → show); beside() then puts the panes shown now back next to it.
               return [...rest, ...(rest.length ? [null] : []), { label: t("New session"), run: () => { newSession().then((n) => n && beside(n)); } }];
             }} />}
-            {shown.length > 1 && <button className="btn--icon" aria-label={t("Close pane")} title={t("Close this pane. The session keeps running.")} onClick={() => closePane(term)}>{icons.close}</button>}
+            {!picked && shown.length > 1 && <button className="btn--icon" aria-label={t("Close pane")} title={t("Close this pane. The session keeps running.")} onClick={() => closePane(term)}>{icons.close}</button>}
           </div>
         </div>
+        {picked ? <Pick source={{ kind: "session", slug: ws!.slug, name: s!.name }} onCancel={() => setPicking(null)} /> : <>
         {s && isWaiting(s) && (() => {
           const call = pending.find((p) => p.session === s.terminal && FILE_TOOLS.includes(p.tool_name));
           return <>
@@ -478,6 +484,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
             : <div className="empty" style={{ flex: 1 }}><h2 style={{ color: "var(--ink)" }}>{s.status === "merged" ? t("This session is merged") : s.state === "finished" ? t("This session ended") : t("This session stopped")}</h2><p>{s.status === "merged" ? t("Its work is in {base}.", { base: ws!.base }) : t("Its own copy and branch are kept.")}</p>
                 {s.status === "active" && <button className="btn btn--primary" onClick={() => invoke<string>("session_resume", { slug: ws!.slug, name: s.name }).then(refresh).catch((e) => onError(failed(`resume ${s.name}`, e)))}>{t("Resume")}</button>}
                 {s.status === "active" && s.kind !== "shell" && <button className="btn btn--ghost btn--sm" onClick={(e) => resumeAt(s, e.currentTarget)}>{t("Resume with options…")}</button>}</div>}
+        </>}
       </DropPane>
     );
   };
@@ -606,7 +613,8 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                 )}
               </section>}
               {!layout.hideList && <Divider label={t("Resize sessions list")} value={sessW} min={SESSIONS.min} max={sideMax} onChange={(v) => setLayout({ sessions: v })} onReset={() => setLayout({ sessions: undefined })} />}
-              <section className="sx-window" aria-label={t("Session window")} style={{ gridTemplateColumns: shown.length ? shares.map((s) => `minmax(0, ${s}fr)`).join(" 1px ") : "minmax(0, 1fr)" }}>
+              <section className="sx-window" aria-label={t("Session window")} style={{ gridTemplateColumns: !pickS && shown.length ? shares.map((s) => `minmax(0, ${s}fr)`).join(" 1px ") : "minmax(0, 1fr)" }}>
+                {pickS ? pane(pickS.terminal) : <>
                 {shown.length === 0 && (
                   <div className="empty" style={{ margin: "auto" }}>
                     <h2 style={{ color: "var(--ink)" }}>{ws.sessions.length ? t("No session open") : t("No sessions in this project yet")}</h2>
@@ -618,6 +626,7 @@ export default function Sessions({ open, create, beside: openBeside, onError }: 
                   i > 0 && <Divider key={`d${i}`} label={tr("Resize pane {i}", { i: i })} percent value={shares[i - 1]} min={MIN_SHARE} max={shares[i - 1] + shares[i] - MIN_SHARE} onChange={(v) => setShares(shares.map((s, j) => (j === i - 1 ? v : j === i ? shares[i - 1] + shares[i] - v : s)))} onReset={() => setShares(shown.map(() => 100 / shown.length))} />,
                   pane(t),
                 ])}
+                </>}
               </section>
               <FilePanel onError={onError} />
             </div>

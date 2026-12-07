@@ -27,11 +27,14 @@ pub struct Event {
     bot: Option<String>,
     #[serde(default)]
     flow: Option<String>,
+    /// An edited call: the one you made it instead (logged since 0.1.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited: Option<String>,
 }
 
 impl Event {
     fn new(at_ms: i64, kind: &str, who: &str, what: String, result: &str) -> Event {
-        Event { at_ms, kind: kind.into(), who: who.into(), what, result: result.into(), detail: String::new(), terminal: None, bot: None, flow: None }
+        Event { at_ms, kind: kind.into(), who: who.into(), what, result: result.into(), detail: String::new(), terminal: None, bot: None, flow: None, edited: None }
     }
 }
 
@@ -59,10 +62,21 @@ fn call(tool: &str, input: &Value) -> String {
     if line.chars().count() > 300 { line.chars().take(299).collect::<String>() + "…" } else { line }
 }
 
-pub fn approval(session: &str, tool: &str, input: &Value, result: &str, reason: &str) {
+pub fn approval(session: &str, tool: &str, input: &Value, result: &str, reason: &str, edited: Option<&Value>) {
     let mut ev = Event::new(now() * 1000, "approval", "You", call(tool, input), result);
-    (ev.terminal, ev.detail) = (Some(session.into()), reason.chars().take(300).collect());
+    (ev.terminal, ev.detail, ev.edited) = (Some(session.into()), reason.chars().take(300).collect(), edited.map(|v| call(tool, v)));
     add(&ev);
+}
+
+/// Your Inbox decisions on one session's calls, oldest first: a Harness job made from the session reads them.
+pub(crate) fn decisions(terminal: &str) -> Vec<rinne_core::harness_chat::Decision> {
+    std::fs::read_to_string(home().join("activity.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Event>(l).ok())
+        .filter(|e| e.kind == "approval" && e.terminal.as_deref() == Some(terminal))
+        .map(|e| rinne_core::harness_chat::Decision { at_ms: e.at_ms, line: e.what, result: e.result, note: e.detail, edited: e.edited })
+        .collect()
 }
 
 /// "Trust and continue" was answered. `same`: the same question of another session of that repo, with the same click.

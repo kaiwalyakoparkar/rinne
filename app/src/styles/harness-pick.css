@@ -1,0 +1,76 @@
+/* Pick mode: make a Harness job from a bot chat or a session (harness/Pick.tsx). */
+.hfc { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.hfc-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.hfc-col > .scroll { background: var(--canvas); }
+/* A bot chat in pick mode: the bot list and the bot's settings fold away; the pick pane takes the right. */
+.bt:has(.hfc) > .bt-roster, .bt-main:has(> .hfc) > .bt-panel { display: none; }
+/* The session header's bookmark while its session is in pick mode. */
+.hfc-bookmark[aria-pressed=true] { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+
+.hfc-pickbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
+.hfc-pickbar > svg { flex: none; }
+.hfc-pickbar > span { flex: 1; min-width: 0; }
+.hfc-pickbar b { color: var(--amber-7); }
+.hfc-pickbar .btn { flex: none; color: var(--ink); }
+
+.hfc-thread { max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 10px; }
+.hfc-ex { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 12px 14px 12px 10px; border-radius: 14px; border: 1px solid transparent; transition: background-color .2s, border-color .2s, box-shadow .2s; }
+.hfc-ex[data-on] { background: var(--surface); border-color: var(--line); box-shadow: var(--elev); }
+.hfc-ex[data-mark="unsure"][data-on] { border: 1.5px dashed var(--warn-dot); background: var(--surface-2); }
+.hfc-ex:not([data-on]) .hfc-exbody { opacity: .7; }
+.hfc-exbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hfc-tick { position: relative; display: flex; justify-content: center; padding-top: 6px; cursor: pointer; }
+.hfc-tick input { appearance: none; -webkit-appearance: none; margin: 0; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--ink-4); background: var(--surface); cursor: pointer; }
+.hfc-tick input:checked { background: var(--ink); border-color: var(--ink); }
+.hfc-tick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hfc-tick > svg { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); color: var(--surface); pointer-events: none; opacity: 0; }
+.hfc-tick input:checked + svg { opacity: 1; }
+.hfc-tick:hover input:not(:checked) { border-color: var(--ink-2); }
+
+.hfc-reads { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--ink-3); }
+.hfc-reads > span:last-child { min-width: 0; }
+.hfc-reads b { color: var(--ink-2); font-weight: 600; }
+.hfc-ans { display: inline-block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* A command's answer is at its end ("…--add-label bug,P1"): cut it from the start. */
+code.hfc-ans { max-width: 24ch; direction: rtl; text-align: left; }
+.hfc-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hfc-chip--fixed { background: var(--warn-bg); color: var(--warn); }
+.hfc-chip--ok { background: var(--ok-bg); color: var(--ok); }
+.hfc-chip--no { background: var(--danger-bg); color: var(--danger); }
+.hfc-chip--unsure { background: var(--surface); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.hfc-chip--rule { background: var(--surface-3); color: var(--ink-2); }
+.hfc-lab { font: 12px 'JetBrains Mono', ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); }
+.hfc-reacts { display: flex; gap: 4px; margin-top: 6px; }
+.hfc-reacts span { display: inline-flex; align-items: center; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--surface-3); font-size: 13px; }
+.hfc-step { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 40px; font-size: 13px; color: var(--ink-3); }
+.hfc-step > svg { flex: none; }
+.hfc-step > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hfc-cc { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; }
+
+/* A session's call held in the Inbox, and what you did with it. */
+.hfc-call { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
+.hfc-call .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid var(--line-soft); }
+.hfc-call code { display: block; padding: 9px 12px; font: 12.5px/1.5 'JetBrains Mono', ui-monospace, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hfc-call del { color: var(--danger); text-decoration-thickness: 1.5px; }
+.hfc-call ins { color: var(--ok); text-decoration: none; background: var(--ok-bg); border-radius: 3px; padding: 0 2px; }
+.hfc-why { padding: 0 12px 9px; font-size: 13px; color: var(--ink-2); }
+.hfc-why q, .hfc-reads q { font-weight: 600; }
+
+/* The pane: what is picked, what each mark means, Build the job. */
+.hfc-pane { flex: none; width: 360px; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.hfc-pane > header { padding: 18px 20px 14px; border-bottom: 1px solid var(--line-soft); }
+.hfc-pane h2 { font: 600 20px/1.2 Syne, Manrope, sans-serif; letter-spacing: -.01em; margin: 0; }
+.hfc-pane > header p { margin: 6px 0 0; }
+.hfc-pbody { flex: 1; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 18px; }
+.hfc-picked { display: flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.hfc-picked b { font: 600 22px/1.1 Syne, Manrope, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hfc-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hfc-legend li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+.hfc-legend li:first-child { border-top: 0; padding-top: 0; }
+.hfc-legend .n { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hfc-legend .to { display: block; color: var(--ink-3); font-size: 12.5px; margin-top: 1px; }
+.hfc-pfoot { padding: 14px 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.hfc-pfoot .btn { width: 100%; }
+.hfc-pfoot .small { text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { .hfc-ex { transition: none; } }

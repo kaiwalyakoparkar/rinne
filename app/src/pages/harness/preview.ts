@@ -1,7 +1,8 @@
 // Browser preview only (preview.tsx): sample data for every Harness command. ?harness shows a finished job with misses,
 // a job practising now that waits on an idea (Ask me), a job saved from a session with no examples, and a half-done
-// draft. ?harness&empty: a fresh user with no jobs.
-import type { Check, Draft, Example, Overview, StoryLine, Template } from "./hx";
+// draft. ?harness&empty: a fresh user with no jobs. &fromchat(=session), &fits=no, &chaterror, &doubt: the job sheet built
+// from a chat (see fromChatHandlers at the end).
+import type { Check, Draft, Example, FromChat, Overview, StoryLine, Template } from "./hx";
 
 const now = Date.now();
 const ISSUES: [string, string[]][] = [
@@ -171,5 +172,80 @@ export function harnessHandlers(withDraft: boolean, base: Record<string, (a: any
     harness_lesson: () => null,
     harness_use: ({ input }: any) => ({ answer: /crash|error|fails/i.test(input) ? "LABELS: bug" : /docs?|readme|guide/i.test(input) ? "LABELS: docs" : "LABELS: feature", run_id: `use-${Date.now()}` }),
     harness_feedback: () => null,
+    // Pick mode (harness/Pick.tsx): the plan's lantern scenario, as a chat with Triage bot or as the session
+    // issue-triage-1 with its Inbox decisions. An exchange's id is its first item's.
+    harness_chat_read: ({ source }: any) => {
+      const at = (h: number, m: number, days = 0) => { const d = new Date(now - days * 86400e3); d.setHours(h, m, 0, 0); return d.toISOString(); };
+      const you = (id: string, when: string, text: string) => ({ id, who: "you", text, at: when });
+      const bot = (id: string, when: string, text: string, reactions?: string[]) => ({ id, who: "bot", text, at: when, ...(reactions ? { reactions } : {}) });
+      const step = (id: string, when: string, text: string, call?: object) => ({ id, who: "step", text, at: when, ...(call ? { call } : {}) });
+      if (source.kind === "bot") {
+        const c = (m: number) => at(10, m);
+        return { name: "Triage bot", where: "lantern", exchanges: [
+          { id: "u451", mark: "fixed", picked: true, fix: "u451b", items: [you("u451", c(2), "Tag #451: Upload stops at 99% for files over 2 GB, then the file is gone"), bot("b451", c(2), "bug, P2"), you("u451b", c(3), "Data loss is always P1."), bot("b451b", c(3), "You’re right. bug, P1", ["👍"])] },
+          { id: "u453", mark: "okayed", picked: true, items: [you("u453", c(5), "#453: Search fails with error E339 when the file is over 2 GB"), bot("b453", c(5), "bug, P1", ["✅"])] },
+          { id: "u455", mark: "unsure", picked: true, items: [you("u455", c(7), "#455: Add a dark mode to the Settings page"), bot("b455", c(7), "feature, P3")] },
+          { id: "u456", mark: "okayed", picked: true, items: [you("u456", c(9), "#456: README install step still says npm i -g lantern"), bot("b456", c(9), "docs, P3", ["👍"])] },
+          { id: "u458", mark: "fixed", picked: true, fix: "u458b", items: [you("u458", c(12), "#458: Login button sits 2px low on Safari"), bot("b458", c(12), "bug, P2"), you("u458b", c(13), "Looks-only bugs are P3, never P2."), bot("b458b", c(13), "bug, P3")] },
+          { id: "u460", mark: "chatter", picked: false, items: [you("u460", c(15), "thanks, that’s all for today"), bot("b460", c(15), "Anytime. 5 issues tagged.")] },
+        ] };
+      }
+      const s = (m: number) => at(9, m, 2), gh = (n: number, l: string) => `gh issue edit ${n} --add-label ${l}`;
+      return { name: source.name, where: source.slug, exchanges: [
+        { id: "s-task", mark: "task", picked: true, items: [you("s-task", s(0), "Read the issues opened since yesterday and label each one with a type (bug, docs or feature) and a priority (P1 to P3).")] },
+        { id: "s-read", mark: "fixed", picked: true, fix: "s453c", items: [step("s-read", s(0), "Read issue #453"), step("s-read2", s(0), "Read issue #455"), step("s-read3", s(1), "Read issue #458"), bot("s453", s(1), "#453 loses the user’s file, so it’s a bug."),
+          step("s453c", s(1), gh(453, "bug,P2"), { result: "edited", line: gh(453, "bug,P2"), edited: gh(453, "bug,P1"), note: "Data loss is always P1." })] },
+        { id: "s455", mark: "okayed", picked: true, items: [bot("s455", s(2), "#455 asks for something new."), step("s455c", s(2), gh(455, "feature,P3"), { result: "allowed", line: gh(455, "feature,P3") })] },
+        { id: "s458", mark: "fixed", picked: true, fix: "s458c", items: [bot("s458", s(3), "#458 is a layout bug."), step("s458c", s(3), gh(458, "bug,P2"), { result: "denied", line: gh(458, "bug,P2"), note: "Looks-only bugs are P3." }),
+          step("s458d", s(4), gh(458, "bug,P3"), { result: "allowed", line: gh(458, "bug,P3") })] },
+        { id: "s-rule", mark: "rule", picked: true, items: [you("s-rule", s(5), "Also: never add wontfix. Leave that one to me.")] },
+        { id: "s-done", mark: "chatter", picked: false, items: [bot("s-done", s(6), "Done. I labelled 3 issues: #453, #455 and #458.")] },
+      ] };
+    },
+    ...fromChatHandlers(),
+  };
+}
+
+// ---- The job sheet (harness/FromChat.tsx): harness_from_chat and harness_suggest, the plan's lantern scenario ----
+// &fromchat opens the app on the sheet as Build the job does, from the Triage bot chat (&fromchat=session: from the
+// session issue-triage-1). The build takes 2.5 s. &fits=no: it is not a job that repeats; &chaterror: the build fails;
+// &doubt: Claude leaves one question about the instructions. "Pull 3 from lantern's open issues" brings #460, #461,
+// #463 (#455 is skipped: it is already an example), with Claude's suggestions.
+const q = new URLSearchParams(location.search);
+const LANTERN_PICKED = { bot: ["u451", "u453", "u455", "u456", "u458"], session: ["s-task", "s-read", "s455", "s458", "s-rule"] };
+if (q.has("fromchat")) {
+  const session = q.get("fromchat") === "session";
+  (window as { __route?: unknown }).__route = { page: "newworkflow", fromChat: session ? { source: { kind: "session", slug: "lantern", name: "issue-triage-1" }, picked: LANTERN_PICKED.session } : { source: { kind: "bot", slug: "triage-bot" }, picked: LANTERN_PICKED.bot } };
+}
+const LANTERN_OPEN: Example[] = [[455, "Add a dark mode to the Settings page"], [460, "Thumbnails are blurry on Retina screens"], [461, "Export to CSV drops the last row"], [463, "Explain the dry-run option in the docs"], [464, "Add keyboard shortcuts to the upload dialog"]]
+  .map(([n, title]) => ({ id: `gh${n}`, input: `Issue #${n}: ${title}`, answer: null, aside: false }));
+const wait = <T,>(ms: number, v: () => T) => new Promise<T>((ok, no) => setTimeout(() => { try { ok(v()); } catch (e) { no(e); } }, ms));
+function lanternBuild(source: any): FromChat {
+  const at = (m: number) => { const d = new Date(); d.setHours(10, m, 0, 0); return d.toISOString(); };
+  const ex = (n: number, text: string, answer: string[]) => ({ id: `x${n}`, input: `#${n}: ${text}`, answer, aside: false });
+  const choices = ["bug", "docs", "feature", "P1", "P2", "P3"];
+  const draft: Draft = {
+    name: "Tag lantern issues", job: "Picks a type and a priority for each new lantern issue.", template: "chat", answer_kind: "labels", choices,
+    instructions: "Tag each GitHub issue with one type (bug, docs or feature) and one priority (P1, P2 or P3). Answer with the two tags, comma separated.\nData loss is always P1.\nLooks-only bugs are P3, never P2.",
+    examples: [ex(451, "Upload stops at 99% for files over 2 GB, then the file is gone", ["bug", "P1"]), ex(453, "Search fails with error E339 when the file is over 2 GB", ["bug", "P1"]), ex(455, "Add a dark mode to the Settings page", ["feature", "P3"]), ex(456, "README install step still says npm i -g lantern", ["docs", "P3"]), ex(458, "Login button sits 2px low on Safari", ["bug", "P3"])],
+    check: { kind: "labels", allowed: choices }, practice: { preset: "normal", ask_each: true },
+    from_chat: {
+      source, title: source.kind === "session" ? `session ${source.name} in ${source.slug}` : "your chat with Triage bot", picked: 5,
+      marks: { x451: { status: "fixed", first_answer: ["bug", "P2"], ask_id: "u451", answer_id: "b451b", evidence: "u451b", at: at(3) }, x453: { status: "okayed", evidence: "✅", at: at(5) }, x455: { status: "unsure", at: at(7) }, x456: { status: "okayed", evidence: "👍", at: at(9) }, x458: { status: "fixed", first_answer: ["bug", "P2"], evidence: "u458b", at: at(13) } },
+      rules: [{ text: "Data loss is always P1.", from: "u451b", at: at(3) }, { text: "Looks-only bugs are P3, never P2.", from: "u458b", at: at(13) }],
+      doubts: q.has("doubt") ? [{ about: "instructions", question: "Can a docs issue ever be P1?" }] : [],
+      more_from: { repo: "you/lantern" },
+    },
+  };
+  return q.get("fits") === "no"
+    ? { draft: { ...draft, examples: [] }, fits: false, why_not: "These messages fix one upload bug together, step by step. A Harness job needs the same kind of ask again and again, each with an answer you can check." }
+    : { draft, fits: true, why_not: "" };
+}
+function fromChatHandlers(): Record<string, (a: any) => unknown> {
+  return {
+    harness_from_chat: ({ source }: any) => wait(2500, () => { if (q.has("chaterror")) throw "Claude Code did not answer within 2 minutes. Nothing was changed; try again in a minute."; return lanternBuild(source); }),
+    harness_suggest: ({ draft, inputs }: any) => wait(900, () => inputs.map((s: string) => draft.answer_kind !== "labels" ? null
+      : /gone|lost|drops|crash/i.test(s) ? ["bug", "P1"] : /blurry|low|pixel|looks/i.test(s) ? ["bug", "P3"] : /docs?|explain|readme|guide/i.test(s) ? ["docs", "P3"] : /add|support|allow/i.test(s) ? ["feature", "P3"] : ["bug", "P2"])),
+    harness_import_github: ({ repo, limit }: any) => (repo === "you/lantern" ? LANTERN_OPEN.slice(0, limit) : sample.slice(0, Math.min(limit, 20)).map((e, i) => ({ ...e, id: `gh${i}` }))),
   };
 }

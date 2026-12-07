@@ -737,6 +737,16 @@ fn chat_files(slug: &str) -> Result<Vec<ChatFile>, String> {
     Ok(out)
 }
 
+/// A chat to make a Harness job from (`chat` = its id, None = the running one): the bot, the transcript, the copy.
+pub(crate) fn chat_file(slug: &str, chat: Option<&str>) -> Result<(Bot, PathBuf, PathBuf), String> {
+    let b = bots::read(&home(), slug).map_err(e)?;
+    let (path, copy) = match chat {
+        Some(id) => chat_files(slug)?.into_iter().find(|f| f.id == id).map(|f| (f.path, f.copy)).ok_or("That chat is gone.")?,
+        None => term_of(slug).ok().and_then(|(_, copy)| current_chat(&copy, &ChatStore::load(&home(), slug)).map(|t| (t.3, copy))).ok_or("This bot has no chat yet.")?,
+    };
+    Ok((b, path, copy))
+}
+
 /// The first words you wrote; not the bot's job, which older chats open with (the chat page hides that turn too).
 fn title_of(c: &Chat, job: &str) -> String {
     c.items.iter().find(|i| i.kind == "user" && (job.trim().is_empty() || i.text.trim() != job.trim())).map(|i| i.text.split_whitespace().take(9).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "New chat".into())
@@ -1256,12 +1266,16 @@ pub async fn bot_side_question(slug: String, question: String) -> Result<String,
 
 /// One `claude -p` answer with no tools, nothing saved, the prompt on stdin, run in the bot's own folder.
 async fn one_shot(b: &Bot, prompt: &str) -> Result<String, String> {
+    ask_claude(&bots::dir(&home(), &b.slug), &b.model, prompt).await
+}
+
+/// The same without a bot: run in `folder` with `model` ("" = Claude Code's default). The Harness reads chats with it.
+pub(crate) async fn ask_claude(folder: &Path, model: &str, prompt: &str) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
     let claude = which("claude").ok_or("Claude Code (`claude`) is not on your PATH.")?;
-    let slug = &b.slug;
     let mut cmd = tokio::process::Command::new(claude);
-    cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(&b.model, "")?);
-    cmd.current_dir(bots::dir(&home(), slug)).envs(crate::loops::login_path().map(|p| ("PATH", p)));
+    cmd.arg("-p").args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]).args(model_args(model, "")?);
+    cmd.current_dir(folder).envs(crate::loops::login_path().map(|p| ("PATH", p)));
     for k in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
         cmd.env_remove(k);
     }
