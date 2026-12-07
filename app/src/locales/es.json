@@ -2753,5 +2753,6 @@
  "Build the job": "Crear la tarea",
  "Tick at least one exchange first.": "Marca primero al menos un intercambio.",
  "Tick at least one part first.": "Marca primero al menos una parte.",
- "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne lee solo lo que elegiste, sin herramientas. Unos 30 segundos."
+ "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne lee solo lo que elegiste, sin herramientas. Unos 30 segundos.",
+ "Make a Harness job": "Crear tarea de Harness"
 }

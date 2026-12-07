@@ -2753,5 +2753,6 @@
  "Build the job": "Créer la tâche",
  "Tick at least one exchange first.": "Cochez d’abord au moins un échange.",
  "Tick at least one part first.": "Cochez d’abord au moins une partie.",
- "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne lit seulement ce que vous avez choisi, sans outils. Environ 30 secondes."
+ "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne lit seulement ce que vous avez choisi, sans outils. Environ 30 secondes.",
+ "Make a Harness job": "Créer une tâche Harness"
 }

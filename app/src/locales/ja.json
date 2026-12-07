@@ -2753,5 +2753,6 @@
  "Build the job": "作業を作成",
  "Tick at least one exchange first.": "まず、やり取りを 1 つ以上チェックしてください。",
  "Tick at least one part first.": "まず、1 か所以上にチェックを付けてください。",
- "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne は選んだ部分だけを、ツールを使わずに読みます。約 30 秒です。"
+ "Rinne reads only what you picked, with no tools. About 30 seconds.": "Rinne は選んだ部分だけを、ツールを使わずに読みます。約 30 秒です。",
+ "Make a Harness job": "Harness 作業を作る"
 }
