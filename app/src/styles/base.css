@@ -767,53 +767,50 @@ button.sx-hue:hover { background: oklch(0.89 0.07 var(--h)); color: oklch(0.34 0
 .hx-tile { grid-row: span 3; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); }
 .hx-inline { display: inline-flex; vertical-align: -4px; }
 .hx-inline > svg { width: 16px; height: 16px; }
-/* Technical (Arch.tsx): the parts of a job on a dotted canvas, wired by the measured curves in .hx-wires. A step lights
+/* Technical (Arch.tsx): the parts of a job on a dotted board, wired by the measured curves in .hx-wires. A step lights
    its wires in order: dashes run along them toward where things go, dots carry what moves, and each part lights up as
-   something reaches it. Paths, flags and maths are mono: they are code. Narrower than the canvas, it scrolls sideways. */
+   something reaches it. Paths, flags and maths are mono: they are code. Narrower than the board, it scrolls sideways. */
 .hx-howhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
 .hx-code { display: inline-block; padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; white-space: nowrap; }
-.hx-arch { display: flex; flex-direction: column; gap: 16px; }
+.hx-arch { display: flex; flex-direction: column; gap: 12px; }
 .hx-archscroll { overflow-x: auto; border-radius: 12px; border: 1px solid var(--line-soft); background-color: var(--surface-2); background-image: radial-gradient(var(--line) 1px, transparent 1.2px); background-size: 18px 18px; }
-.hx-stage { position: relative; min-width: 1000px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: "lg ex va fi ." "in tr ch ke re" "yo sa sa co us"; gap: 68px 84px; padding: 28px 28px 32px; }
+.hx-board { position: relative; min-width: 880px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: "lg lg lg lg lg" ". ex va fi ." "in tr ch ke re" "sa . . co ."; gap: 46px 60px; padding: 16px 22px 22px; }
 .hx-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .hx-wire { fill: none; stroke: var(--line-strong); stroke-width: 1.5; marker-end: url(#hx-tip); transition: stroke .3s ease; }
-.hx-wire[data-live] { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 6; marker-end: url(#hx-tip-on); animation: hx-flow .7s linear infinite; }
-@keyframes hx-flow { to { stroke-dashoffset: -12; } }
+.hx-wire[data-live] { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 6; marker-end: url(#hx-tip-on); animation: hx-march .7s linear infinite; }
+@keyframes hx-march { to { stroke-dashoffset: -12; } }
 .hx-packet { fill: var(--accent); stroke: var(--surface); stroke-width: 2; filter: drop-shadow(0 1px 3px rgba(126, 90, 10, .45)); }
-.hx-node { position: relative; z-index: 1; width: 100%; max-width: 212px; justify-self: center; align-self: center; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 11px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--elev); transition: border-color .3s ease, box-shadow .3s ease; }
+.hx-node { position: relative; z-index: 1; width: 100%; max-width: 162px; justify-self: center; align-self: center; display: flex; flex-direction: column; gap: 3px; padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--elev); transition: border-color .3s ease, box-shadow .3s ease; }
 .hx-node[data-kind=sealed] { background: var(--surface-2); border: 1px dashed var(--line-strong); }
 .hx-node[data-live] { border-color: var(--accent); box-shadow: 0 6px 18px -6px rgba(217, 169, 63, .55); }
 .hx-nodehead { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-.hx-nodehead > svg { width: 14px; height: 14px; color: var(--ink-3); }
-.hx-node > code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
-.hx-nodenote { font-size: 12px; line-height: 1.35; color: var(--ink-3); }
-.hx-kind { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-5); }
+.hx-nodehead > svg { width: 13px; height: 13px; color: var(--ink-3); }
+.hx-node > code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+.hx-kind { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-5); }
 .hx-kind[data-kind=claude] { background: var(--accent); }
-.hx-kind[data-kind=you] { background: var(--purple-3); }
 .hx-kind[data-kind=file] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-4); }
-.hx-legend { grid-area: lg; align-self: start; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--ink-3); }
-.hx-legend > li { display: flex; align-items: center; gap: 8px; }
-.hx-legend svg { width: 13px; height: 13px; }
-.hx-wiretag { position: absolute; z-index: 2; transform: translate(-50%, -50%) scale(.92); padding: 1px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--warn-line); color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s ease, transform .35s cubic-bezier(.16, 1, .3, 1); }
+.hx-legend { grid-area: lg; list-style: none; margin: 0 0 -24px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--ink-3); }
+.hx-legend > li { display: flex; align-items: center; gap: 7px; }
+.hx-legend svg { width: 12px; height: 12px; }
+.hx-wiretag { position: absolute; z-index: 2; transform: translate(-50%, -50%) scale(.92); padding: 0 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--warn-line); color: var(--warn); font-size: 10.5px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s ease, transform .35s cubic-bezier(.16, 1, .3, 1); }
 .hx-wiretag[data-live] { opacity: 1; transform: translate(-50%, -50%); }
-.hx-phases { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding-bottom: 22px; }
-.hx-phases > button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-4); font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: break-word; hyphens: auto; cursor: pointer; overflow: hidden; }
-.hx-phases > button:hover { background: var(--surface-2); color: var(--ink-2); }
-.hx-phases > button[aria-selected=true] { background: var(--surface-2); color: var(--ink); }
-.hx-phases > button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
-.hx-phases > button[aria-selected=true]::after { transform: scaleX(var(--p, 0)); }
-.hx-pn { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.hx-phases > button[aria-selected=true] > .hx-pn { background: var(--accent); color: var(--btn-fg); box-shadow: none; }
-.hx-repeat { position: absolute; bottom: 0; left: calc(100% / 8 + 2px); width: calc(100% / 8 * 5 - 4px); padding-top: 5px; border-top: 2px solid var(--warn-line); color: var(--warn); font-size: 11.5px; font-weight: 600; text-align: center; }
-.hx-caption { display: flex; align-items: flex-start; gap: 16px; padding: 14px 16px; border-radius: 12px; background: var(--warn-bg); }
+.hx-phases { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.hx-phases button { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-4); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; overflow: hidden; }
+.hx-phases > button { margin-bottom: 5px; }
+.hx-phases button:hover { background: var(--surface-2); color: var(--ink-2); }
+.hx-phases button[aria-selected=true] { background: var(--surface-2); color: var(--ink); }
+.hx-phases button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.hx-phases button[aria-selected=true]::after { transform: scaleX(var(--p, 0)); }
+.hx-pn { flex: none; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.hx-phases button[aria-selected=true] > .hx-pn { background: var(--accent); color: var(--btn-fg); box-shadow: none; }
+.hx-again { position: relative; display: flex; flex-wrap: wrap; gap: 2px; padding: 16px 4px 4px; border: 1px dashed var(--warn-line); border-radius: 10px; }
+.hx-againtag { position: absolute; top: -8px; left: 10px; padding: 0 6px; background: var(--surface); color: var(--warn); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.hx-caption { display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); }
 .hx-captext { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.hx-captext > .small { color: var(--ink-2); line-height: 1.55; max-width: 90ch; }
+.hx-captext > .small { color: var(--ink-2); line-height: 1.55; max-width: 100ch; }
+.hx-captext > .small > b { color: var(--ink); }
 .hx-captext > .hx-code { background: var(--surface); white-space: normal; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .hx-wire[data-live] { animation: none; } .hx-wiretag, .hx-node, .hx-wire { transition: none; } }
-@container (max-width: 760px) {
-  .hx-phases { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: 0; }
-  .hx-repeat { display: none; }
-}
 @container (max-width: 900px) {
   .hx-flow { grid-template-columns: minmax(0, 1fr); }
   .hx-to { justify-self: start; margin-left: 12px; transform: rotate(90deg); }
